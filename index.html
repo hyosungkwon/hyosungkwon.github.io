@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="효성님이 만들어 온 웹앱을 한 곳에서 여는 통합 런처">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="효성님의 앱">
+<title>효성님의 앱 · 통합 런처</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M18 44V20h6v9h9v-9h6v24h-6v-9h-9v9z' fill='%23070b14'/%3E%3C/svg%3E">
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{
+    --bg:#070b14;
+    --text:#e9eef8;
+    --muted:#8c9ab1;
+    --faint:#64718a;
+    --line:rgba(255,255,255,.085);
+    --panel:rgba(255,255,255,.045);
+    --panel-hover:rgba(255,255,255,.075);
+    --radius:18px;
+  }
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    min-height:100dvh;
+    background:
+      radial-gradient(900px 520px at 8% -12%, rgba(56,189,248,.17), transparent 62%),
+      radial-gradient(760px 500px at 100% -6%, rgba(167,139,250,.15), transparent 60%),
+      var(--bg);
+    background-attachment:fixed;
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+    line-height:1.5;
+    letter-spacing:-.01em;
+    padding:
+      calc(env(safe-area-inset-top) + 28px)
+      calc(env(safe-area-inset-right) + 18px)
+      calc(env(safe-area-inset-bottom) + 26px)
+      calc(env(safe-area-inset-left) + 18px);
+  }
+  .wrap{max-width:960px;margin:0 auto}
+
+  /* ── 헤더 ── */
+  header{display:flex;align-items:center;gap:14px}
+  .mark{
+    flex:0 0 auto;width:54px;height:54px;border-radius:16px;
+    display:grid;place-items:center;
+    background:linear-gradient(145deg,#38bdf8,#a78bfa);
+    color:#0a1020;font-size:22px;font-weight:800;line-height:1;
+    box-shadow:0 10px 30px -12px rgba(56,189,248,.7), inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  .mark span{display:block;transform:translateY(-1px)}
+  h1{font-size:clamp(1.42rem,5.6vw,1.9rem);margin:0;font-weight:750;letter-spacing:-.035em}
+  .sub{margin:3px 0 0;color:var(--muted);font-size:.845rem}
+
+  /* ── 필터 ── */
+  .filters{
+    position:sticky;top:0;z-index:5;
+    display:flex;gap:8px;overflow-x:auto;
+    margin:22px -18px 16px;padding:12px 18px;
+    background:linear-gradient(to bottom,rgba(7,11,20,.9),rgba(7,11,20,.55) 70%,transparent);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    scrollbar-width:none;
+  }
+  .filters::-webkit-scrollbar{display:none}
+  .chip{
+    flex:0 0 auto;
+    appearance:none;border:1px solid var(--line);
+    background:var(--panel);color:var(--muted);
+    font:inherit;font-size:.82rem;font-weight:600;
+    padding:8px 14px;border-radius:999px;cursor:pointer;
+    transition:background .18s,border-color .18s,color .18s,transform .12s;
+    white-space:nowrap;
+  }
+  .chip b{font-weight:700;opacity:.65;margin-left:5px;font-size:.75rem}
+  .chip:hover{background:var(--panel-hover);color:var(--text)}
+  .chip:active{transform:scale(.97)}
+  .chip.is-on{
+    background:linear-gradient(145deg,rgba(56,189,248,.2),rgba(167,139,250,.2));
+    border-color:rgba(120,180,255,.45);color:#fff;
+  }
+  .chip.is-on b{opacity:.85}
+  .chip:focus-visible,.card:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+
+  /* ── 카드 그리드 ── */
+  .count{color:var(--faint);font-size:.75rem;margin:0 0 10px 2px;letter-spacing:.02em}
+  .grid{display:grid;grid-template-columns:1fr;gap:11px}
+  @media (min-width:600px){.grid{grid-template-columns:repeat(2,1fr);gap:13px}}
+  @media (min-width:920px){.grid{grid-template-columns:repeat(3,1fr)}}
+
+  .card{
+    --a:#38bdf8;
+    --a-soft:rgba(56,189,248,.14);
+    position:relative;
+    display:flex;align-items:flex-start;gap:13px;
+    padding:16px 15px;
+    text-decoration:none;color:inherit;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    overflow:hidden;
+    transition:transform .18s ease,background .18s,border-color .18s,box-shadow .18s;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .card::after{
+    content:"";position:absolute;inset:0;
+    background:radial-gradient(240px 120px at 12% 0%,var(--a-soft),transparent 70%);
+    opacity:.75;pointer-events:none;
+  }
+  .card:hover{
+    background:var(--panel-hover);
+    border-color:rgba(255,255,255,.16);
+    transform:translateY(-2px);
+    box-shadow:0 18px 34px -22px rgba(0,0,0,.9);
+  }
+  .card:active{transform:translateY(0) scale(.994)}
+  .icon{
+    position:relative;z-index:1;
+    flex:0 0 auto;width:46px;height:46px;border-radius:13px;
+    display:grid;place-items:center;font-size:22px;line-height:1;
+    background:var(--a-soft);
+    border:1px solid rgba(255,255,255,.08);
+  }
+  .body{position:relative;z-index:1;min-width:0;flex:1 1 auto}
+  .title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .title{font-size:1rem;font-weight:700;letter-spacing:-.02em}
+  .tag{
+    font-size:.66rem;font-weight:700;letter-spacing:.02em;
+    color:var(--a);
+    background:var(--a-soft);
+    border:1px solid rgba(255,255,255,.07);
+    padding:2px 7px;border-radius:6px;white-space:nowrap;
+  }
+  .desc{
+    display:block;margin-top:5px;overflow-wrap:anywhere;
+    color:var(--muted);font-size:.82rem;line-height:1.45;word-break:keep-all;
+  }
+  .go{
+    position:relative;z-index:1;
+    flex:0 0 auto;align-self:center;
+    color:var(--faint);font-size:1rem;
+    transition:transform .18s,color .18s;
+  }
+  .card:hover .go{color:var(--a);transform:translate(2px,-2px)}
+
+  .card.is-hide{display:none}
+  .grid.reveal .card:not(.is-hide){animation:pop .28s ease both}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* ── 푸터 ── */
+  footer{margin-top:30px;padding-top:18px;border-top:1px solid var(--line)}
+  .tip{
+    display:flex;gap:9px;align-items:flex-start;
+    color:var(--muted);font-size:.78rem;line-height:1.5;
+    background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:12px 14px;margin:0 0 16px;
+  }
+  .tip b{color:var(--text);font-weight:650}
+  .foot-meta{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    color:var(--faint);font-size:.72rem;flex-wrap:wrap;
+  }
+  .foot-meta a{color:var(--faint);text-decoration:none;border-bottom:1px dotted rgba(255,255,255,.2)}
+  .foot-meta a:hover{color:var(--muted)}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+    .card:hover{transform:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="mark" aria-hidden="true"><span>권</span></div>
+    <div>
+      <h1>효성님의 앱</h1>
+      <p class="sub">하나씩 만들어 온 앱을 한 곳에서</p>
+    </div>
+  </header>
+
+  <nav class="filters" aria-label="앱 분류">
+    <button class="chip is-on" data-filter="all" aria-pressed="true">전체<b>5</b></button>
+    <button class="chip" data-filter="invest" aria-pressed="false">투자·자산<b>2</b></button>
+    <button class="chip" data-filter="game" aria-pressed="false">게임<b>2</b></button>
+    <button class="chip" data-filter="kids" aria-pressed="false">우리 아이<b>1</b></button>
+  </nav>
+
+  <p class="count" id="count">5개</p>
+
+  <section class="grid" id="grid">
+
+    <a class="card" href="https://hyosungkwon.github.io/sweethome/" target="_blank" rel="noopener"
+       data-cat="invest" style="--a:#38bdf8;--a-soft:rgba(56,189,248,.15)">
+      <span class="icon" aria-hidden="true">🏠</span>
+      <span class="body">
+        <span class="title-row"><span class="title">SweetHome</span><span class="tag">투자·자산</span></span>
+        <span class="desc">성남·용인 아파트 실거래가 분석 · 시세 예측 · LTV 계산기</span>
+      </span>
+      <span class="go" aria-hidden="true">↗</span>
+    </a>
+
+    <a class="card" href="https://hyosungkwon.github.io/stock-platform/" target="_blank" rel="noopener"
+       data-cat="invest" style="--a:#34d399;--a-soft:rgba(52,211,153,.15)">
+      <span class="icon" aria-hidden="true">📈</span>
+      <span class="body">
+        <span class="title-row"><span class="title">Stock Platform</span><span class="tag">투자·자산</span></span>
+        <span class="desc">한국·미국 주식 분석 · 포트폴리오 · AI 자율 매매</span>
+      </span>
+      <span class="go" aria-hidden="true">↗</span>
+    </a>
+
+    <a class="card" href="https://hyosungkwon.github.io/mind-arena/" target="_blank" rel="noopener"
+       data-cat="game" style="--a:#a78bfa;--a-soft:rgba(167,139,250,.16)">
+      <span class="icon" aria-hidden="true">🧠</span>
+      <span class="body">
+        <span class="title-row"><span class="title">Mind Arena</span><span class="tag">게임</span></span>
+        <span class="desc">더 지니어스·데블스플랜류 두뇌 심리전 · AI 대전 · 돌려쓰기</span>
+      </span>
+      <span class="go" aria-hidden="true">↗</span>
+    </a>
+
+    <a class="card" href="https://hyosungkwon.github.io/land-rpg/" target="_blank" rel="noopener"
+       data-cat="game" style="--a:#fbbf24;--a-soft:rgba(251,191,36,.15)">
+      <span class="icon" aria-hidden="true">🗺️</span>
+      <span class="body">
+        <span class="title-row"><span class="title">Land RPG</span><span class="tag">게임</span></span>
+        <span class="desc">부동산 거래소와 이어진 모바일 방치형 RPG</span>
+      </span>
+      <span class="go" aria-hidden="true">↗</span>
+    </a>
+
+    <a class="card" href="https://hyosungkwon.github.io/land-rpg/kids-app/" target="_blank" rel="noopener"
+       data-cat="kids" style="--a:#fb7185;--a-soft:rgba(251,113,133,.16)">
+      <span class="icon" aria-hidden="true">🌟</span>
+      <span class="body">
+        <span class="title-row"><span class="title">유아의 놀이터</span><span class="tag">우리 아이</span></span>
+        <span class="desc">그림 놀이 · 미니게임 · 예비 초1 학습 (유아 7세)</span>
+      </span>
+      <span class="go" aria-hidden="true">↗</span>
+    </a>
+
+  </section>
+
+  <footer>
+    <p class="tip"><span aria-hidden="true">📲</span><span><b>폰 홈 화면에 추가</b>하면 앱처럼 바로 열립니다. 브라우저 메뉴에서 ‘홈 화면에 추가’를 눌러 주세요.</span></p>
+    <div class="foot-meta">
+      <span>GitHub Pages Hub · <a href="https://github.com/hyosungkwon" target="_blank" rel="noopener">github.com/hyosungkwon</a></span>
+      <span>© <span id="year">2026</span> 권효성</span>
+    </div>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.chip'));
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));
+  var grid = document.getElementById('grid');
+  var count = document.getElementById('count');
+
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      chips.forEach(function (c) {
+        var on = c === chip;
+        c.classList.toggle('is-on', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      var f = chip.dataset.filter;
+      var n = 0;
+      cards.forEach(function (card) {
+        var show = (f === 'all') || (card.dataset.cat === f);
+        card.classList.toggle('is-hide', !show);
+        if (show) n++;
+      });
+      count.textContent = n + '개';
+      grid.classList.remove('reveal');
+      void grid.offsetWidth;
+      grid.classList.add('reveal');
+    });
+  });
+
+  document.getElementById('year').textContent = new Date().getFullYear();
+})();
+</script>
+</body>
+</html>
