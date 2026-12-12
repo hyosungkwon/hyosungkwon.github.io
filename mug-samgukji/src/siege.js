@@ -66,6 +66,15 @@ function manhattan(a, b) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
+// 받침에 따라 '이'/'가'를 고른다. (한글 음절이 아니면 '이(가)')
+function subjectParticle(word) {
+  const text = String(word || '').trim();
+  if (!text) return '이(가)';
+  const code = text.charCodeAt(text.length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return '이(가)';
+  return (code - 0xac00) % 28 === 0 ? '가' : '이';
+}
+
 function pushLog(battle, events, text) {
   battle.log.push(text);
   if (battle.log.length > 40) battle.log = battle.log.slice(-40);
@@ -151,7 +160,7 @@ function applyDamage(state, battle, attacker, defender, events) {
   );
   if (defender.troops <= 0 && defender.alive) {
     defender.alive = false;
-    pushLog(battle, events, defender.name + '이(가) 무너졌다.');
+    pushLog(battle, events, defender.name + subjectParticle(defender.name) + ' 무너졌다.');
     for (const u of battle.units) {
       if (!u.alive) continue;
       if (u.side === attacker.side) u.morale = Math.min(100, u.morale + 5);
@@ -274,7 +283,7 @@ function enemyPhase(state, data, battle, events) {
       if (best && best.dist < manhattan(enemy, target)) {
         enemy.x = best.dest.x;
         enemy.y = best.dest.y;
-        pushLog(battle, events, enemy.name + '이(가) 아군 쪽으로 움직였다.');
+        pushLog(battle, events, enemy.name + subjectParticle(enemy.name) + ' 아군 쪽으로 움직였다.');
       } else {
         enemy.defending = true;
       }
@@ -292,7 +301,7 @@ function enemyPhase(state, data, battle, events) {
       if (best) {
         enemy.x = best.dest.x;
         enemy.y = best.dest.y;
-        pushLog(battle, events, enemy.name + '이(가) 성문을 지키러 붙었다.');
+        pushLog(battle, events, enemy.name + subjectParticle(enemy.name) + ' 성문을 지키러 붙었다.');
       } else {
         enemy.defending = true;
       }

@@ -20,6 +20,7 @@ let hooks = null;
 let currentTab = 'home';
 let bannerTimer = null;
 let cutinTimer = null;
+let lastViewKey = '';
 
 const battleUi = {
   selectedId: null,
@@ -462,6 +463,9 @@ function settingsHtml() {
 export function render() {
   updateHeader();
   const inBattle = Boolean(state.battle);
+  const viewKey = state.battle
+    ? (state.battle.over ? 'result' : 'battle')
+    : 'tab:' + currentTab;
   document.body.classList.toggle('in-battle', inBattle);
   for (const btn of document.querySelectorAll('#tabbar button')) {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
@@ -480,7 +484,10 @@ export function render() {
   } else {
     screen.innerHTML = generalHtml();
   }
-  window.scrollTo(0, 0);
+  // 전투 중에는 같은 전투 화면이 다시 그려질 때만 스크롤 위치를 지킨다.
+  // 탭 이동·전투 진입·결과 화면처럼 화면이 바뀌면 맨 위로 올린다.
+  if (viewKey !== lastViewKey) window.scrollTo(0, 0);
+  lastViewKey = viewKey;
 }
 
 export function tickUi() {
