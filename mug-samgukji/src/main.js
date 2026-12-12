@@ -1,11 +1,14 @@
-// 부트스트랩: 데이터 로드 → 상태 로드 → 오프라인 정산 → 첫 렌더.
+// 부트스트랩: 데이터 로드 → 상태 로드 → 오프라인 정산(내정+전쟁 틱) → 첫 렌더.
+// 전쟁 결산은 마지막 결산 시각 기준 경과 초 ÷ 틱 길이로 계산해,
+// 탭이 백그라운드에 있거나 폰을 잠갔다 열어도 결과가 어긋나지 않는다.
 import { loadData } from './data.js';
 import {
   clearSave, completeTraining, createNewState, importSave, loadState, saveState,
   settleOffline,
 } from './state.js';
-import { accrualFor } from './economy.js';
-import { mount, render, replaceState, showBanner, tickUi } from './ui.js';
+import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
+import { settleWar } from './war.js';
+import { isModalOpen, mount, processEvents, render, replaceState, showBanner, tickUi } from './ui.js';
 import { playSound, setSoundEnabled } from './audio.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
@@ -29,29 +32,48 @@ function announceTraining(completed) {
   playSound('train');
 }
 
+// 오래 비운 사이 전쟁 결산의 큰 사건만 오프라인 카드에 붙인다.
+function attachWarSummary(events) {
+  const major = events.filter((e) => e.type === 'log' && e.major).map((e) => e.text);
+  if (major.length === 0) return;
+  if (!state.pendingOffline) {
+    state.pendingOffline = { gold: 0, grain: 0, seconds: 0, capped: false };
+  }
+  const prev = state.pendingOffline.warSummary || [];
+  state.pendingOffline.warSummary = prev.concat(major).slice(-6);
+}
+
 function tick() {
   const now = Date.now();
   const elapsedSeconds = (now - lastTick) / 1000;
   lastTick = now;
   if (elapsedSeconds > 90) {
-    // 오래 자리를 비웠으면 오프라인 정산으로 처리한다.
+    // 오래 자리를 비웠으면 오프라인 정산으로 처리한다 (내정·전쟁 모두 상한 8시간).
     const summary = settleOffline(state, now);
-    if (summary) {
-      announceTraining(summary.trainingCompleted);
-      save();
-      render();
-      return;
-    }
-  } else if (elapsedSeconds > 0) {
+    const war = settleWar(state, data, now, OFFLINE_CAP_SECONDS);
+    processEvents(war.events.filter((e) => e.type !== 'banner'));
+    attachWarSummary(war.events);
+    if (summary) announceTraining(summary.trainingCompleted);
+    save();
+    if (!isModalOpen()) render();
+    return;
+  }
+  if (elapsedSeconds > 0) {
     const accrual = accrualFor(state, elapsedSeconds, 3600);
     state.gold += accrual.gold;
     state.grain += accrual.grain;
+  }
+  const war = settleWar(state, data, now, 600);
+  if (war.ticks > 0) {
+    processEvents(war.events);
+    save();
+    if (!isModalOpen()) render();
   }
   if (state.training && now >= state.training.endsAt) {
     const completed = completeTraining(state);
     announceTraining(completed);
     save();
-    render();
+    if (!isModalOpen()) render();
     return;
   }
   tickUi();
@@ -72,6 +94,8 @@ async function boot() {
   state = loaded.state;
   setSoundEnabled(state.settings.sound);
   const summary = settleOffline(state, Date.now());
+  const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
+  attachWarSummary(war.events);
   mount(state, data, {
     save,
     onSoundChange: (enabled) => setSoundEnabled(enabled),
@@ -95,6 +119,7 @@ async function boot() {
       }
     },
   });
+  processEvents(war.events.filter((e) => e.type === 'equipment-drop'));
   if (loaded.recovered) {
     showBanner('세이브가 손상되어 새 게임으로 복구했다. 원본은 백업해 뒀다.');
   } else if (summary && summary.trainingCompleted) {

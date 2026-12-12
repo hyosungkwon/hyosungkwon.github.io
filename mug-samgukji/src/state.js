@@ -1,5 +1,8 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산.
+// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 2부터 지도·집결 상태를 담는다.
+// version 1(격자 전투) 세이브는 자원·장수·장비를 이어받고 지도 상태만 새로 시작한다.
 import { accrualFor, OFFLINE_CAP_SECONDS, troopCap } from './economy.js';
+import { createWarState, normalizeWar, RANKS } from './war.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
@@ -20,11 +23,12 @@ function startGeneral(data) {
 export function createNewState(data, now) {
   const g = startGeneral(data);
   return {
-    version: 1,
+    version: 2,
     gold: 2000,
     grain: 1200,
     fame: 0,
     troops: 500,
+    rank: 0,
     facilities: { market: 1, farm: 1, barracks: 1, wall: 1 },
     general: {
       id: g.id,
@@ -36,11 +40,11 @@ export function createNewState(data, now) {
     equipment: [
       { id: 'eq-iron-sword', name: '철검', slot: '무기', bonus: { force: 3 }, equipped: true },
     ],
-    battle: null,
+    war: createWarState(data, now),
     pendingOffline: null,
     settings: { sound: true },
-    record: { wins: 0, losses: 0, retreats: 0 },
-    homeLog: ['영지에 부임했다. 수련과 내정으로 힘을 기르자.'],
+    record: { captures: 0, losses: 0 },
+    homeLog: ['건업에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],
     lastSeen: now,
   };
 }
@@ -58,6 +62,7 @@ export function normalizeState(raw, data, now) {
   s.gold = num(raw.gold, base.gold);
   s.grain = num(raw.grain, base.grain);
   s.fame = num(raw.fame, base.fame);
+  s.rank = Math.min(RANKS.length - 1, Math.floor(num(raw.rank, 0)));
   s.facilities = {
     market: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.market, 1, 1))),
     farm: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.farm, 1, 1))),
@@ -93,20 +98,19 @@ export function normalizeState(raw, data, now) {
         equipped: Boolean(e.equipped),
       }))
     : base.equipment;
-  s.battle = raw.battle && typeof raw.battle === 'object' && Array.isArray(raw.battle.units)
-    ? raw.battle
-    : null;
+  // version 1 세이브에는 war가 없다. 자원·장수·장비는 이어받고 지도는 새로 시작한다.
+  s.war = normalizeWar(raw.war, data, now);
+  delete s.battle;
   s.pendingOffline =
     raw.pendingOffline && typeof raw.pendingOffline === 'object' ? raw.pendingOffline : null;
   s.settings = { sound: !raw.settings || raw.settings.sound !== false };
   s.record = {
-    wins: Math.floor(num(raw.record && raw.record.wins, 0)),
+    captures: Math.floor(num(raw.record && raw.record.captures, 0)),
     losses: Math.floor(num(raw.record && raw.record.losses, 0)),
-    retreats: Math.floor(num(raw.record && raw.record.retreats, 0)),
   };
   s.homeLog = Array.isArray(raw.homeLog) ? raw.homeLog.slice(-20).map(String) : base.homeLog;
   s.lastSeen = num(raw.lastSeen, now);
-  s.version = 1;
+  s.version = 2;
   return s;
 }
 
@@ -180,8 +184,9 @@ export function pushHomeLog(state, text) {
   if (state.homeLog.length > 20) state.homeLog = state.homeLog.slice(-20);
 }
 
-// 접속 시 오프라인 정산. 적립분은 pendingOffline에 담아 [받기]로 반영하고,
-// 이미 끝난 수련은 즉시 완료 처리한다. 요약이 없으면 null.
+// 접속 시 오프라인 정산(내정 수급). 적립분은 pendingOffline에 담아 [받기]로 반영하고,
+// 이미 끝난 수련은 즉시 완료 처리한다. 전쟁 틱 정산은 main이 settleWar로 따로 돌린다.
+// 요약이 없으면 null.
 export function settleOffline(state, now) {
   const elapsedSeconds = Math.max(0, (now - state.lastSeen) / 1000);
   const accrual = accrualFor(state, elapsedSeconds, OFFLINE_CAP_SECONDS);
@@ -236,4 +241,15 @@ export function completeTraining(state) {
     return { stat, value: state.general.stats[stat] };
   }
   return { stat, value: null };
+}
+
+// 점령 보상 장비 드롭. 이미 가진 장비는 제외하고 무작위로 1개.
+export function rollEquipmentDrop(state) {
+  const owned = new Set(state.equipment.map((e) => e.id));
+  const candidates = EQUIPMENT_POOL.filter((e) => !owned.has(e.id));
+  if (candidates.length === 0) return null;
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+  const item = Object.assign({}, picked, { equipped: false });
+  state.equipment.push(item);
+  return item;
 }

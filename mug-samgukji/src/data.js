@@ -14,23 +14,32 @@ function requireArray(value, name) {
 }
 
 export async function loadData() {
-  const [generals, troopTypes, fortresses] = await Promise.all([
+  const [generals, troopTypes, fortresses, members] = await Promise.all([
     fetchJson('./data/generals.json'),
     fetchJson('./data/troopTypes.json'),
     fetchJson('./data/fortresses.json'),
+    fetchJson('./data/members.json'),
   ]);
   requireArray(generals, '장수');
   requireArray(troopTypes, '병종');
   requireArray(fortresses, '성채');
+  requireArray(members, '세력원');
   for (const t of troopTypes) {
     if (!t.id || !t.name || !t.icon) throw new Error('병종 데이터 형식이 올바르지 않습니다.');
   }
   for (const f of fortresses) {
-    if (!f.id || !f.gridSize || !Array.isArray(f.defenders)) {
+    if (!f.id || !f.name || !f.owner || !Array.isArray(f.neighbors) ||
+        typeof f.x !== 'number' || typeof f.y !== 'number' ||
+        typeof f.garrisonMax !== 'number') {
       throw new Error('성채 데이터 형식이 올바르지 않습니다.');
     }
   }
-  return { generals, troopTypes, fortresses };
+  for (const m of members) {
+    if (!m.id || !m.name || !m.faction || typeof m.poolMax !== 'number') {
+      throw new Error('세력원 데이터 형식이 올바르지 않습니다.');
+    }
+  }
+  return { generals, troopTypes, fortresses, members };
 }
 
 export function troopTypeById(data, id) {
