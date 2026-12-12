@@ -323,7 +323,7 @@ button.danger {
   margin-bottom: 12px;
 }
 
-.action-bar button { padding: 10px 4px; font-size: 14px; }
+.action-bar button { padding: 10px 4px; font-size: 13px; white-space: nowrap; }
 .action-bar button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 .battle-log .log-list { font-size: 13px; }
