@@ -110,8 +110,9 @@ function castleNodeHtml(fortress) {
     'aria-label="' + fortress.name + ' ' + FACTION_NAMES[castle.owner] + '나라">' +
     '<span class="castle-icon">🏯</span>' +
     '<span class="castle-name">' + fortress.name + (isTarget ? ' 🎯' : '') + '</span>' +
-    '<span class="castle-troops">' + (underAttack ? '⚔ ' : '') + fmt(totals.defense) +
-    (underAttack ? ' vs ' + fmt(totals.attack) : '') + '</span>' +
+    '<span class="castle-troops">' + (underAttack
+      ? '🛡 ' + fmt(totals.defense) + '<br>⚔ ' + fmt(totals.attack)
+      : fmt(totals.defense)) + '</span>' +
     '</button>'
   );
 }
