@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>성문 앞에서 (가칭)</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="title-row">
+      <h1>🏯 성문 앞에서</h1>
+      <button id="settings-btn" data-action="open-settings" aria-label="설정">⚙️</button>
+    </div>
+    <div id="resource-bar">
+      <span>금 <strong id="res-gold">0</strong></span>
+      <span>군량 <strong id="res-grain">0</strong></span>
+      <span>명성 <strong id="res-fame">0</strong></span>
+      <span>병력 <strong id="res-troops">0</strong></span>
+    </div>
+  </header>
+  <main id="screen"></main>
+  <nav id="tabbar">
+    <button data-tab="home">영지</button>
+    <button data-tab="train">수련</button>
+    <button data-tab="siege">공성</button>
+    <button data-tab="general">장수·장비</button>
+  </nav>
+</div>
+<div id="modal-root"></div>
+<div id="banner" hidden></div>
+<div id="cutin" hidden><div class="cutin-text"></div></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
