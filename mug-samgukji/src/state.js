@@ -1,50 +1,91 @@
-// 상태 생성·세이브/로드·normalizeState·오프라인 정산.
-// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 2부터 지도·집결 상태를 담는다.
-// version 1(격자 전투) 세이브는 자원·장수·장비를 이어받고 지도 상태만 새로 시작한다.
+// 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
+// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 4부터 장수단(roster)·
+// 장비 강화(level/proficiency)·일일 임무(daily)를 담는다. 옛 세이브는
+// 자원·장수·장비를 이어받고 새 필드는 기본값으로 채운다.
 import { accrualFor, OFFLINE_CAP_SECONDS, troopCap } from './economy.js';
-import { createWarState, normalizeWar, RANKS } from './war.js';
+import { createWarState, FACTION_INFO, normalizeWar, RANKS } from './war.js';
+import { emptyDaily } from './missions.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
+export const STATE_VERSION = 4;
 
+// 특기: 파견 전투에 반영되는 장수 고유 효과
+export const SKILLS = {
+  charge: { name: '돌격', desc: '공격 파견 시 버프 +6%' },
+  bulwark: { name: '수성', desc: '방어 파견 시 버프 +8%' },
+  strategy: { name: '군략', desc: '상성 불리 완화(0.7→0.85), 유리 강화(1.3→1.35)' },
+  valor: { name: '용맹', desc: '무력에 비례해 버프 추가(무력 100당 +10%)' },
+  logistics: { name: '군수', desc: '파견 군량 비용 절반' },
+};
+
+export const RARITY_NAMES = { common: '일반', rare: '희귀', epic: '영웅', legend: '전설' };
+
+// 장비 풀. rarity가 높을수록 드롭 확률이 낮고 보너스가 크다.
 export const EQUIPMENT_POOL = [
-  { id: 'eq-bronze-sword', name: '청동검', slot: '무기', bonus: { force: 5 } },
-  { id: 'eq-iron-armor', name: '철갑', slot: '방어구', bonus: { leadership: 4 } },
-  { id: 'eq-strategy-book', name: '병법서', slot: '서책', bonus: { wits: 5 } },
-  { id: 'eq-fine-horse', name: '명마', slot: '탈것', bonus: { force: 2, leadership: 3 } },
-  { id: 'eq-long-spear', name: '장창', slot: '무기', bonus: { force: 7 } },
-  { id: 'eq-scale-armor', name: '비늘갑옷', slot: '방어구', bonus: { leadership: 6 } },
+  { id: 'eq-bronze-sword', name: '청동검', slot: '무기', rarity: 'common', bonus: { force: 5 } },
+  { id: 'eq-iron-armor', name: '철갑', slot: '방어구', rarity: 'common', bonus: { leadership: 4 } },
+  { id: 'eq-strategy-book', name: '병법서', slot: '서책', rarity: 'common', bonus: { wits: 5 } },
+  { id: 'eq-leather-boots', name: '가죽 장화', slot: '탈것', rarity: 'common', bonus: { leadership: 3 } },
+  { id: 'eq-fine-horse', name: '명마', slot: '탈것', rarity: 'rare', bonus: { force: 2, leadership: 3 } },
+  { id: 'eq-long-spear', name: '장창', slot: '무기', rarity: 'rare', bonus: { force: 7 } },
+  { id: 'eq-scale-armor', name: '비늘갑옷', slot: '방어구', rarity: 'rare', bonus: { leadership: 6 } },
+  { id: 'eq-bamboo-scroll', name: '죽간 병서', slot: '서책', rarity: 'rare', bonus: { wits: 7 } },
+  { id: 'eq-steel-halberd', name: '강철 극', slot: '무기', rarity: 'epic', bonus: { force: 10, leadership: 2 } },
+  { id: 'eq-mirror-armor', name: '명광갑', slot: '방어구', rarity: 'epic', bonus: { leadership: 9, force: 2 } },
+  { id: 'eq-star-chart', name: '천문도', slot: '서책', rarity: 'epic', bonus: { wits: 10, leadership: 2 } },
+  { id: 'eq-red-hare', name: '적토마', slot: '탈것', rarity: 'epic', bonus: { force: 4, leadership: 6 } },
+  { id: 'eq-dragon-blade', name: '청룡언월도', slot: '무기', rarity: 'legend', bonus: { force: 14, leadership: 4 } },
+  { id: 'eq-feather-fan', name: '백우선', slot: '서책', rarity: 'legend', bonus: { wits: 14, leadership: 4 } },
+  { id: 'eq-serpent-spear', name: '장팔사모', slot: '무기', rarity: 'legend', bonus: { force: 13, wits: 2 } },
+  { id: 'eq-golden-armor', name: '황금갑', slot: '방어구', rarity: 'legend', bonus: { leadership: 12, force: 4 } },
 ];
+const RARITY_WEIGHT = { common: 50, rare: 30, epic: 15, legend: 5 };
+export const EQUIPMENT_MAX_LEVEL = 10;
 
-function startGeneral(data) {
-  return data.generals.find((g) => g.unlock === 'start') || data.generals[0];
+function startGeneral(data, faction) {
+  return data.generals.find((g) => g.unlock === 'start' && g.faction === faction) ||
+    data.generals.find((g) => g.unlock === 'start') || data.generals[0];
 }
 
-export function createNewState(data, now) {
-  const g = startGeneral(data);
+function generalRecord(g) {
   return {
-    version: 2,
+    id: g.id,
+    stats: { force: g.stats.force, wits: g.stats.wits, leadership: g.stats.leadership },
+    proficiency: { force: 0, wits: 0, leadership: 0 },
+    troopType: g.troopType,
+  };
+}
+
+export function createNewState(data, now, factionId) {
+  const playerFaction = FACTION_INFO[factionId] ? factionId : 'wu';
+  const g = startGeneral(data, playerFaction);
+  const home = data.fortresses.find((f) => f.id === FACTION_INFO[playerFaction].home);
+  return {
+    version: STATE_VERSION,
+    playerFaction,
     gold: 2000,
     grain: 1200,
     fame: 0,
-    troops: 500,
+    troops: 700,
     rank: 0,
     facilities: { market: 1, farm: 1, barracks: 1, wall: 1 },
-    general: {
-      id: g.id,
-      stats: { force: g.stats.force, wits: g.stats.wits, leadership: g.stats.leadership },
-      proficiency: { force: 0, wits: 0, leadership: 0 },
-      troopType: g.troopType,
-    },
+    general: generalRecord(g),
+    roster: [],
     training: null,
     equipment: [
-      { id: 'eq-iron-sword', name: '철검', slot: '무기', bonus: { force: 3 }, equipped: true },
+      {
+        id: 'eq-iron-sword', name: '철검', slot: '무기', rarity: 'common',
+        bonus: { force: 3 }, equipped: true, level: 0, proficiency: 0,
+      },
     ],
     war: createWarState(data, now),
     pendingOffline: null,
     settings: { sound: true },
     record: { captures: 0, losses: 0 },
-    homeLog: ['건업에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],
+    daily: emptyDaily(now),
+    seenGuide: false,
+    homeLog: [(home ? home.name : '본거지') + '에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],
     lastSeen: now,
   };
 }
@@ -54,11 +95,36 @@ function num(value, fallback, min) {
   return Math.max(min === undefined ? 0 : min, n);
 }
 
+function normalizeGeneralRecord(raw, data, fallback) {
+  const rg = raw && typeof raw === 'object' ? raw : {};
+  const known = typeof rg.id === 'string' && data.generals.some((g) => g.id === rg.id);
+  const base = known
+    ? generalRecord(data.generals.find((g) => g.id === rg.id))
+    : fallback;
+  if (!base) return null;
+  return {
+    id: known ? rg.id : base.id,
+    stats: {
+      force: num(rg.stats && rg.stats.force, base.stats.force, 1),
+      wits: num(rg.stats && rg.stats.wits, base.stats.wits, 1),
+      leadership: num(rg.stats && rg.stats.leadership, base.stats.leadership, 1),
+    },
+    proficiency: {
+      force: Math.min(99, num(rg.proficiency && rg.proficiency.force, 0)),
+      wits: Math.min(99, num(rg.proficiency && rg.proficiency.wits, 0)),
+      leadership: Math.min(99, num(rg.proficiency && rg.proficiency.leadership, 0)),
+    },
+    troopType: typeof rg.troopType === 'string' ? rg.troopType : base.troopType,
+  };
+}
+
 // 누락·손상 필드를 기본값으로 채우고 음수를 막는다.
 export function normalizeState(raw, data, now) {
-  const base = createNewState(data, now);
+  const factionId = raw && FACTION_INFO[raw.playerFaction] ? raw.playerFaction : 'wu';
+  const base = createNewState(data, now, factionId);
   if (!raw || typeof raw !== 'object') return base;
   const s = Object.assign({}, base, raw);
+  s.playerFaction = factionId;
   s.gold = num(raw.gold, base.gold);
   s.grain = num(raw.grain, base.grain);
   s.fame = num(raw.fame, base.fame);
@@ -70,35 +136,38 @@ export function normalizeState(raw, data, now) {
     wall: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.wall, 1, 1))),
   };
   s.troops = Math.min(troopCap(s), Math.floor(num(raw.troops, base.troops)));
-  const rg = raw.general && typeof raw.general === 'object' ? raw.general : {};
-  s.general = {
-    id: typeof rg.id === 'string' ? rg.id : base.general.id,
-    stats: {
-      force: num(rg.stats && rg.stats.force, base.general.stats.force, 1),
-      wits: num(rg.stats && rg.stats.wits, base.general.stats.wits, 1),
-      leadership: num(rg.stats && rg.stats.leadership, base.general.stats.leadership, 1),
-    },
-    proficiency: {
-      force: Math.min(99, num(rg.proficiency && rg.proficiency.force, 0)),
-      wits: Math.min(99, num(rg.proficiency && rg.proficiency.wits, 0)),
-      leadership: Math.min(99, num(rg.proficiency && rg.proficiency.leadership, 0)),
-    },
-    troopType: typeof rg.troopType === 'string' ? rg.troopType : base.general.troopType,
-  };
+  s.general = normalizeGeneralRecord(raw.general, data, base.general);
+  // 장수단: 아는 장수만, 중복·주장수 제외
+  const seen = new Set([s.general.id]);
+  s.roster = (Array.isArray(raw.roster) ? raw.roster : [])
+    .map((r) => normalizeGeneralRecord(r, data, null))
+    .filter((r) => {
+      if (!r || seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    });
   s.training =
     raw.training && typeof raw.training === 'object' && raw.training.stat && raw.training.endsAt
-      ? { stat: raw.training.stat, endsAt: num(raw.training.endsAt, now) }
+      ? {
+          stat: raw.training.stat,
+          endsAt: num(raw.training.endsAt, now),
+          generalId: typeof raw.training.generalId === 'string' ? raw.training.generalId : 'main',
+        }
       : null;
   s.equipment = Array.isArray(raw.equipment)
     ? raw.equipment.filter((e) => e && e.id && e.name).map((e) => ({
         id: String(e.id),
         name: String(e.name),
         slot: String(e.slot || '기타'),
+        rarity: RARITY_NAMES[e.rarity] ? e.rarity : 'common',
         bonus: e.bonus && typeof e.bonus === 'object' ? e.bonus : {},
         equipped: Boolean(e.equipped),
+        level: Math.min(EQUIPMENT_MAX_LEVEL, Math.floor(num(e.level, 0))),
+        proficiency: Math.min(99, num(e.proficiency, 0)),
       }))
     : base.equipment;
-  // version 1 세이브에는 war가 없다. 자원·장수·장비는 이어받고 지도는 새로 시작한다.
+  // 옛 세이브에는 war가 없거나 성 구성이 다르다. 자원·장수·장비는 이어받고
+  // 지도는 id가 맞는 성만 이어받는다.
   s.war = normalizeWar(raw.war, data, now);
   delete s.battle;
   s.pendingOffline =
@@ -108,9 +177,19 @@ export function normalizeState(raw, data, now) {
     captures: Math.floor(num(raw.record && raw.record.captures, 0)),
     losses: Math.floor(num(raw.record && raw.record.losses, 0)),
   };
+  s.daily = raw.daily && typeof raw.daily === 'object' && typeof raw.daily.date === 'string'
+    ? {
+        date: raw.daily.date,
+        progress: raw.daily.progress && typeof raw.daily.progress === 'object'
+          ? raw.daily.progress : {},
+        claimed: raw.daily.claimed && typeof raw.daily.claimed === 'object'
+          ? raw.daily.claimed : {},
+      }
+    : emptyDaily(now);
+  s.seenGuide = Boolean(raw.seenGuide);
   s.homeLog = Array.isArray(raw.homeLog) ? raw.homeLog.slice(-20).map(String) : base.homeLog;
   s.lastSeen = num(raw.lastSeen, now);
-  s.version = 2;
+  s.version = STATE_VERSION;
   return s;
 }
 
@@ -125,7 +204,8 @@ export function saveState(state) {
   }
 }
 
-// 반환: { state, recovered } — 손상 시 백업 키에 원본을 보관하고 새 게임으로 복구
+// 반환: { state, recovered, isNew } — 세이브가 없으면 isNew(세력 선택 화면용),
+// 손상 시 백업 키에 원본을 보관하고 새 게임으로 복구
 export function loadState(data, now) {
   let rawText = null;
   try {
@@ -133,10 +213,10 @@ export function loadState(data, now) {
   } catch (err) {
     console.error('세이브 읽기 실패', err);
   }
-  if (!rawText) return { state: createNewState(data, now), recovered: false };
+  if (!rawText) return { state: createNewState(data, now), recovered: false, isNew: true };
   try {
     const parsed = JSON.parse(rawText);
-    return { state: normalizeState(parsed, data, now), recovered: false };
+    return { state: normalizeState(parsed, data, now), recovered: false, isNew: false };
   } catch (err) {
     console.error('세이브 손상, 백업 후 새 게임으로 복구', err);
     try {
@@ -144,7 +224,7 @@ export function loadState(data, now) {
     } catch (backupErr) {
       console.error('백업 저장 실패', backupErr);
     }
-    return { state: createNewState(data, now), recovered: true };
+    return { state: createNewState(data, now), recovered: true, isNew: false };
   }
 }
 
@@ -167,16 +247,104 @@ export function importSave(code, data, now) {
   return normalizeState(parsed, data, now);
 }
 
-// 장비 보너스를 반영한 장수 능력치
+// ---------- 장수단 ----------
+
+// 주장수 + 장수단을 [{ key, record, isMain }]로. key는 'main' 또는 장수 id.
+export function allGenerals(state) {
+  return [{ key: 'main', record: state.general, isMain: true }]
+    .concat(state.roster.map((r) => ({ key: r.id, record: r, isMain: false })));
+}
+
+export function findGeneralRecord(state, key) {
+  if (key === 'main') return state.general;
+  return state.roster.find((r) => r.id === key) || null;
+}
+
+export function ownsGeneral(state, generalId) {
+  return state.general.id === generalId || state.roster.some((r) => r.id === generalId);
+}
+
+// 등용: 금·명성을 내고 장수단에 넣는다.
+export function recruitGeneral(state, data, generalId) {
+  const g = data.generals.find((x) => x.id === generalId);
+  if (!g || g.unlock !== 'recruit') return { ok: false, error: '등용할 수 없는 장수다.' };
+  if (ownsGeneral(state, generalId)) return { ok: false, error: '이미 우리 장수다.' };
+  if (g.faction !== state.playerFaction) {
+    return { ok: false, error: '다른 세력 장수는 등용할 수 없다.' };
+  }
+  if (state.gold < g.costGold) {
+    return { ok: false, error: '금이 ' + Math.ceil(g.costGold - state.gold) + ' 부족하다.' };
+  }
+  if (state.fame < (g.costFame || 0)) {
+    return { ok: false, error: '명성이 ' + Math.ceil(g.costFame - state.fame) + ' 부족하다.' };
+  }
+  state.gold -= g.costGold;
+  state.fame -= g.costFame || 0;
+  state.roster.push(generalRecord(g));
+  pushHomeLog(state, g.name + subjectOf(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
+  return { ok: true, general: g };
+}
+
+function subjectOf(name) {
+  const last = String(name).charCodeAt(String(name).length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '이' : '가';
+  return '이(가)';
+}
+
+// ---------- 장비 ----------
+
+// 강화 레벨 반영 보너스: 레벨당 +20% (반올림)
+export function equipmentBonus(item) {
+  const scaled = {};
+  for (const key of Object.keys(item.bonus || {})) {
+    scaled[key] = Math.round((Number(item.bonus[key]) || 0) * (1 + 0.2 * (item.level || 0)));
+  }
+  return scaled;
+}
+
+// 장비 보너스를 반영한 주장수 능력치
 export function effectiveStats(state) {
   const stats = Object.assign({}, state.general.stats);
   for (const item of state.equipment) {
     if (!item.equipped) continue;
-    for (const key of Object.keys(item.bonus || {})) {
-      if (key in stats) stats[key] += Number(item.bonus[key]) || 0;
+    const bonus = equipmentBonus(item);
+    for (const key of Object.keys(bonus)) {
+      if (key in stats) stats[key] += bonus[key];
     }
   }
   return stats;
+}
+
+// 장수 한 명의 실효 능력치 (주장수만 장비 반영)
+export function generalEffectiveStats(state, key) {
+  if (key === 'main') return effectiveStats(state);
+  const record = findGeneralRecord(state, key);
+  return record ? Object.assign({}, record.stats) : { force: 0, wits: 0, leadership: 0 };
+}
+
+export function enhanceCost(item) {
+  return Math.round(120 * Math.pow(1.55, item.level || 0));
+}
+
+// 장비 강화: 실패 없음, 숙련도 +25, 100에서 레벨 +1 (최대 10)
+export function enhanceEquipment(state, itemId) {
+  const item = state.equipment.find((e) => e.id === itemId);
+  if (!item) return { ok: false, error: '없는 장비다.' };
+  if (item.level >= EQUIPMENT_MAX_LEVEL) return { ok: false, error: '이미 최고 단계다.' };
+  const cost = enhanceCost(item);
+  if (state.gold < cost) {
+    return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+  }
+  state.gold -= cost;
+  item.proficiency = Math.min(100, (item.proficiency || 0) + 25);
+  let leveled = false;
+  if (item.proficiency >= 100) {
+    item.proficiency = 0;
+    item.level += 1;
+    leveled = true;
+    pushHomeLog(state, item.name + ' 강화 성공! +' + item.level + ' 단계가 됐다.');
+  }
+  return { ok: true, item, leveled, cost };
 }
 
 export function pushHomeLog(state, text) {
@@ -226,30 +394,38 @@ export function claimOffline(state) {
   return claimed;
 }
 
-// 수련 완료 처리. 능력치가 올랐으면 { stat, value } 반환.
+// 수련 완료 처리. 능력치가 올랐으면 { stat, value, generalId } 반환.
 export function completeTraining(state) {
   if (!state.training) return null;
-  const stat = state.training.stat;
+  const { stat, generalId } = state.training;
   state.training = null;
-  state.general.proficiency[stat] = Math.min(
-    100,
-    state.general.proficiency[stat] + 25
-  );
-  if (state.general.proficiency[stat] >= 100) {
-    state.general.proficiency[stat] = 0;
-    state.general.stats[stat] += 1;
-    return { stat, value: state.general.stats[stat] };
+  const record = findGeneralRecord(state, generalId || 'main') || state.general;
+  record.proficiency[stat] = Math.min(100, record.proficiency[stat] + 25);
+  if (record.proficiency[stat] >= 100) {
+    record.proficiency[stat] = 0;
+    record.stats[stat] += 1;
+    return { stat, value: record.stats[stat], generalId: generalId || 'main' };
   }
-  return { stat, value: null };
+  return { stat, value: null, generalId: generalId || 'main' };
 }
 
-// 점령 보상 장비 드롭. 이미 가진 장비는 제외하고 무작위로 1개.
+// 점령·방어 보상 장비 드롭. 이미 가진 장비는 제외하고 등급 가중 무작위 1개.
+// 풀을 다 모았으면 금으로 바꿔 준다. 반환 { item } 또는 { gold }.
 export function rollEquipmentDrop(state) {
   const owned = new Set(state.equipment.map((e) => e.id));
   const candidates = EQUIPMENT_POOL.filter((e) => !owned.has(e.id));
-  if (candidates.length === 0) return null;
-  const picked = candidates[Math.floor(Math.random() * candidates.length)];
-  const item = Object.assign({}, picked, { equipped: false });
+  if (candidates.length === 0) {
+    state.gold += 800;
+    return { item: null, gold: 800 };
+  }
+  const totalWeight = candidates.reduce((sum, e) => sum + RARITY_WEIGHT[e.rarity], 0);
+  let roll = Math.random() * totalWeight;
+  let picked = candidates[0];
+  for (const candidate of candidates) {
+    roll -= RARITY_WEIGHT[candidate.rarity];
+    if (roll <= 0) { picked = candidate; break; }
+  }
+  const item = Object.assign({}, picked, { equipped: false, level: 0, proficiency: 0 });
   state.equipment.push(item);
-  return item;
+  return { item, gold: 0 };
 }

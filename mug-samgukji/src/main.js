@@ -1,4 +1,5 @@
-// 부트스트랩: 데이터 로드 → 상태 로드 → 오프라인 정산(내정+전쟁 틱) → 첫 렌더.
+// 부트스트랩: 데이터 로드 → 상태 로드 → (새 게임이면 세력 선택) →
+// 오프라인 정산(내정+전쟁 틱) → 첫 렌더.
 // 전쟁 결산은 마지막 결산 시각 기준 경과 초 ÷ 틱 길이로 계산해,
 // 탭이 백그라운드에 있거나 폰을 잠갔다 열어도 결과가 어긋나지 않는다.
 import { loadData } from './data.js';
@@ -7,8 +8,12 @@ import {
   settleOffline,
 } from './state.js';
 import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
-import { settleWar } from './war.js';
-import { isModalOpen, mount, processEvents, render, replaceState, showBanner, tickUi } from './ui.js';
+import { FACTION_INFO, settleWar } from './war.js';
+import { ensureDaily, recordMission } from './missions.js';
+import {
+  isModalOpen, mount, processEvents, render, replaceState, showBanner,
+  showFactionSelect, tickUi,
+} from './ui.js';
 import { playSound, setSoundEnabled } from './audio.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
@@ -17,13 +22,16 @@ let state = null;
 let data = null;
 let lastTick = Date.now();
 let lastSave = Date.now();
+let awaitingFaction = false; // 세력 선택 전에는 틱·세이브를 멈춘다
 
 function save() {
+  if (awaitingFaction) return;
   if (saveState(state)) lastSave = Date.now();
 }
 
 function announceTraining(completed) {
   if (!completed) return;
+  recordMission(state, 'train');
   if (completed.value) {
     showBanner(STAT_NAMES[completed.stat] + ' +1! 이제 ' + completed.value + '이다.');
   } else {
@@ -47,6 +55,8 @@ function tick() {
   const now = Date.now();
   const elapsedSeconds = (now - lastTick) / 1000;
   lastTick = now;
+  if (awaitingFaction) return;
+  if (ensureDaily(state, now)) save();
   if (elapsedSeconds > 90) {
     // 오래 자리를 비웠으면 오프라인 정산으로 처리한다 (내정·전쟁 모두 상한 8시간).
     const summary = settleOffline(state, now);
@@ -80,6 +90,17 @@ function tick() {
   if (now - lastSave > 15000) save();
 }
 
+function pickFaction(factionId) {
+  state = createNewState(data, Date.now(), factionId);
+  awaitingFaction = false;
+  setSoundEnabled(state.settings.sound);
+  replaceState(state);
+  lastTick = Date.now();
+  save();
+  render();
+  showBanner(FACTION_INFO[factionId].name + '군으로 시작했다. 지도를 보고 병력을 보내자.');
+}
+
 async function boot() {
   try {
     data = await loadData();
@@ -93,24 +114,31 @@ async function boot() {
   const loaded = loadState(data, Date.now());
   state = loaded.state;
   setSoundEnabled(state.settings.sound);
-  const summary = settleOffline(state, Date.now());
-  const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
-  attachWarSummary(war.events);
+  awaitingFaction = loaded.isNew;
+  let summary = null;
+  let warEvents = [];
+  if (!awaitingFaction) {
+    ensureDaily(state, Date.now());
+    summary = settleOffline(state, Date.now());
+    const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
+    warEvents = war.events;
+    attachWarSummary(warEvents);
+  }
   mount(state, data, {
     save,
     onSoundChange: (enabled) => setSoundEnabled(enabled),
     resetGame: () => {
       clearSave();
-      state = createNewState(data, Date.now());
-      setSoundEnabled(state.settings.sound);
-      replaceState(state);
-      save();
+      awaitingFaction = true;
+      showFactionSelect(pickFaction);
     },
     importGame: (code) => {
       try {
         state = importSave(code, data, Date.now());
+        awaitingFaction = false;
         setSoundEnabled(state.settings.sound);
         replaceState(state);
+        lastTick = Date.now();
         save();
         return null;
       } catch (err) {
@@ -119,13 +147,17 @@ async function boot() {
       }
     },
   });
-  processEvents(war.events.filter((e) => e.type === 'equipment-drop'));
-  if (loaded.recovered) {
-    showBanner('세이브가 손상되어 새 게임으로 복구했다. 원본은 백업해 뒀다.');
-  } else if (summary && summary.trainingCompleted) {
-    announceTraining(summary.trainingCompleted);
+  if (awaitingFaction) {
+    showFactionSelect(pickFaction);
+  } else {
+    processEvents(warEvents.filter((e) => e.type === 'equipment-drop'));
+    if (loaded.recovered) {
+      showBanner('세이브가 손상되어 새 게임으로 복구했다. 원본은 백업해 뒀다.');
+    } else if (summary && summary.trainingCompleted) {
+      announceTraining(summary.trainingCompleted);
+    }
+    save();
   }
-  save();
   lastTick = Date.now();
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => {

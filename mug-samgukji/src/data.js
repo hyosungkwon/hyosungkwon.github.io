@@ -27,11 +27,17 @@ export async function loadData() {
   for (const t of troopTypes) {
     if (!t.id || !t.name || !t.icon) throw new Error('병종 데이터 형식이 올바르지 않습니다.');
   }
+  const fortressIds = new Set(fortresses.map((f) => f.id));
   for (const f of fortresses) {
     if (!f.id || !f.name || !f.owner || !Array.isArray(f.neighbors) ||
         typeof f.x !== 'number' || typeof f.y !== 'number' ||
         typeof f.garrisonMax !== 'number') {
       throw new Error('성채 데이터 형식이 올바르지 않습니다.');
+    }
+    for (const neighbor of f.neighbors) {
+      if (!fortressIds.has(neighbor)) {
+        throw new Error('성채 인접 관계가 올바르지 않습니다: ' + f.id + ' → ' + neighbor);
+      }
     }
   }
   for (const m of members) {

@@ -7,12 +7,19 @@ export const TRAIN_PROFICIENCY_GAIN = 25;
 export const RECRUIT_AMOUNT = 100;
 export const RECRUIT_COST_GOLD = 300;
 
+// 현령 관직부터 내정 수급 +10% (관직 특전)
+export function incomeMultiplier(state) {
+  return state.rank >= 2 ? 1.1 : 1;
+}
+
+export const FACILITY_MAX_LEVEL = 15;
+
 export function marketRatePerHour(state) {
-  return Math.round(60 * Math.pow(1.6, state.facilities.market - 1));
+  return Math.round(60 * Math.pow(1.35, state.facilities.market - 1) * incomeMultiplier(state));
 }
 
 export function farmRatePerHour(state) {
-  return Math.round(40 * Math.pow(1.6, state.facilities.farm - 1));
+  return Math.round(40 * Math.pow(1.35, state.facilities.farm - 1) * incomeMultiplier(state));
 }
 
 export function troopCap(state) {
@@ -21,15 +28,15 @@ export function troopCap(state) {
 
 // 다음 레벨로 올리는 비용 (금)
 export function facilityUpgradeCost(kind, currentLevel) {
-  if (kind === 'market') return Math.round(100 * Math.pow(1.6, currentLevel - 1));
-  if (kind === 'farm') return Math.round(80 * Math.pow(1.6, currentLevel - 1));
-  if (kind === 'barracks') return Math.round(120 * Math.pow(1.7, currentLevel - 1));
+  if (kind === 'market') return Math.round(100 * Math.pow(1.55, currentLevel - 1));
+  if (kind === 'farm') return Math.round(80 * Math.pow(1.55, currentLevel - 1));
+  if (kind === 'barracks') return Math.round(120 * Math.pow(1.6, currentLevel - 1));
   return Infinity;
 }
 
 export function facilityRateAt(kind, level) {
-  if (kind === 'market') return Math.round(60 * Math.pow(1.6, level - 1));
-  if (kind === 'farm') return Math.round(40 * Math.pow(1.6, level - 1));
+  if (kind === 'market') return Math.round(60 * Math.pow(1.35, level - 1));
+  if (kind === 'farm') return Math.round(40 * Math.pow(1.35, level - 1));
   if (kind === 'barracks') return 1000 + 500 * (level - 1);
   return 0;
 }
