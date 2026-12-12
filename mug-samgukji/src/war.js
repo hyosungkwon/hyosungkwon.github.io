@@ -35,6 +35,18 @@ export function subjectParticle(name) {
   return '이(가)';
 }
 
+export function objectParticle(name) {
+  const last = String(name).charCodeAt(String(name).length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '을' : '를';
+  return '을(를)';
+}
+
+export function topicParticle(name) {
+  const last = String(name).charCodeAt(String(name).length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '은' : '는';
+  return '은(는)';
+}
+
 function fmt(n) {
   return Math.floor(n).toLocaleString('ko-KR');
 }
@@ -188,7 +200,11 @@ export function dispatchPlayer(state, data, castleId, amount, buff) {
   const castle = state.war.castles[castleId];
   if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
   if (!reachableCastleIds(state, data, PLAYER_FACTION).includes(castleId)) {
-    return { ok: false, error: fortress.name + '은(는) 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.' };
+    return {
+      ok: false,
+      error: fortress.name + topicParticle(fortress.name) +
+        ' 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.',
+    };
   }
   const cap = RANKS[state.rank].dispatchCap;
   const already = playerContingent(castle);
@@ -421,7 +437,8 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   if (!quiet) {
     const leader = leaderOf(data, winner);
     if (leader) {
-      pushChat(state, events, leader.name, fortress.name + '을(를) 얻었다. 다음 성으로 간다.');
+      pushChat(state, events, leader.name,
+        fortress.name + objectParticle(fortress.name) + ' 얻었다. 다음 성으로 간다.');
     }
   }
   if (winner === PLAYER_FACTION) {
@@ -445,7 +462,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
   } else if (previousOwner === PLAYER_FACTION) {
     state.record.losses = (state.record.losses || 0) + 1;
-    events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
+    events.push({ type: 'banner', text: fortress.name + objectParticle(fortress.name) + ' 빼앗겼다…' });
     events.push({ type: 'sound', name: 'defeat' });
     if (ownedCastleIds(state, data, PLAYER_FACTION).length === 0) {
       state.troops += 800;

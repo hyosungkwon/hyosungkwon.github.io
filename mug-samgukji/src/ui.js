@@ -9,7 +9,7 @@ import {
 } from './state.js';
 import {
   castleTotals, dispatchPlayer, DISPATCH_GRAIN_PER_TROOP, FACTION_NAMES,
-  ownedCastleIds, playerBuff, playerContingent, PLAYER_FACTION, promoteRank,
+  objectParticle, ownedCastleIds, playerBuff, playerContingent, PLAYER_FACTION, promoteRank,
   RANKS, reachableCastleIds, setFactionTarget, withdrawPlayer,
 } from './war.js';
 import { playSound } from './audio.js';
@@ -59,7 +59,8 @@ export function processEvents(events) {
     if (event.type === 'equipment-drop') {
       const item = rollEquipmentDrop(state);
       if (item) {
-        pushHomeLog(state, '전리품으로 ' + item.name + '을(를) 얻었다. 장수·장비 탭에서 장착하자.');
+        pushHomeLog(state, '전리품으로 ' + item.name + objectParticle(item.name) +
+          ' 얻었다. 장수·장비 탭에서 장착하자.');
         showBanner('전리품: ' + item.name);
       }
     }
@@ -498,7 +499,8 @@ function onAction(action, target) {
     state.gold -= cost;
     state.facilities[kind] += 1;
     const names = { market: '시장', farm: '농지', barracks: '병영' };
-    pushHomeLog(state, names[kind] + '을(를) 넓혔다. 이제 Lv.' + state.facilities[kind] + '이다.');
+    pushHomeLog(state, names[kind] + objectParticle(names[kind]) +
+      ' 넓혔다. 이제 Lv.' + state.facilities[kind] + '이다.');
     hooks.save();
     render();
   } else if (action === 'recruit') {
