@@ -47,6 +47,15 @@ export function topicParticle(name) {
   return '은(는)';
 }
 
+export function roParticle(name) {
+  const last = String(name).charCodeAt(String(name).length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) {
+    const jong = (last - 0xac00) % 28;
+    return (jong === 0 || jong === 8) ? '로' : '으로';
+  }
+  return '으로';
+}
+
 function fmt(n) {
   return Math.floor(n).toLocaleString('ko-KR');
 }
@@ -276,7 +285,9 @@ export function setFactionTarget(state, data, castleId) {
   const events = [];
   pushChat(state, events, '나 (' + rank.name + ')',
     '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.');
-  pushLog(state, events, '세력 타겟이 ' + fortress.name + '으로 정해졌다. 전령이 각 부대로 달려 나간다.', true);
+  pushLog(state, events,
+    '세력 타겟이 ' + fortress.name + roParticle(fortress.name) + ' 정해졌다. 전령이 각 부대로 달려 나간다.',
+    true);
   return { ok: true, events };
 }
 
@@ -289,7 +300,10 @@ export function promoteRank(state) {
   state.fame -= next.fameCost;
   state.rank += 1;
   const events = [];
-  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')으로 올랐다. 깃발이 한 단계 높아졌다.', true);
+  pushLog(state, events,
+    '관직이 ' + next.name + '(' + next.hanja + ')' + roParticle(next.name) +
+      ' 올랐다. 깃발이 한 단계 높아졌다.',
+    true);
   pushChat(state, events, '손권', next.name + '의 자리에 오르다니, 기대가 크다.');
   return { ok: true, rank: next, events };
 }
@@ -328,7 +342,9 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   const leader = leaderOf(data, faction);
   if (faction === PLAYER_FACTION) {
     pushLog(state, events,
-      '세력 타겟이 ' + fortress.name + '으로 옮겨졌다. 북소리가 방향을 바꾼다.', true);
+      '세력 타겟이 ' + fortress.name + roParticle(fortress.name) +
+        ' 옮겨졌다. 북소리가 방향을 바꾼다.',
+      true);
     if (!quiet && leader) {
       pushChat(state, events, leader.name,
         '다음은 ' + fortress.name + '이다. 각자 병력을 보내라.');
