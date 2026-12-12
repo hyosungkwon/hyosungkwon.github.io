@@ -13,7 +13,7 @@ import {
 } from './state.js';
 import {
   castleTotals, dispatchPlayer, DISPATCH_GRAIN_PER_TROOP, FACTION_INFO, FACTIONS,
-  factionName, generalCastleId, isPlayerContingent, ownedCastleIds, playerBuff,
+  factionName, generalCastleId, isPlayerContingent, objectParticle, ownedCastleIds, playerBuff,
   playerCastleCount, playerContingent, playerContingents, promoteRank,
   RANKS, reachableCastleIds, setFactionTarget, withdrawPlayer,
 } from './war.js';
@@ -78,11 +78,12 @@ export function processEvents(events) {
     if (event.type === 'equipment-drop') {
       const drop = rollEquipmentDrop(state);
       if (drop.item) {
-        pushHomeLog(state, '전리품으로 ' + drop.item.name + '을(를) 얻었다. 장수·장비 탭에서 장착하자.');
+        pushHomeLog(state, '전리품으로 ' + drop.item.name + objectParticle(drop.item.name) +
+          ' 얻었다. 장수·장비 탭에서 장착하자.');
         showBanner('전리품: ' + RARITY_NAMES[drop.item.rarity] + ' ' + drop.item.name);
         playSound('coin');
       } else if (drop.gold) {
-        pushHomeLog(state, '전리품을 팔아 금 ' + fmt(drop.gold) + '을(를) 얻었다.');
+        pushHomeLog(state, '전리품을 팔았다. 금 +' + fmt(drop.gold));
         showBanner('전리품 판매: 금 +' + fmt(drop.gold));
       }
     }
@@ -102,6 +103,21 @@ function afterWarAction(result) {
 // ---------- 세력 선택 ----------
 
 export function showFactionSelect(onPick) {
+  // 세이브를 지운 뒤에도 지난 판의 자원·세력·임무 표시가 남지 않게 머리를 비운다.
+  el('res-gold').textContent = '0';
+  el('res-grain').textContent = '0';
+  el('res-fame').textContent = '0';
+  el('res-troops').textContent = '0';
+  if (el('res-rank')) el('res-rank').textContent = RANKS[0].name;
+  const factionEl = el('res-faction');
+  if (factionEl) {
+    factionEl.textContent = '';
+    factionEl.style.background = 'transparent';
+  }
+  for (const btn of document.querySelectorAll('#tabbar button')) {
+    btn.classList.toggle('active', btn.dataset.tab === currentTab);
+    if (btn.dataset.tab === 'map') btn.textContent = '지도';
+  }
   const cards = FACTIONS.map((faction) => {
     const info = FACTION_INFO[faction];
     const castles = data.fortresses.filter((f) => f.owner === faction);
@@ -852,8 +868,8 @@ function onAction(action, target) {
     if (result.ok) {
       showBanner(result.general.name + ' 등용 완료! 지도에서 파견 장수로 고를 수 있다.');
       playSound('victory');
-      pushHomeLog(state, result.general.name + ' 등용에 금 ' +
-        fmt(result.general.costGold) + '을(를) 썼다.');
+      pushHomeLog(state, result.general.name + ' 등용 완료 (금 -' +
+        fmt(result.general.costGold) + ')');
     } else if (result.error) {
       showBanner(result.error);
     }
@@ -890,7 +906,8 @@ function onAction(action, target) {
     state.gold -= cost;
     state.facilities[kind] += 1;
     const names = { market: '시장', farm: '농지', barracks: '병영' };
-    pushHomeLog(state, names[kind] + '을(를) 넓혔다. 이제 Lv.' + state.facilities[kind] + '이다.');
+    pushHomeLog(state, names[kind] + objectParticle(names[kind]) +
+      ' 넓혔다. 이제 Lv.' + state.facilities[kind] + '이다.');
     recordMission(state, 'upgrade');
     hooks.save();
     render();

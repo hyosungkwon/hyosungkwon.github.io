@@ -60,10 +60,42 @@ const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
 export const DISPATCH_GRAIN_PER_TROOP = 0.2; // 파견 군량 비용 (병력 1명당)
 
-export function subjectParticle(name) {
+// 한글 이름의 받침을 보고 조사를 고른다. (-1 = 한글 음절이 아님)
+function finalConsonant(name) {
   const last = String(name).charCodeAt(String(name).length - 1);
-  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '이' : '가';
-  return '이(가)';
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28;
+  return -1;
+}
+
+export function subjectParticle(name) {
+  const jong = finalConsonant(name);
+  if (jong < 0) return '이(가)';
+  return jong !== 0 ? '이' : '가';
+}
+
+export function objectParticle(name) {
+  const jong = finalConsonant(name);
+  if (jong < 0) return '을(를)';
+  return jong !== 0 ? '을' : '를';
+}
+
+export function topicParticle(name) {
+  const jong = finalConsonant(name);
+  if (jong < 0) return '은(는)';
+  return jong !== 0 ? '은' : '는';
+}
+
+// ㄹ 받침과 모음으로 끝나면 '로', 나머지는 '으로'.
+export function roParticle(name) {
+  const jong = finalConsonant(name);
+  if (jong < 0) return '으로';
+  return jong === 0 || jong === 8 ? '로' : '으로';
+}
+
+function castleChatLine(line, name) {
+  return line
+    .replace('{castle}을(를)', name + objectParticle(name))
+    .replace('{castle}', name);
 }
 
 function fmt(n) {
@@ -309,7 +341,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef) 
   const castle = state.war.castles[castleId];
   if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
   if (!reachableCastleIds(state, data, faction).includes(castleId)) {
-    return { ok: false, error: fortress.name + '은(는) 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.' };
+    return { ok: false, error: fortress.name + topicParticle(fortress.name) + ' 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.' };
   }
   const ref = generalRef || { memberId: 'player', name: '내 부대', troopType: state.general.troopType, skill: null };
   const elsewhere = generalCastleId(state, data, ref.memberId);
@@ -317,7 +349,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef) 
     const other = data.fortresses.find((f) => f.id === elsewhere);
     return {
       ok: false,
-      error: ref.name + '은(는) ' + (other ? other.name : '다른 성') +
+      error: ref.name + topicParticle(ref.name) + ' ' + (other ? other.name : '다른 성') +
         '에 배치돼 있다. 먼저 철수시키자.',
     };
   }
@@ -406,7 +438,7 @@ export function setFactionTarget(state, data, castleId) {
   const events = [];
   pushChat(state, events, '나 (' + rank.name + ')',
     '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.');
-  pushLog(state, events, '세력 타겟이 ' + fortress.name + '으로 정해졌다. 전령이 각 부대로 달려 나간다.', true);
+  pushLog(state, events, '세력 타겟이 ' + fortress.name + roParticle(fortress.name) + ' 정해졌다. 전령이 각 부대로 달려 나간다.', true);
   return { ok: true, events };
 }
 
@@ -419,7 +451,7 @@ export function promoteRank(state, data) {
   state.fame -= next.fameCost;
   state.rank += 1;
   const events = [];
-  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')으로 올랐다. 깃발이 한 단계 높아졌다.', true);
+  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')' + roParticle(next.name) + ' 올랐다. 깃발이 한 단계 높아졌다.', true);
   const leader = leaderOf(data, state.playerFaction);
   if (leader) {
     pushChat(state, events, leader.name, next.name + '의 자리에 오르다니, 기대가 크다.');
@@ -468,10 +500,10 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   const leader = leaderOf(data, faction);
   if (faction === state.playerFaction) {
     pushLog(state, events,
-      '세력 타겟이 ' + fortress.name + '으로 옮겨졌다. 북소리가 방향을 바꾼다.', true);
+      '세력 타겟이 ' + fortress.name + roParticle(fortress.name) + ' 옮겨졌다. 북소리가 방향을 바꾼다.', true);
     if (!quiet && leader) {
       pushChat(state, events, leader.name,
-        pickLine(CHAT_LINES.target).replace('{castle}', fortress.name));
+        castleChatLine(pickLine(CHAT_LINES.target), fortress.name));
     }
   }
 }
@@ -593,7 +625,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, winner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + '을(를) 얻었다. ' + pickLine(CHAT_LINES.capture));
+        fortress.name + objectParticle(fortress.name) + ' 얻었다. ' + pickLine(CHAT_LINES.capture));
     }
     const cheer = randomAllyChat(state, data, CHAT_LINES.capture);
     if (cheer && Math.random() < 0.6) pushChat(state, events, cheer.who, cheer.text);
@@ -602,7 +634,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, previousOwner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + '을(를) 내줬다. ' + pickLine(CHAT_LINES.loss));
+        fortress.name + objectParticle(fortress.name) + ' 내줬다. ' + pickLine(CHAT_LINES.loss));
     }
   }
   if (winner === state.playerFaction) {
@@ -630,7 +662,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
   } else if (previousOwner === state.playerFaction) {
     state.record.losses = (state.record.losses || 0) + 1;
-    events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
+    events.push({ type: 'banner', text: fortress.name + objectParticle(fortress.name) + ' 빼앗겼다…' });
     events.push({ type: 'sound', name: 'defeat' });
     if (ownedCastleIds(state, data, state.playerFaction).length === 0) {
       state.troops += 800;
@@ -642,7 +674,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
       const leader = leaderOf(data, state.playerFaction);
       if (!quiet && leader) {
         pushChat(state, events, leader.name,
-          '아직 끝나지 않았다. ' + (home ? home.name : '본거지') + '으로 다시 간다.');
+          '아직 끝나지 않았다. ' + (home ? home.name : '본거지') + roParticle(home ? home.name : '본거지') + ' 다시 간다.');
       }
     }
   }
@@ -711,14 +743,14 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     pushLog(state, events,
       fortress.name + ' 성벽 아래에서 함성과 쇳소리가 뒤섞인다. 수비 ' +
       fmt(Math.max(0, totals.defense - atkDamage)) + ' · 공격 ' +
-      fmt(Math.max(0, totals.attack - defDamage)) + '이 남았다.');
+      fmt(Math.max(0, totals.attack - defDamage)) + '명이 남았다.');
   }
   for (const fallen of fallenAttackers.concat(fallenDefenders)) {
     if (isPlayerContingent(fallen)) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name +
         ' 앞에서 무너졌다. 깃발이 진흙에 떨어진다.', true);
-      events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + '이(가) 전멸했다.' });
+      events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + subjectParticle(fallen.name) + ' 전멸했다.' });
     } else if (!quiet && watched) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name + ' 앞에서 무너졌다.');
@@ -762,7 +794,8 @@ function briefingChat(state, data, events) {
   const target = targetId ? data.fortresses.find((f) => f.id === targetId) : null;
   let text = '전황 보고. 우리 성 ' + owned.length + '곳';
   if (threatened.length > 0) {
-    text += ', ' + threatened.map((f) => f.name).join('·') + '이(가) 공격받고 있다';
+    text += ', ' + threatened.map((f) => f.name).join('·') +
+      subjectParticle(threatened[threatened.length - 1].name) + ' 공격받고 있다';
   }
   if (target) text += '. 타겟은 ' + target.name + '이다';
   text += '.';
