@@ -233,8 +233,6 @@ function affordableGenerals() {
 function generalRecruitEntryHtml() {
   const candidates = recruitCandidates();
   if (candidates.length === 0) return '';
-  const affordable = candidates.filter(canAffordGeneral);
-  const cheapest = candidates[0];
   const usable = candidates.filter(canAffordGeneral);
   const cheapest = candidates[0];
   let sub;
