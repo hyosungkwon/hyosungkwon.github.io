@@ -107,11 +107,15 @@ html, body {
 
 #resource-bar {
   display: flex;
-  gap: 12px;
+  gap: 6px 12px;
   flex-wrap: wrap;
   font-size: 14px;
   color: var(--muted);
 }
+
+/* 용도 설명은 시트로 옮겼다. 병력이 0일 때만 경고를 남긴다. */
+#resource-bar small { display: none; }
+#resource-bar .res-danger small { display: inline; }
 
 #resource-bar strong {
   color: var(--text);
@@ -142,10 +146,10 @@ html, body {
   background: none;
   border: none;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 14px;
+  letter-spacing: -0.3px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -861,7 +865,7 @@ body.map-mode #resource-bar::-webkit-scrollbar { display: none; }
 body.map-mode #resource-bar .res-item { flex: 0 0 auto; }
 body.map-mode #resource-bar small { display: none; }
 body.map-mode #resource-bar strong { font-size: 15px; }
-body.map-mode #tabbar button { font-size: 14px; padding: 0 2px; }
+body.map-mode #tabbar button { font-size: 13px; padding: 0 1px; }
 body.map-mode #screen {
   flex: 1;
   min-height: 0;
