@@ -11,8 +11,8 @@ import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
 import { FACTION_INFO, settleWar } from './war.js';
 import { ensureDaily, recordMission } from './missions.js';
 import {
-  isModalOpen, mount, processEvents, render, replaceState, showBanner,
-  showFactionSelect, tickUi,
+  isModalOpen, maybePromptCharacterCreation, mount, processEvents, render,
+  replaceState, showBanner, showFactionSelect, tickUi,
 } from './ui.js';
 import { playSound, setSoundEnabled } from './audio.js';
 
@@ -32,10 +32,15 @@ function save() {
 function announceTraining(completed) {
   if (!completed) return;
   recordMission(state, 'train');
+  const who = completed.generalId === 'character' && state.character
+    ? state.character.name + ' ' : '';
   if (completed.value) {
-    showBanner(STAT_NAMES[completed.stat] + ' +1! 이제 ' + completed.value + '이다.');
+    showBanner(who + STAT_NAMES[completed.stat] + ' +1! 이제 ' +
+      completed.value + '이다.');
+  } else if (completed.capped) {
+    showBanner(who + STAT_NAMES[completed.stat] + '은(는) 상한에 닿아 더 오르지 않는다.');
   } else {
-    showBanner(STAT_NAMES[completed.stat] + ' 숙련도가 올랐다.');
+    showBanner(who + STAT_NAMES[completed.stat] + ' 숙련도가 올랐다.');
   }
   playSound('train');
 }
@@ -99,6 +104,8 @@ function pickFaction(factionId) {
   save();
   render();
   showBanner(FACTION_INFO[factionId].name + '군으로 시작했다. 지도를 보고 병력을 보내자.');
+  // 새 게임은 세력 선택 직후 오리지널 캐릭터 생성으로 유도한다(나중에 하기 가능).
+  maybePromptCharacterCreation(true);
 }
 
 async function boot() {
@@ -157,6 +164,9 @@ async function boot() {
       announceTraining(summary.trainingCompleted);
     }
     save();
+    // 캐릭터 없는 기존 세이브는 접속 시 생성 화면으로 유도한다.
+    // '나중에 하기'를 고른 적이 있으면 다시 띄우지 않고 게임을 막지 않는다.
+    maybePromptCharacterCreation(false);
   }
   lastTick = Date.now();
   setInterval(tick, 1000);

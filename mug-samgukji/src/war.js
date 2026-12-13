@@ -2,12 +2,22 @@
 // 점령, AI 세력원, 타겟, 채팅 대사.
 // 성 43개·세력 8개. 상태 객체의 war 부분과 자원 일부를 직접 갱신하고,
 // 화면에 알릴 일은 events 배열로 돌려준다.
-import { counterMultiplier, powerFactor } from './combat.js';
+import {
+  counterMultiplier, counterMultiplierForSkill, mainTroopType, powerFactor,
+} from './combat.js';
 import {
   OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick, RECRUIT_QUEUE_PER_TICK,
   troopCap,
 } from './economy.js';
 import { recordMission } from './missions.js';
+import {
+  applyBattleFatigue, applyConditionRecovery, applyMarchFatigue, applyUnitDefeat,
+  applyUnitVictory, awardMerit, buffWithCondition, CAPTURE_MERIT_BY_TIER,
+  CHARACTER_KEY, clampCondition, DEFENSE_MERIT, unitConditionFactor, unitMorale,
+  unitTraining, UNIT_CONDITION_COOLDOWN_TICKS, UNIT_REST_MORALE_CAP,
+  UNIT_REST_MORALE_GAIN, UNIT_REST_TICKS, UNIT_REST_TRAINING_COST,
+  UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN, UNIT_TRAIN_MORALE_COST,
+} from './hero.js';
 
 export const TICK_SECONDS = 5;
 
@@ -70,7 +80,7 @@ export const RANKS = [
 
 const DAMAGE_RATE = 0.035; // 집결 병력의 틱당 피해 비율
 const GARRISON_DAMAGE_RATE = 0.035; // 성 수비대의 틱당 피해 비율
-const WALL_FACTOR = 0.65; // 성벽 덕에 수비 측이 받는 피해 감소
+export const WALL_FACTOR = 0.65; // 성벽 덕에 수비 측이 받는 피해 감소 (예상 전투력 표시도 같은 값)
 const GARRISON_REGEN_RATE = 0.004; // 비전투 시 수비대 회복 (최대치 대비/틱)
 const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대비/틱)
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
@@ -111,6 +121,8 @@ export function createWarState(data, now) {
     marches: [],
     factionTargets,
     playerSetTarget: false,
+    supportRequest: null,
+    supportCooldownUntilTick: 0,
     lastTickAt: now,
     tickCount: 0,
     warLog: ['천하가 여덟 세력으로 갈라져 있다. 지도를 보고 병력을 보낼 성을 정하자.'],
@@ -138,6 +150,12 @@ export function normalizeWar(raw, data, now) {
         troops: Math.floor(x.troops),
         troopType: String(x.troopType || 'infantry'),
         buff: typeof x.buff === 'number' && Number.isFinite(x.buff) ? x.buff : 0,
+        // baseBuff는 컨디션(사기·훈련도) 보정 전 버프. 옛 세이브는 buff를 그대로 쓴다.
+        baseBuff: typeof x.baseBuff === 'number' && Number.isFinite(x.baseBuff)
+          ? x.baseBuff
+          : (typeof x.buff === 'number' && Number.isFinite(x.buff) ? x.buff : 0),
+        conditionFactor: typeof x.conditionFactor === 'number' &&
+          Number.isFinite(x.conditionFactor) ? x.conditionFactor : 0,
         skill: typeof x.skill === 'string' ? x.skill : null,
       }));
     war.castles[f.id] = {
@@ -186,6 +204,11 @@ export function normalizeWar(raw, data, now) {
         troops: Math.floor(m.troops),
         troopType: String(m.troopType || 'infantry'),
         buff: typeof m.buff === 'number' && Number.isFinite(m.buff) ? m.buff : 0,
+        baseBuff: typeof m.baseBuff === 'number' && Number.isFinite(m.baseBuff)
+          ? m.baseBuff
+          : (typeof m.buff === 'number' && Number.isFinite(m.buff) ? m.buff : 0),
+        conditionFactor: typeof m.conditionFactor === 'number' &&
+          Number.isFinite(m.conditionFactor) ? m.conditionFactor : 0,
         skill: typeof m.skill === 'string' ? m.skill : null,
         from: m.from,
         rally: castleIds.has(m.rally) ? m.rally : null,
@@ -208,6 +231,23 @@ export function normalizeWar(raw, data, now) {
       typeof target === 'string' && war.castles[target] ? target : null;
   }
   war.playerSetTarget = Boolean(raw.playerSetTarget);
+  // 지원 요청 (version 8). 옛 세이브에는 없으므로 기본값(null·0)으로 채운다.
+  const rawSupport = raw.supportRequest;
+  war.supportRequest =
+    rawSupport && typeof rawSupport === 'object' &&
+    typeof rawSupport.castleId === 'string' && war.castles[rawSupport.castleId]
+      ? {
+          castleId: rawSupport.castleId,
+          kind: rawSupport.kind === 'defense' ? 'defense' : 'attack',
+          requestedTick: Math.max(0, Math.floor(rawSupport.requestedTick || 0)),
+          expiresTick: Math.max(0, Math.floor(rawSupport.expiresTick || 0)),
+          joinedMemberIds: Array.isArray(rawSupport.joinedMemberIds)
+            ? rawSupport.joinedMemberIds.map(String).slice(0, 10) : [],
+          fameEarned: Math.max(0, Math.floor(rawSupport.fameEarned || 0)),
+        }
+      : null;
+  war.supportCooldownUntilTick = Math.max(0,
+    Math.floor(raw.supportCooldownUntilTick || 0));
   war.lastTickAt = typeof raw.lastTickAt === 'number' && Number.isFinite(raw.lastTickAt)
     ? raw.lastTickAt : now;
   war.tickCount = Math.max(0, Math.floor(raw.tickCount || 0));
@@ -427,7 +467,13 @@ function addContingent(list, contingent) {
   const existing = list.find((c) => c.memberId === contingent.memberId);
   if (existing) {
     existing.troops += contingent.troops;
-    existing.buff = Math.max(existing.buff, contingent.buff);
+    if (typeof contingent.baseBuff === 'number') {
+      existing.baseBuff = contingent.baseBuff;
+      existing.conditionFactor = contingent.conditionFactor || 0;
+      existing.buff = contingent.buff;
+    } else {
+      existing.buff = Math.max(existing.buff, contingent.buff);
+    }
     if (contingent.skill) existing.skill = contingent.skill;
   } else {
     list.push(contingent);
@@ -436,8 +482,163 @@ function addContingent(list, contingent) {
 
 // ---------- 플레이어 행동 ----------
 
+// 파견 군량 단가(병력 1명당). 관직 할인과 군수 특기를 반영한다.
+export function dispatchGrainRate(state, skill) {
+  let rate = DISPATCH_GRAIN_PER_TROOP * (1 - RANKS[state.rank].grainDiscount);
+  if (skill === 'logistics') rate *= 0.5;
+  return rate;
+}
+
 export function playerBuff(state, effectiveLeadership) {
   return RANKS[state.rank].buff + effectiveLeadership / 500;
+}
+
+// ---------- 부대 컨디션·캐릭터 공훈 ----------
+
+export function unitById(state, unitId) {
+  return Array.isArray(state.units)
+    ? state.units.find((u) => u.id === unitId) || null : null;
+}
+
+export function characterUnit(state) {
+  return Array.isArray(state.units)
+    ? state.units.find((u) => u.generalKey === CHARACTER_KEY) || null : null;
+}
+
+function unitOfContingent(state, contingent) {
+  if (!contingent || !String(contingent.memberId).startsWith('unit:')) return null;
+  return unitById(state, String(contingent.memberId).slice(5));
+}
+
+// 사기·훈련도가 바뀌면 집결·행군 중인 내 부대 버프를 다시 계산한다.
+// 표시(예상 전투력)와 실제 결산이 어긋나지 않게 틱마다 부른다.
+export function refreshPlayerBuffs(state, data) {
+  const refresh = (entry, unit) => {
+    if (!unit) return;
+    if (typeof entry.baseBuff !== 'number' || !Number.isFinite(entry.baseBuff)) {
+      entry.baseBuff = entry.buff || 0;
+    }
+    entry.conditionFactor = unitConditionFactor(unit);
+    entry.buff = buffWithCondition(entry.baseBuff, entry.conditionFactor);
+  };
+  for (const fortress of data.fortresses) {
+    const castle = state.war.castles[fortress.id];
+    for (const c of castle.attackers.concat(castle.defenders)) {
+      refresh(c, unitOfContingent(state, c));
+    }
+  }
+  for (const march of state.war.marches || []) {
+    refresh(march, unitById(state, march.unitId));
+  }
+}
+
+// 승리한 내 부대들의 사기 상승. 같은 부대는 한 번만 센다.
+function applyVictoryToContingents(state, contingents) {
+  const seen = new Set();
+  for (const c of contingents) {
+    const unit = unitOfContingent(state, c);
+    if (!unit || seen.has(unit.id)) continue;
+    seen.add(unit.id);
+    applyUnitVictory(unit);
+  }
+}
+
+const MERIT_STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
+
+// 내 캐릭터 부대가 참여한 승리에서 공훈을 준다. 레벨업하면 로그·배너로 알린다.
+function awardCharacterMerit(state, events, contingents, amount, reason, quiet) {
+  const character = state.character;
+  if (!character) return null;
+  const unit = characterUnit(state);
+  if (!unit) return null;
+  const present = contingents.some((c) => c.memberId === 'unit:' + unit.id);
+  if (!present) return null;
+  character.wins = (character.wins || 0) + 1;
+  const result = awardMerit(character, amount);
+  pushLog(state, events, character.name + ' 공훈 +' + result.gained + ' (' + reason +
+    ', 누적 ' + character.merit + ' · Lv.' + character.level + ').', true);
+  for (const up of result.levelUps) {
+    pushLog(state, events, character.name + ' 레벨 업! Lv.' + up.level +
+      (up.stat
+        ? ' · ' + MERIT_STAT_NAMES[up.stat] + ' +1 → ' + up.value + '.'
+        : ' · 능력치가 모두 상한이다.'), true);
+    if (!quiet) {
+      events.push({
+        type: 'banner',
+        text: character.name + ' Lv.' + up.level + ' 달성!' +
+          (up.stat ? ' ' + MERIT_STAT_NAMES[up.stat] + ' +1' : ''),
+      });
+      events.push({ type: 'sound', name: 'victory' });
+    }
+  }
+  return result;
+}
+
+// 부대 훈련: 대기 중일 때만. 훈련도 +12, 사기 -2, 금 100, 쿨다운 5분.
+export function trainUnit(state, data, unitId) {
+  const unit = unitById(state, unitId);
+  if (!unit) return { ok: false, error: '없는 부대다.' };
+  if (unitMarch(state, unitId)) return { ok: false, error: '행군 중인 부대는 훈련할 수 없다.' };
+  const at = unitCastleId(state, data, unitId);
+  if (at) {
+    const castle = state.war.castles[at];
+    if (castleTotals(castle).attack > 0) {
+      return { ok: false, error: '전투 중인 부대는 훈련할 수 없다. 철수하거나 전투가 끝나야 한다.' };
+    }
+    return { ok: false, error: '집결 중인 부대는 훈련할 수 없다. 먼저 철수시키자.' };
+  }
+  const tick = state.war.tickCount;
+  if (tick < (unit.nextTrainTick || 0)) {
+    return {
+      ok: false,
+      error: '훈련은 ' + ((unit.nextTrainTick - tick) * TICK_SECONDS) + '초 뒤에 다시 할 수 있다.',
+    };
+  }
+  if (unitTraining(unit) >= 100) return { ok: false, error: '훈련도가 이미 최고다.' };
+  if (state.gold < UNIT_TRAIN_COST_GOLD) {
+    return { ok: false, error: '금이 ' + Math.ceil(UNIT_TRAIN_COST_GOLD - state.gold) + ' 부족하다.' };
+  }
+  state.gold -= UNIT_TRAIN_COST_GOLD;
+  unit.training = clampCondition(unitTraining(unit) + UNIT_TRAIN_GAIN);
+  unit.morale = clampCondition(unitMorale(unit) - UNIT_TRAIN_MORALE_COST);
+  unit.nextTrainTick = tick + UNIT_CONDITION_COOLDOWN_TICKS;
+  const events = [];
+  pushLog(state, events, '부대가 훈련을 마쳤다. 훈련도 ' + Math.round(unit.training) +
+    ' · 사기 ' + Math.round(unit.morale) + '.');
+  return { ok: true, unit, events };
+}
+
+// 부대 휴식: 대기 중일 때만. 사기 +12(최대 90), 훈련도 -2, 이후 3분 회복 가속.
+export function restUnit(state, data, unitId) {
+  const unit = unitById(state, unitId);
+  if (!unit) return { ok: false, error: '없는 부대다.' };
+  if (unitMarch(state, unitId)) return { ok: false, error: '행군 중인 부대는 쉴 수 없다.' };
+  const at = unitCastleId(state, data, unitId);
+  if (at) {
+    const castle = state.war.castles[at];
+    if (castleTotals(castle).attack > 0) {
+      return { ok: false, error: '전투 중인 부대는 쉴 수 없다. 철수하거나 전투가 끝나야 한다.' };
+    }
+    return { ok: false, error: '집결 중인 부대는 쉴 수 없다. 먼저 철수시키자.' };
+  }
+  const tick = state.war.tickCount;
+  if (tick < (unit.nextRestTick || 0)) {
+    return {
+      ok: false,
+      error: '휴식은 ' + ((unit.nextRestTick - tick) * TICK_SECONDS) + '초 뒤에 다시 할 수 있다.',
+    };
+  }
+  if (unitMorale(unit) >= UNIT_REST_MORALE_CAP) {
+    return { ok: false, error: '사기가 이미 높다. 휴식으로는 더 오르지 않는다.' };
+  }
+  unit.morale = Math.min(UNIT_REST_MORALE_CAP, unitMorale(unit) + UNIT_REST_MORALE_GAIN);
+  unit.training = clampCondition(unitTraining(unit) - UNIT_REST_TRAINING_COST);
+  unit.nextRestTick = tick + UNIT_CONDITION_COOLDOWN_TICKS;
+  unit.restingUntilTick = tick + UNIT_REST_TICKS;
+  const events = [];
+  pushLog(state, events, '부대가 쉬며 전열을 가다듬었다. 사기 ' +
+    Math.round(unit.morale) + ' · 훈련도 ' + Math.round(unit.training) + '.');
+  return { ok: true, unit, events };
 }
 
 // generalRef: { memberId, name, troopType, skill, unitId, station } — 파견 부대를 맡을 장수.
@@ -497,18 +698,20 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
         : '보낼 병력이 없다. 지도 위 징병 버튼으로 먼저 모으자.',
     };
   }
-  let grainRate = DISPATCH_GRAIN_PER_TROOP * (1 - rank.grainDiscount);
-  if (ref.skill === 'logistics') grainRate *= 0.5;
-  const grainCost = Math.ceil(troops * grainRate);
+  const grainCost = Math.ceil(troops * dispatchGrainRate(state, ref.skill));
   if (state.grain < grainCost) {
     return { ok: false, error: '군량이 ' + fmt(grainCost - state.grain) + ' 부족하다.' };
   }
   state.troops -= troops;
   state.grain -= grainCost;
   const defending = castle.owner === faction;
-  let finalBuff = buff;
-  if (ref.skill === 'charge' && !defending) finalBuff += 0.06;
-  if (ref.skill === 'bulwark' && defending) finalBuff += 0.08;
+  // baseBuff = 관직+통솔(+용맹) 버프에 공격/방어 특기를 더한 값.
+  // 실제 버프는 여기에 부대 사기·훈련도 보정(±10%)을 곱한다.
+  let baseBuff = buff;
+  if (ref.skill === 'charge' && !defending) baseBuff += 0.06;
+  if (ref.skill === 'bulwark' && defending) baseBuff += 0.08;
+  const conditionFactor = unit ? unitConditionFactor(unit) : 0;
+  const finalBuff = buffWithCondition(baseBuff, conditionFactor);
   const events = [];
   const mode = options && options.mode === 'rally' ? 'rally' : 'express';
   const tick = state.war.tickCount;
@@ -521,6 +724,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       troops,
       troopType: ref.troopType,
       buff: finalBuff,
+      baseBuff,
+      conditionFactor,
       skill: ref.skill || null,
     });
     pushLog(state, events, defending
@@ -554,6 +759,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       troops,
       troopType: ref.troopType,
       buff: finalBuff,
+      baseBuff,
+      conditionFactor,
       skill: ref.skill || null,
       from: station,
       rally: plan.rally,
@@ -579,6 +786,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       troops,
       troopType: ref.troopType,
       buff: finalBuff,
+      baseBuff,
+      conditionFactor,
       skill: ref.skill || null,
       from: station,
       rally: null,
@@ -605,6 +814,195 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
     : ref.name + ' 병력 ' + fmt(troops) + '명이 ' + (stationFortress ? stationFortress.name : '') +
       '을(를) 떠나 ' + fortress.name + '으로 급행 행군을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.');
   return { ok: true, troops, grainCost, events, march, arriveTicks: march.arriveAtTick - tick };
+}
+
+
+// ---------- 일괄 파견 ----------
+
+// 여러 부대를 한 성으로 한 번에 보내는 계획. 상태를 바꾸지 않는 순수 계산이라
+// 시트 미리보기와 실제 실행이 같은 수치를 쓴다.
+// entries: [{ unitId, name, troopType, skill, station, size, buff, selected }]
+// 병력·군량·파견 상한은 선택한 부대 순서대로 나눠 배정한다. 배정이 모자란
+// 부대는 편성 병력보다 적게(부분 파견) 나가거나 사유와 함께 빠진다.
+// blocked가 있는 부대는 체크박스 자체를 비활성화할 사유(행군 중·길 없음 등)다.
+export function planBulkDispatch(state, data, castleId, entries, mode) {
+  const faction = state.playerFaction;
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = state.war.castles[castleId];
+  const rank = RANKS[state.rank];
+  const dispatchMode = mode === 'rally' ? 'rally' : 'express';
+  if (!fortress || !castle) {
+    return {
+      ok: false, error: '없는 성이다.', rows: [], totalTroops: 0, totalGrain: 0,
+      okCount: 0, minArriveTicks: null, maxArriveTicks: null, mode: dispatchMode,
+    };
+  }
+  const myTroops = playerContingents(castle).reduce((sum, c) => sum + c.troops, 0);
+  const marchingMine = (state.war.marches || [])
+    .filter((m) => m.to === castleId)
+    .reduce((sum, m) => sum + m.troops, 0);
+  const engagedHere = myTroops + marchingMine > 0;
+  const castleLimitReached = !engagedHere &&
+    playerCastleCount(state, data) >= rank.maxCastles;
+  let troopsLeft = Math.floor(state.troops);
+  let grainLeft = Math.floor(state.grain);
+  let roomLeft = rank.dispatchCap - myTroops - marchingMine;
+  const rows = entries.map((entry) => {
+    const station = entry.station || FACTION_INFO[faction].home;
+    const plan = marchPlan(state, data, faction, station, castleId, entry.troopType);
+    const at = unitCastleId(state, data, entry.unitId);
+    let blocked = '';
+    if (!plan) blocked = fortress.name + '까지 아군 성 길 없음';
+    else if (unitMarch(state, entry.unitId)) blocked = '행군 중 — 회군 먼저';
+    else if (at && at !== castleId) {
+      const other = data.fortresses.find((f) => f.id === at);
+      blocked = (other ? other.name : '다른 성') + ' 집결 중 — 철수 먼저';
+    } else if (castleLimitReached) {
+      blocked = '파견 성 수 상한 ' + rank.maxCastles + '곳';
+    } else if (state.troops < 1) blocked = '병력 없음 — 징병 필요';
+    else if (roomLeft < 1) blocked = '파견 상한 도달';
+    else if (state.grain < 1) blocked = '군량 없음';
+    const row = {
+      unitId: entry.unitId,
+      name: entry.name,
+      troopType: entry.troopType,
+      skill: entry.skill || null,
+      station,
+      size: entry.size,
+      buff: entry.buff || 0,
+      morale: unitById(state, entry.unitId)
+        ? Math.round(unitMorale(unitById(state, entry.unitId))) : null,
+      training: unitById(state, entry.unitId)
+        ? Math.round(unitTraining(unitById(state, entry.unitId))) : null,
+      conditionFactor: unitById(state, entry.unitId)
+        ? unitConditionFactor(unitById(state, entry.unitId)) : 0,
+      selected: Boolean(entry.selected) && !blocked,
+      blocked,
+      ok: false,
+      reason: blocked,
+      troops: 0,
+      grainCost: 0,
+      plan,
+      arriveTicks: plan
+        ? (dispatchMode === 'rally' ? plan.rallyTicks : plan.expressTicks) : null,
+    };
+    if (blocked || !entry.selected) {
+      if (!blocked && !entry.selected) row.reason = '선택 안 함';
+      return row;
+    }
+    const rate = dispatchGrainRate(state, entry.skill);
+    const affordable = Math.floor(grainLeft / rate);
+    const troops = Math.min(entry.size, troopsLeft, roomLeft, affordable);
+    if (troops < 1) {
+      row.reason = troopsLeft < 1 ? '병력 부족 — 앞 부대에 배정됨'
+        : roomLeft < 1 ? '파견 상한 — 앞 부대에 배정됨'
+        : '군량 부족 — 앞 부대에 배정됨';
+      return row;
+    }
+    row.ok = true;
+    row.reason = troops < entry.size ? '편성 ' + fmt(entry.size) + '명 중 일부만' : '';
+    row.troops = troops;
+    row.grainCost = Math.ceil(troops * rate);
+    troopsLeft -= troops;
+    grainLeft -= row.grainCost;
+    roomLeft -= troops;
+    return row;
+  });
+  // 집결 진격 도착 시각: 같은 집결지로 가는 부대는 가장 늦은 부대에 맞춰
+  // 함께 출발하므로, 미리보기도 그 동기화를 반영한다.
+  if (dispatchMode === 'rally') {
+    const tick = state.war.tickCount;
+    const groups = new Map();
+    for (const row of rows) {
+      if (!row.ok || !row.plan || row.plan.steps === 0) {
+        if (row.ok && row.plan && row.plan.steps === 0) row.arriveTicks = 0;
+        continue;
+      }
+      const key = row.plan.rally;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    for (const [rally, group] of groups) {
+      const waiting = (state.war.marches || []).filter(
+        (m) => m.mode === 'rally' && m.leg === 1 &&
+          m.rally === rally && m.to === castleId);
+      let departTick = Math.max(0, ...waiting.map((m) => m.rallyDepartAtTick));
+      for (const row of group) {
+        const arriveRallyTick = tick + row.plan.leg1Steps * row.plan.ticksPerStep;
+        departTick = Math.max(departTick, arriveRallyTick + RALLY_WAIT_TICKS);
+      }
+      for (const row of group) {
+        row.arriveTicks = departTick +
+          row.plan.leg2Steps * row.plan.ticksPerStep - tick;
+      }
+    }
+  } else {
+    for (const row of rows) {
+      if (row.ok && row.plan) row.arriveTicks = row.plan.expressTicks;
+    }
+  }
+  const okRows = rows.filter((row) => row.ok);
+  const arrivals = okRows.map((row) => row.arriveTicks);
+  return {
+    ok: okRows.length > 0,
+    error: okRows.length > 0 ? '' : '보낼 수 있는 부대가 없다.',
+    rows,
+    mode: dispatchMode,
+    okCount: okRows.length,
+    totalTroops: okRows.reduce((sum, row) => sum + row.troops, 0),
+    totalGrain: okRows.reduce((sum, row) => sum + row.grainCost, 0),
+    minArriveTicks: arrivals.length > 0 ? Math.min(...arrivals) : null,
+    maxArriveTicks: arrivals.length > 0 ? Math.max(...arrivals) : null,
+  };
+}
+
+// 계획대로 부대를 차례로 파견한다. 계획 수치를 그대로 넘기므로 미리보기와
+// 실제 차감(병력·군량)이 어긋나지 않는다.
+export function dispatchBulk(state, data, castleId, entries, mode) {
+  const plan = planBulkDispatch(state, data, castleId, entries, mode);
+  const startTick = state.war.tickCount;
+  const successes = [];
+  const failures = [];
+  const events = [];
+  for (const row of plan.rows) {
+    if (!row.selected) continue;
+    if (!row.ok) {
+      failures.push({ unitId: row.unitId, name: row.name, error: row.reason });
+      continue;
+    }
+    const result = dispatchPlayer(state, data, castleId, row.troops, row.buff, {
+      memberId: 'unit:' + row.unitId,
+      unitId: row.unitId,
+      station: row.station,
+      name: row.name,
+      troopType: row.troopType,
+      skill: row.skill,
+    }, { mode: plan.mode });
+    if (result.ok) {
+      successes.push({
+        unitId: row.unitId, name: row.name, troops: result.troops,
+        grainCost: result.grainCost, arriveTicks: result.arriveTicks || 0,
+      });
+      events.push(...result.events);
+    } else {
+      failures.push({ unitId: row.unitId, name: row.name, error: result.error });
+    }
+  }
+  // 집결 진격은 뒤 부대가 출발 틱을 밀 수 있어 최종 행군 기록으로 도착을 다시 잰다.
+  for (const success of successes) {
+    const march = unitMarch(state, success.unitId);
+    if (march) success.arriveTicks = Math.max(0, march.arriveAtTick - startTick);
+  }
+  return {
+    ok: successes.length > 0,
+    error: successes.length > 0 ? '' : (plan.error || '일괄 파견에 실패했다.'),
+    plan,
+    successes,
+    failures,
+    events,
+    totalTroops: successes.reduce((sum, x) => sum + x.troops, 0),
+    totalGrain: successes.reduce((sum, x) => sum + x.grainCost, 0),
+  };
 }
 
 export function withdrawPlayer(state, data, castleId) {
@@ -673,6 +1071,32 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
   return { ok: true, returned, events };
 }
 
+// 타겟(또는 지원 요청) 성에 지금 참여 중인 세력원 수와 집결 병력 합계.
+// 세력원은 AI 동맹 부대만 세고, 내 병력과 행군 중 병력은 따로 돌려준다.
+export function targetParticipation(state, data, castleId) {
+  const castle = state.war.castles[castleId];
+  if (!castle) {
+    return { memberCount: 0, memberTroops: 0, myTroops: 0, marchingTroops: 0, totalTroops: 0 };
+  }
+  const side = castle.owner === state.playerFaction
+    ? castle.defenders : castle.attackers;
+  const allies = side.filter(
+    (c) => c.faction === state.playerFaction && !isPlayerContingent(c));
+  const memberTroops = allies.reduce((sum, c) => sum + c.troops, 0);
+  const myTroops = side.filter(isPlayerContingent)
+    .reduce((sum, c) => sum + c.troops, 0);
+  const marchingTroops = (state.war.marches || [])
+    .filter((m) => m.to === castleId)
+    .reduce((sum, m) => sum + m.troops, 0);
+  return {
+    memberCount: allies.length,
+    memberTroops,
+    myTroops,
+    marchingTroops,
+    totalTroops: memberTroops + myTroops + marchingTroops,
+  };
+}
+
 export function setFactionTarget(state, data, castleId) {
   const rank = RANKS[state.rank];
   if (!rank.canSetTarget) {
@@ -685,10 +1109,188 @@ export function setFactionTarget(state, data, castleId) {
   state.war.factionTargets[state.playerFaction] = castleId;
   state.war.playerSetTarget = true;
   const events = [];
+  const joined = targetParticipation(state, data, castleId);
   pushChat(state, events, '나 (' + rank.name + ')',
-    '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.');
+    '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.' +
+    (joined.memberCount > 0
+      ? ' 지금 세력원 ' + joined.memberCount + '명·병력 ' +
+        fmt(joined.memberTroops) + '명이 집결해 있다.'
+      : ''));
   pushLog(state, events, '세력 타겟이 ' + fortress.name + '으로 정해졌다. 전령이 각 부대로 달려 나간다.', true);
-  return { ok: true, events };
+  return { ok: true, events, participation: joined };
+}
+
+
+// ---------- 지원 요청 ----------
+
+// 타겟 성을 세력에 공유해 AI 세력원의 참여를 부른다. 참여 1명당 명성 보너스.
+// 한 번에 한 성만, 마감(36틱=3분) 뒤에도 쿨다운(72틱=6분, 요청 시점 기준)이
+// 있어 명성을 무한히 캘 수 없다. 태수 이상이면 세력 타겟도 함께 지정된다.
+export const SUPPORT_FAME_PER_MEMBER = 20;
+export const SUPPORT_DURATION_TICKS = 36;
+export const SUPPORT_COOLDOWN_TICKS = 72;
+export const SUPPORT_RESPONSE_CHANCE = 0.035; // 세력원 1명·틱당 응답 확률
+
+export function supportStatus(state) {
+  const tick = state.war.tickCount;
+  return {
+    active: state.war.supportRequest || null,
+    cooldownRemainingTicks: Math.max(0,
+      (state.war.supportCooldownUntilTick || 0) - tick),
+  };
+}
+
+export function requestSupport(state, data, castleId) {
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = state.war.castles[castleId];
+  if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
+  const tick = state.war.tickCount;
+  const active = state.war.supportRequest;
+  if (active) {
+    const activeFortress = data.fortresses.find((f) => f.id === active.castleId);
+    return {
+      ok: false,
+      error: active.castleId === castleId
+        ? '이미 이 성에 지원 요청 중이다. 세력원이 모이는 중이다.'
+        : (activeFortress ? activeFortress.name : '다른 성') +
+          ' 지원 요청이 진행 중이다. 마감 뒤에 다시 요청하자.',
+    };
+  }
+  const cooldown = (state.war.supportCooldownUntilTick || 0) - tick;
+  if (cooldown > 0) {
+    return {
+      ok: false,
+      error: '지원 요청은 ' + (cooldown * TICK_SECONDS) + '초 뒤에 다시 보낼 수 있다.',
+    };
+  }
+  const defending = castle.owner === state.playerFaction;
+  if (defending && castleTotals(castle).attack <= 0) {
+    return { ok: false, error: '공격받는 중이 아닌 우리 성에는 지원 요청이 필요 없다.' };
+  }
+  if (!defending &&
+      !reachableCastleIds(state, data, state.playerFaction).includes(castleId)) {
+    return {
+      ok: false,
+      error: fortress.name + '까지 아군 성으로 이어진 길이 없다. 이웃 성부터 차지하자.',
+    };
+  }
+  const rank = RANKS[state.rank];
+  state.war.supportRequest = {
+    castleId,
+    kind: defending ? 'defense' : 'attack',
+    requestedTick: tick,
+    expiresTick: tick + SUPPORT_DURATION_TICKS,
+    joinedMemberIds: [],
+    fameEarned: 0,
+  };
+  state.war.supportCooldownUntilTick = tick + SUPPORT_COOLDOWN_TICKS;
+  if (!defending && rank.canSetTarget) {
+    state.war.factionTargets[state.playerFaction] = castleId;
+    state.war.playerSetTarget = true;
+  }
+  const events = [];
+  pushChat(state, events, '나 (' + rank.name + ')', defending
+    ? '📣 지원 요청: ' + fortress.name + subjectParticle(fortress.name) +
+      ' 공격받고 있다. 수비를 도와달라. 참여하는 세력원에게는 명성으로 보답하겠다.'
+    : '📣 지원 요청: ' + fortress.name + ' 공략에 힘을 보태 달라. ' +
+      '참여하는 세력원에게는 명성으로 보답하겠다.');
+  pushLog(state, events, fortress.name + '에 지원 요청을 보냈다. ' +
+    (SUPPORT_DURATION_TICKS * TICK_SECONDS) + '초 동안 세력원이 참여하면 1명당 명성 +' +
+    SUPPORT_FAME_PER_MEMBER + '.', true);
+  return { ok: true, events, request: state.war.supportRequest };
+}
+
+// 틱마다 지원 요청 응답·마감을 처리한다. aiTick보다 먼저 불러, 응답한
+// 세력원이 같은 틱에 일반 판단으로 또 파견하지 않게 한다.
+function processSupportRequests(state, data, events, quiet, rng) {
+  const req = state.war.supportRequest;
+  if (!req) return;
+  const fortress = data.fortresses.find((f) => f.id === req.castleId);
+  const castle = state.war.castles[req.castleId];
+  const tick = state.war.tickCount;
+  const finish = (text) => {
+    state.war.supportRequest = null;
+    if (text) pushLog(state, events, text, true);
+  };
+  if (!fortress || !castle) { finish(null); return; }
+  const joinedCount = req.joinedMemberIds.length;
+  if (req.kind === 'attack' && castle.owner === state.playerFaction) {
+    finish('지원 요청한 ' + fortress.name + '을(를) 얻었다. 참여한 세력원 ' +
+      joinedCount + '명, 명성 +' + req.fameEarned + '.');
+    return;
+  }
+  if (req.kind === 'defense' && castle.owner !== state.playerFaction) {
+    finish(fortress.name + ' 지원 요청은 성을 내주며 끝났다. 참여한 세력원 ' +
+      joinedCount + '명, 명성 +' + req.fameEarned + '.');
+    return;
+  }
+  if (req.kind === 'defense' && castleTotals(castle).attack <= 0) {
+    finish(fortress.name + ' 공격이 물러나 지원 요청이 끝났다. 참여한 세력원 ' +
+      joinedCount + '명, 명성 +' + req.fameEarned + '.');
+    return;
+  }
+  if (tick > req.expiresTick) {
+    finish(joinedCount > 0
+      ? fortress.name + ' 지원 요청이 마감됐다. 참여한 세력원 ' + joinedCount +
+        '명, 명성 +' + req.fameEarned + '.'
+      : fortress.name + ' 지원 요청이 응답 없이 마감됐다.');
+    return;
+  }
+  if (req.kind === 'attack' &&
+      !reachableCastleIds(state, data, state.playerFaction).includes(req.castleId)) {
+    return; // 길이 끊긴 동안은 응답이 오지 않고 마감만 기다린다
+  }
+  const allies = data.members.filter((m) => m.faction === state.playerFaction);
+  for (const member of allies) {
+    if (req.joinedMemberIds.includes(member.id)) continue;
+    if ((rng || Math.random)() >= SUPPORT_RESPONSE_CHANCE) continue;
+    // aiDispatch의 자체 로그·채팅은 끄고 지원 참여 소식으로 대신한다.
+    const troops = aiDispatch(state, data, member, req.castleId, 0.4, events, true);
+    if (!troops) continue;
+    req.joinedMemberIds.push(member.id);
+    req.fameEarned += SUPPORT_FAME_PER_MEMBER;
+    state.fame += SUPPORT_FAME_PER_MEMBER;
+    const saved = state.war.members[member.id];
+    if (saved) {
+      saved.nextDecisionTick = Math.max(saved.nextDecisionTick, tick + 30);
+    }
+    pushChat(state, events, member.name, req.kind === 'defense'
+      ? fortress.name + ' 수비를 돕겠다. 지금 간다.'
+      : '지원 요청을 받았다. ' + fortress.name + '으로 간다.');
+    pushLog(state, events, '📣 ' + member.name + subjectParticle(member.name) +
+      ' 지원 요청에 응해 ' + fortress.name + '에 병력 ' + fmt(troops) +
+      '명을 보냈다. 명성 +' + SUPPORT_FAME_PER_MEMBER + '.', true);
+    if (!quiet) {
+      events.push({
+        type: 'banner',
+        text: '지원 참여: ' + member.name + ' · 명성 +' + SUPPORT_FAME_PER_MEMBER,
+      });
+    }
+  }
+  if (req.joinedMemberIds.length >= allies.length) {
+    finish(fortress.name + ' 지원 요청에 세력원 전원이 참여했다. 명성 +' +
+      req.fameEarned + '.');
+  }
+}
+
+// 공격받고 있는 내 성 목록, 위급한 순(수비/공격 비율이 낮고 공격 병력이 큰 순).
+export function threatenedCastles(state, data) {
+  return data.fortresses
+    .filter((f) => state.war.castles[f.id].owner === state.playerFaction)
+    .map((f) => {
+      const castle = state.war.castles[f.id];
+      const totals = castleTotals(castle);
+      return {
+        fortressId: f.id,
+        name: f.name,
+        attack: totals.attack,
+        defense: totals.defense,
+        garrison: castle.garrison,
+        ratio: totals.attack > 0 ? totals.defense / totals.attack : Infinity,
+      };
+    })
+    .filter((x) => x.attack > 0)
+    .sort((a, b) => (a.ratio - b.ratio) || (b.attack - a.attack));
 }
 
 export function promoteRank(state, data) {
@@ -762,7 +1364,7 @@ function aiDispatch(state, data, member, castleId, fraction, events, quiet) {
   const castle = state.war.castles[castleId];
   const fortress = data.fortresses.find((f) => f.id === castleId);
   const troops = Math.floor(saved.pool * fraction);
-  if (troops < 100) return false;
+  if (troops < 100) return 0;
   saved.pool -= troops;
   const defending = castle.owner === member.faction;
   addContingent(defending ? castle.defenders : castle.attackers, {
@@ -787,7 +1389,7 @@ function aiDispatch(state, data, member, castleId, fraction, events, quiet) {
       : member.name + '의 병력 ' + fmt(troops) + '명이 ' + fortress.name +
         ' 성문 앞에 모습을 드러냈다. 먼지가 하늘을 가린다.');
   }
-  return true;
+  return troops;
 }
 
 function aiTick(state, data, events, quiet, rng) {
@@ -837,21 +1439,6 @@ function aiTick(state, data, events, quiet, rng) {
       aiDispatch(state, data, member, target, 0.3 + rng() * 0.15, events, quiet);
     }
   }
-}
-
-function mainTroopType(contingents, garrison, garrisonType) {
-  const weights = {};
-  for (const c of contingents) weights[c.troopType] = (weights[c.troopType] || 0) + c.troops;
-  if (garrison > 0) weights[garrisonType] = (weights[garrisonType] || 0) + garrison;
-  let best = 'infantry';
-  let bestWeight = -1;
-  for (const type of Object.keys(weights)) {
-    if (weights[type] > bestWeight) {
-      bestWeight = weights[type];
-      best = type;
-    }
-  }
-  return best;
 }
 
 // 피해량을 병력 비율대로 나눠 적용하고, 쓰러진 부대 이름을 돌려준다.
@@ -915,6 +1502,10 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
   }
   if (winner === state.playerFaction) {
+    // 점령에 참여한 내 부대는 사기 상승, 내 캐릭터 부대는 공훈도 얻는다.
+    applyVictoryToContingents(state, castle.defenders);
+    awardCharacterMerit(state, events, castle.defenders,
+      CAPTURE_MERIT_BY_TIER[fortress.tier] || 40, fortress.name + ' 점령', quiet);
     const gold = playerPresent ? fortress.reward.gold : Math.floor(fortress.reward.gold / 4);
     let fame = playerPresent ? fortress.reward.fame : Math.floor(fortress.reward.fame / 10);
     if (state.rank >= RANKS.length - 1) fame = Math.floor(fame * 1.2); // 주군 특전
@@ -990,13 +1581,15 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     captureCastle(state, data, fortress, castle, events, quiet);
     return;
   }
+  // 연속 전투 피로: 이 성에서 싸우는 내 부대는 틱마다 사기가 조금씩 깎인다.
+  for (const c of castle.attackers.concat(castle.defenders)) {
+    const unit = unitOfContingent(state, c);
+    if (unit) applyBattleFatigue(unit);
+  }
   const defMain = mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
   const atkMain = mainTroopType(castle.attackers, 0, 'infantry');
-  const counterFor = (c, enemyMain) => {
-    const m = counterMultiplier(c.troopType, enemyMain);
-    if (c.skill !== 'strategy') return m;
-    return m < 1 ? 0.85 : m > 1 ? 1.35 : 1;
-  };
+  const counterFor = (c, enemyMain) =>
+    counterMultiplierForSkill(c.troopType, enemyMain, c.skill);
   // 병종 전투력 배율(powerFactor)을 상성·버프와 함께 곱한다.
   // 비싼 병종일수록 같은 병력으로 세게 치고, 상성 폭(1.3/0.7)이 그 위를 덮는다.
   let atkDamage = 0;
@@ -1034,9 +1627,19 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   }
   for (const fallen of fallenAttackers.concat(fallenDefenders)) {
     if (isPlayerContingent(fallen)) {
+      // 전멸한 부대는 연패가 쌓이고 사기가 크게 떨어진다.
+      const fallenUnit = unitOfContingent(state, fallen);
+      let moraleNote = '';
+      if (fallenUnit) {
+        const defeat = applyUnitDefeat(fallenUnit);
+        moraleNote = ' 사기 -' + defeat.moraleLoss + ' (연패 ' + defeat.lossStreak + ').';
+        if (state.character && fallenUnit.generalKey === CHARACTER_KEY) {
+          state.character.losses = (state.character.losses || 0) + 1;
+        }
+      }
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name +
-        ' 앞에서 무너졌다. 깃발이 진흙에 떨어진다.', true);
+        ' 앞에서 무너졌다. 깃발이 진흙에 떨어진다.' + moraleNote, true);
       events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + '이(가) 전멸했다.' });
     } else if (!quiet && watched) {
       pushLog(state, events,
@@ -1054,6 +1657,10 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     castle.history = (castle.history || []).concat(['공격군을 물리치고 수성 성공']).slice(-5);
     if (castle.owner === state.playerFaction &&
         castle.defenders.some(isPlayerContingent)) {
+      // 방어 성공: 참여한 내 부대 사기 상승, 내 캐릭터 부대는 공훈 획득.
+      applyVictoryToContingents(state, castle.defenders);
+      awardCharacterMerit(state, events, castle.defenders, DEFENSE_MERIT,
+        fortress.name + ' 방어 성공', quiet);
       state.fame += 30;
       events.push({ type: 'banner', text: fortress.name + ' 방어 성공! 명성 +30' });
       events.push({ type: 'sound', name: 'victory' });
@@ -1160,6 +1767,10 @@ function processMarches(state, data, events, quiet) {
       const castle = state.war.castles[march.to];
       const fortress = fortressOf(march.to);
       const defending = castle.owner === march.faction;
+      // 긴 행군(3칸 이상)은 도착 시 사기가 소폭 떨어진다.
+      const marchUnit = unitById(state, march.unitId);
+      const fatigue = marchUnit
+        ? applyMarchFatigue(marchUnit, march.path.length - 1) : 0;
       addContingent(defending ? castle.defenders : castle.attackers, {
         memberId: march.memberId,
         name: march.name,
@@ -1167,14 +1778,18 @@ function processMarches(state, data, events, quiet) {
         troops: march.troops,
         troopType: march.troopType,
         buff: march.buff,
+        baseBuff: typeof march.baseBuff === 'number' ? march.baseBuff : march.buff,
+        conditionFactor: march.conditionFactor || 0,
         skill: march.skill || null,
       });
+      if (fatigue > 0) march.fatigueNote = ' 긴 행군으로 사기 -' + fatigue + '.';
       setUnitStation(state, march.unitId, march.to);
       pushLog(state, events, defending
         ? march.name + ' 병력 ' + fmt(march.troops) + '명이 ' +
           (fortress ? fortress.name : '목표 성') + ' 수성에 합류했다.'
         : march.name + ' 병력 ' + fmt(march.troops) + '명이 ' +
-          (fortress ? fortress.name : '목표 성') + ' 성문 앞에 도착했다. 함성이 터진다.',
+          (fortress ? fortress.name : '목표 성') + ' 성문 앞에 도착했다. 함성이 터진다.' +
+          (march.fatigueNote || ''),
         !quiet);
       continue;
     }
@@ -1192,6 +1807,23 @@ function tickOnce(state, data, events, quiet, rng) {
   }
   processRecruitQueues(state, data, events, quiet);
   processMarches(state, data, events, quiet);
+  // 컨디션 회복: 행군·전투 중이 아닌 부대는 사기가 기본값 쪽으로 돌아온다.
+  if (Array.isArray(state.units)) {
+    const busy = new Set((state.war.marches || []).map((m) => m.unitId));
+    for (const fortress of data.fortresses) {
+      const castle = state.war.castles[fortress.id];
+      if (castleTotals(castle).attack <= 0) continue;
+      for (const c of castle.attackers.concat(castle.defenders)) {
+        const unit = unitOfContingent(state, c);
+        if (unit) busy.add(unit.id);
+      }
+    }
+    for (const unit of state.units) {
+      if (!busy.has(unit.id)) applyConditionRecovery(unit, state.war.tickCount);
+    }
+  }
+  refreshPlayerBuffs(state, data);
+  processSupportRequests(state, data, events, quiet, rng);
   aiTick(state, data, events, quiet, rng);
   if (!quiet && state.war.tickCount % 90 === 0) briefingChat(state, data, events);
   if (!quiet && state.war.tickCount % 54 === 27) {
@@ -1201,6 +1833,8 @@ function tickOnce(state, data, events, quiet, rng) {
   for (const fortress of data.fortresses) {
     battleTick(state, data, fortress, state.war.castles[fortress.id], events, quiet);
   }
+  // 승패로 바뀐 사기를 집결 버프에 바로 반영해 표시와 결산이 어긋나지 않게 한다.
+  refreshPlayerBuffs(state, data);
 }
 
 // 마지막 결산 시각부터 경과한 만큼 틱을 한꺼번에 결산한다.

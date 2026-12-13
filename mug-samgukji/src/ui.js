@@ -5,20 +5,33 @@ import {
   RECRUIT_AMOUNT, recruitCostGold, RECRUIT_PER_SECOND, RECRUIT_PER_TICK_CAP,
   TRAIN_COST_GOLD, TRAIN_SECONDS, troopCap,
 } from './economy.js';
-import { powerFactor } from './combat.js';
+import {
+  contingentsPower, counterBadge, effectivePower, mainTroopType, powerVerdict,
+} from './combat.js';
 import { generalById, troopTypeById } from './data.js';
 import {
-  allGenerals, claimOffline, effectiveStats, enhanceCost, enhanceEquipment,
-  equipmentBonus, EQUIPMENT_MAX_LEVEL, exportSave, findGeneralRecord,
+  allGenerals, characterEffectiveStats, claimOffline, createCharacter,
+  effectiveStats, enhanceCost, enhanceEquipment, equipmentBonus,
+  EQUIPMENT_MAX_LEVEL, exportSave, findGeneralRecord,
   generalEffectiveStats, ownsGeneral, pushHomeLog, RARITY_NAMES, recruitGeneral,
   rollEquipmentDrop, SKILLS,
 } from './state.js';
 import {
-  castleTotals, dispatchPlayer, DISPATCH_GRAIN_PER_TROOP, FACTION_INFO, FACTIONS,
-  factionName, generalCastleId, isPlayerContingent, marchPlan, ownedCastleIds,
-  playerBuff, playerCastleCount, playerContingent, playerContingents, promoteRank,
-  RALLY_WAIT_TICKS, RANKS, reachableCastleIds, setFactionTarget, TICK_SECONDS,
-  unitCastleId, unitMarch, withdrawPlayerUnit,
+  buffWithCondition, CHARACTER_ALLOC_CAP, CHARACTER_BASE_STAT, CHARACTER_KEY,
+  CHARACTER_NAME_MAX, CHARACTER_POINT_POOL, CHARACTER_SKILLS, CHARACTER_STAT_CAP,
+  meritProgress, moraleLabel, newUnitCondition, trainingLabel, unitConditionFactor,
+  unitMorale, unitTraining, UNIT_REST_MORALE_CAP, UNIT_REST_MORALE_GAIN,
+  UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN,
+} from './hero.js';
+import {
+  castleTotals, dispatchBulk, dispatchGrainRate, dispatchPlayer, FACTION_INFO,
+  FACTIONS, factionName, generalCastleId, isPlayerContingent, marchPlan,
+  ownedCastleIds, planBulkDispatch, playerBuff, playerCastleCount,
+  playerContingent, playerContingents, promoteRank, RALLY_WAIT_TICKS, RANKS,
+  reachableCastleIds, requestSupport, setFactionTarget,
+  restUnit, SUPPORT_FAME_PER_MEMBER, supportStatus, targetParticipation,
+  threatenedCastles, TICK_SECONDS, trainUnit, unitCastleId, unitMarch,
+  WALL_FACTOR, withdrawPlayerUnit,
 } from './war.js';
 import {
   ALL_CLEAR_REWARD, claimableCount, claimMission, isMissionDone, MISSIONS,
@@ -40,11 +53,20 @@ let logView = 'war'; // 'war' | 'chat'
 let logExpanded = false; // 로그는 기본 접힘: 핵심 액션을 먼저 보여준다
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
-let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | 'recruit' | 'castle' | null (하단 시트)
-let mapZoomed = false;
-let centerMapOnNextRender = false; // 확대를 켠 직후 한 번만 선택 성을 가운데로
+let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | 'recruit' | 'castle' | 'bulk' | null (하단 시트)
+let bulkSelection = new Set(); // 일괄 파견 시트에서 체크한 부대 id
+let bulkCastleId = null; // 일괄 파견 시트가 열린 성 (성이 바뀌면 선택 초기화)
+let bulkMode = 'rally'; // 'rally' 집결 진격 | 'express' 즉시 급행
+let bulkTouched = false; // 사용자가 체크를 직접 만졌는지 (전에는 가능한 부대 자동 체크)
+let alertDismissed = { castleId: null, untilTick: -1, ratio: Infinity }; // 긴급 방어 배너 닫기(일시 숨김)
+// 지도 확대는 두 단계: 0 전체 보기 · 1 150% · 2 190% (버튼을 누를 때마다 순환)
+let mapZoomLevel = 0;
+let centerMapOnNextRender = false; // 다음 렌더에서 선택 성을 지도 가운데로
+let pendingMapAnchor = null; // 확대 단계 전환 시 보던 중심 위치(콘텐츠 비율)를 유지
 let lastOpenSheet = null;
 let trainGeneralKey = 'main'; // 수련할 장수
+// 오리지널 캐릭터 생성 모달 초안 (틱 재렌더와 무관하게 모달 안에서만 산다)
+let charDraft = null; // { name, alloc:{force,wits,leadership}, skill, troopType }
 // 행군 표시는 state.war.marches를 그대로 그린다 (연출용 별도 상태 없음)
 
 function fmt(n) {
@@ -53,6 +75,34 @@ function fmt(n) {
 
 function el(id) {
   return document.getElementById(id);
+}
+
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// 장수 표시 이름. 내 캐릭터는 data에 없으므로 record.name을 쓴다.
+function generalName(key, record) {
+  if (!record) return '무명';
+  if (key === CHARACTER_KEY || record.id === CHARACTER_KEY) {
+    return record.name || '내 캐릭터';
+  }
+  const g = generalById(data, record.id);
+  return g ? g.name : (record.name || '무명');
+}
+
+function factorText(factor) {
+  const pct = Math.round((factor || 0) * 1000) / 10;
+  return (pct > 0 ? '+' : '') + pct + '%';
+}
+
+// 부대 사기·훈련도 한 줄 표시 (칩·시트 공용)
+function conditionText(unit) {
+  return '사기 ' + Math.round(unitMorale(unit)) + ' · 훈련도 ' +
+    Math.round(unitTraining(unit)) + ' · 보정 ' +
+    factorText(unitConditionFactor(unit));
 }
 
 export function showBanner(text) {
@@ -371,8 +421,8 @@ function unitIndex(unit) {
 
 function unitLabel(unit) {
   const record = findGeneralRecord(state, unit.generalKey);
-  const general = record ? generalById(data, record.id) : null;
-  return (unitIndex(unit) + 1) + '부대' + (general ? ' · ' + general.name : '');
+  return (unitIndex(unit) + 1) + '부대' +
+    (record ? ' · ' + generalName(unit.generalKey, record) : '');
 }
 
 function unitBuff(unit) {
@@ -411,14 +461,40 @@ function unitStatusText(unit) {
   return station ? station.name + ' 대기' : '대기';
 }
 
+// 상성 배지: 상대 주력 병종 기준으로 ▲유리/▼불리/—보통. 상대가 없으면 숨긴다.
+function counterBadgeHtml(troopType, enemyMainType, skill) {
+  const badge = counterBadge(troopType, enemyMainType, skill);
+  if (!badge) return '';
+  return '<span class="counter-badge ' + badge.cls + '">' + badge.label + '</span>';
+}
+
+// 이 성에서 내 부대가 상대할 주력 병종. 적 성이면 수비 주력, 내 성이면 공격 주력.
+function opposingMainType(fortress, castle) {
+  return castle.owner === state.playerFaction
+    ? mainTroopType(castle.attackers, 0)
+    : mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
+}
+
+function selectedOpposingMainType() {
+  const fortress = data.fortresses.find((f) => f.id === selectedCastleId);
+  if (!fortress) return null;
+  return opposingMainType(fortress, state.war.castles[fortress.id]);
+}
+
 function unitBarHtml() {
+  const enemyMain = selectedOpposingMainType();
   const chips = state.units.map((unit) => {
     const troop = troopTypeById(data, unit.troopType);
+    const record = findGeneralRecord(state, unit.generalKey);
     return '<button class="unit-chip' + (selectedUnit().id === unit.id ? ' selected' : '') +
       '" data-action="select-unit" data-id="' + unit.id + '">' +
-      troop.icon + ' ' + unitLabel(unit) +
+      troop.icon + ' ' + unitLabel(unit) + ' ' +
+      counterBadgeHtml(unit.troopType, enemyMain, record ? generalSkill(record) : null) +
       '<span class="btn-sub">' + fmt(unit.size) + '명 · ' +
-      unitStatusText(unit) + '</span></button>';
+      unitStatusText(unit) + '</span>' +
+      '<span class="btn-sub condition-sub">🔥' + Math.round(unitMorale(unit)) +
+      ' 🎯' + Math.round(unitTraining(unit)) + ' (' +
+      factorText(unitConditionFactor(unit)) + ')</span></button>';
   }).join('');
   const canAdd = state.units.length < 5 && freeGeneralKeys().length > 0;
   const addReason = state.units.length >= 5 ? '최대 5개'
@@ -432,16 +508,61 @@ function unitBarHtml() {
     '</div></section>';
 }
 
+// 선택 부대의 사기·훈련도 게이지와 훈련/휴식 행동.
+function conditionPanelHtml(unit) {
+  const morale = Math.round(unitMorale(unit));
+  const training = Math.round(unitTraining(unit));
+  const tick = state.war.tickCount;
+  const marching = unitMarch(state, unit.id);
+  const at = unitCastleId(state, data, unit.id);
+  const busyReason = marching ? '행군 중에는 불가'
+    : at ? '집결 중에는 불가 — 철수 먼저' : '';
+  const trainCooldown = Math.max(0, (unit.nextTrainTick || 0) - tick) * TICK_SECONDS;
+  const restCooldown = Math.max(0, (unit.nextRestTick || 0) - tick) * TICK_SECONDS;
+  const trainReason = busyReason || (training >= 100 ? '훈련도 최고'
+    : trainCooldown > 0 ? trainCooldown + '초 뒤 가능'
+    : state.gold < UNIT_TRAIN_COST_GOLD ? '금 부족' : '');
+  const restReason = busyReason || (morale >= UNIT_REST_MORALE_CAP ? '사기 이미 높음'
+    : restCooldown > 0 ? restCooldown + '초 뒤 가능' : '');
+  const streak = (unit.winStreak || 0) > 1 ? ' · 🔥' + unit.winStreak + '연승 중'
+    : (unit.lossStreak || 0) > 1 ? ' · 💧' + unit.lossStreak + '연패 중' : '';
+  return '<div class="condition-panel">' +
+    '<p class="condition-line"><span>사기 <strong>' + morale + '</strong> ' +
+    moraleLabel(morale) + '</span><span>훈련도 <strong>' + training +
+    '</strong> ' + trainingLabel(training) + '</span>' +
+    '<span>전투력 보정 <strong>' + factorText(unitConditionFactor(unit)) +
+    '</strong></span></p>' +
+    '<div class="gauge slim"><div class="gauge-fill morale" style="width:' +
+    morale + '%"></div></div>' +
+    '<div class="gauge slim"><div class="gauge-fill training" style="width:' +
+    training + '%"></div></div>' +
+    '<p class="muted">연승하면 사기가 오르고, 전멸·긴 행군·연속 전투로 떨어진다. ' +
+    '쉬면 기본값(60) 쪽으로 회복한다' + streak + '.</p>' +
+    '<div class="dispatch-row condition-actions">' +
+    '<button data-action="train-unit" data-unit="' + unit.id + '"' +
+    (trainReason ? ' disabled' : '') + '>🎯 훈련하기' +
+    '<span class="btn-sub">' + (trainReason ||
+      '훈련도 +' + UNIT_TRAIN_GAIN + ' · 금 ' + UNIT_TRAIN_COST_GOLD) +
+    '</span></button>' +
+    '<button data-action="rest-unit" data-unit="' + unit.id + '"' +
+    (restReason ? ' disabled' : '') + '>😴 휴식하기' +
+    '<span class="btn-sub">' + (restReason ||
+      '사기 +' + UNIT_REST_MORALE_GAIN + ' · 무료') +
+    '</span></button></div></div>';
+}
+
 function unitSheetHtml() {
   const unit = selectedUnit();
   const record = findGeneralRecord(state, unit.generalKey);
-  const generalOptions = allGenerals(state).map(({ key, record: r }) => {
-    const g = generalById(data, r.id);
+  const generalOptions = allGenerals(state).map(({ key, record: r, isCharacter }) => {
     const inOther = state.units.some((u) => u.id !== unit.id && u.generalKey === key);
     return '<button class="general-chip' + (unit.generalKey === key ? ' selected' : '') +
       '" data-action="unit-general" data-key="' + key + '"' + (inOther ? ' disabled' : '') +
-      '>' + g.name + '<span class="btn-sub">' +
-      (inOther ? '다른 부대 소속' : '통솔 ' + generalEffectiveStats(state, key).leadership) +
+      '>' + (isCharacter ? '⭐ ' : '') + escapeHtml(generalName(key, r)) +
+      '<span class="btn-sub">' +
+      (inOther ? '다른 부대 소속'
+        : (isCharacter ? '내 캐릭터 Lv.' + r.level + ' · ' : '') +
+          '통솔 ' + generalEffectiveStats(state, key).leadership) +
       '</span></button>';
   }).join('');
   const typeOptions = data.troopTypes.map((t) =>
@@ -457,9 +578,14 @@ function unitSheetHtml() {
     '<div class="unit-row sheet-units">' + state.units.map((u) =>
       '<button class="unit-chip' + (u.id === unit.id ? ' selected' : '') +
       '" data-action="select-unit" data-id="' + u.id + '">' + unitLabel(u) +
-      '<span class="btn-sub">' + fmt(u.size) + '명</span></button>').join('') + '</div>' +
+      '<span class="btn-sub">' + fmt(u.size) + '명 · 🔥' +
+      Math.round(unitMorale(u)) + ' 🎯' + Math.round(unitTraining(u)) +
+      '</span></button>').join('') + '</div>' +
     '<p class="contingent-title">' + unitLabel(unit) + ' · 버프 +' +
-    Math.round(unitBuff(unit) * 100) + '% · ' + unitStatusText(unit) + '</p>' +
+    Math.round(buffWithCondition(unitBuff(unit), unitConditionFactor(unit)) * 100) +
+    '% (컨디션 보정 ' + factorText(unitConditionFactor(unit)) + ' 포함) · ' +
+    unitStatusText(unit) + '</p>' +
+    conditionPanelHtml(unit) +
     '<p class="muted">징병 단가는 선택한 부대 병종 기준이다. 비싼 병종은 같은 ' +
     '병력으로 세게 치고, 기병은 한 칸을 10초에 간다(나머지 15초).</p>' +
     '<p class="contingent-title">장수</p><div class="general-chips">' + generalOptions + '</div>' +
@@ -620,30 +746,39 @@ function marchOverlayHtml() {
     if (!point) continue;
     const remainSeconds = Math.max(0,
       (march.arriveAtTick - state.war.tickCount) * TICK_SECONDS);
+    const troop = troopTypeById(data, march.troopType);
+    const targetFortress = data.fortresses.find((f) => f.id === march.to);
+    const enemyMain = targetFortress
+      ? opposingMainType(targetFortress, state.war.castles[march.to]) : null;
     if (march.phase === 'rally-wait') {
       const key = march.rally + '|' + march.to;
       const group = rallyGroups.get(key) ||
-        { point, units: 0, troops: 0, depart: march.rallyDepartAtTick };
+        { point, units: 0, troops: 0, depart: march.rallyDepartAtTick, icons: [] };
       group.units += 1;
       group.troops += march.troops;
+      group.icons.push(troop.icon);
       group.depart = Math.max(group.depart, march.rallyDepartAtTick);
       rallyGroups.set(key, group);
     } else {
       html += '<span class="march-dot" style="left:' + point.x + '%;top:' + point.y +
-        '%" title="' + march.name + ' 행군 중">🐎<small>' + remainSeconds + '초</small></span>';
+        '%" title="' + march.name + ' 행군 중"><span class="march-dot-icon">' +
+        troop.icon + counterBadgeHtml(march.troopType, enemyMain, march.skill) +
+        '</span><small>' + remainSeconds + '초</small></span>';
     }
   }
   for (const group of rallyGroups.values()) {
     const waitSeconds = Math.max(0,
       (group.depart - state.war.tickCount) * TICK_SECONDS);
     html += '<span class="rally-label" style="left:' + group.point.x + '%;top:' +
-      group.point.y + '%">집결 ' + group.units + '부대 · ' + fmt(group.troops) +
-      '명 · 출발까지 ' + waitSeconds + '초</span>';
+      group.point.y + '%">집결 ' + group.icons.join('') + ' ' + group.units +
+      '부대 · ' + fmt(group.troops) + '명 · 출발까지 ' + waitSeconds + '초</span>';
   }
   return html;
 }
 
 function generalSkill(record) {
+  if (!record) return null;
+  if (record.id === CHARACTER_KEY) return record.skill || null;
   const g = generalById(data, record.id);
   return g && g.skills && g.skills[0] ? g.skills[0] : null;
 }
@@ -661,28 +796,167 @@ function generalBuff(key) {
   return buff;
 }
 
-function contingentListHtml(title, contingents) {
+function contingentListHtml(title, contingents, enemyMainType) {
   if (contingents.length === 0) return '';
   let html = '<p class="contingent-title">' + title + '</p><ul class="contingent-list">';
   for (const c of contingents) {
     const troop = troopTypeById(data, c.troopType);
     html += '<li class="' + (isPlayerContingent(c) ? 'mine' : '') + '">' +
-      troop.icon + ' ' + c.name + ' · ' + fmt(c.troops) + '명' +
+      troop.icon + ' ' + c.name + ' · ' + fmt(c.troops) + '명 ' +
+      counterBadgeHtml(c.troopType, enemyMainType, c.skill) +
       (c.buff > 0 ? ' <span class="muted">버프 +' + Math.round(c.buff * 100) + '%</span>' : '') +
       '</li>';
   }
   return html + '</ul>';
 }
 
-function combatPower(contingents, garrison, garrisonType) {
-  return Math.round((garrison || 0) * powerFactor(garrisonType) +
-    contingents.reduce((sum, c) =>
-      sum + c.troops * (1 + c.buff) * powerFactor(c.troopType), 0));
+// 성 패널 한 줄: 상성·버프·병종 배율을 반영한 내 예상 전투력 vs 상대 전투력.
+// 내 쪽은 집결 중인 내 부대 + 행군 중 부대 + 선택 부대가 지금 보내면 나갈
+// 병력(대기 부대)까지 센다. 공격 쪽은 성벽 보정(WALL_FACTOR)을 곱해
+// 틱 결산 피해와 같은 기준으로 비교한다.
+function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) {
+  const defending = castle.owner === state.playerFaction;
+  const side = defending ? castle.defenders : castle.attackers;
+  const mine = side.filter(isPlayerContingent);
+  const allies = side.filter(
+    (c) => c.faction === state.playerFaction && !isPlayerContingent(c));
+  const marching = (state.war.marches || []).filter((m) => m.to === fortress.id);
+  const record = findGeneralRecord(state, unit.generalKey);
+  const skill = record ? generalSkill(record) : null;
+  let plannedBaseBuff = unitBuff(unit);
+  if (skill === 'charge' && !defending) plannedBaseBuff += 0.06;
+  if (skill === 'bulwark' && defending) plannedBaseBuff += 0.08;
+  // 실제 파견(dispatchPlayer)과 같은 식: 사기·훈련도 보정을 곱한다.
+  const plannedBuff = buffWithCondition(plannedBaseBuff, unitConditionFactor(unit));
+  const planned = canDispatch && dispatchAmount > 0
+    ? [{ troops: dispatchAmount, troopType: unit.troopType, buff: plannedBuff, skill }]
+    : [];
+  const myPseudo = mine.concat(marching, planned);
+  const atkMain = defending
+    ? mainTroopType(castle.attackers, 0)
+    : mainTroopType(side.concat(marching, planned), 0);
+  const defMain = defending
+    ? mainTroopType(side.concat(marching, planned),
+        castle.garrison, fortress.garrisonType)
+    : mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
+  const myMain = defending ? defMain : atkMain;
+  const enemyMain = defending ? atkMain : defMain;
+  const wall = defending ? 1 : WALL_FACTOR;
+  const myPower = myPseudo.reduce((sum, c) =>
+    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill), 0) * wall;
+  const allyPower = allies.reduce((sum, c) =>
+    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill), 0) * wall;
+  const enemyPower = defending
+    ? contingentsPower(castle.attackers, 0, null, defMain)
+    : contingentsPower(castle.defenders, castle.garrison,
+        fortress.garrisonType, atkMain);
+  const totalPower = myPower + allyPower;
+  const verdict = powerVerdict(totalPower, enemyPower);
+  const verdictCls = verdict === '유리' ? 'good' : verdict === '불리' ? 'bad' : 'neutral';
+  const myTroop = troopTypeById(data, unit.troopType);
+  const enemyTroop = enemyMain ? troopTypeById(data, enemyMain) : null;
+  let text;
+  if (defending && enemyPower <= 0) {
+    text = '🛡 상성 반영 수비 예상 <strong>' + fmt(totalPower) + '</strong>' +
+      (allyPower > 0 ? ' (내 ' + fmt(myPower) + ')' : '') + ' · 공격 없음';
+  } else {
+    text = '⚖ 상성 반영 예상 전투력 ' + (defending ? '내 수비 ' : '내 공격 ') +
+      '<strong>' + fmt(myPower) + '</strong>' +
+      (allyPower > 0 ? ' (세력원 포함 ' + fmt(totalPower) + ')' : '') +
+      ' vs ' + (defending ? '공격 ' : '수비 ') + '<strong>' + fmt(enemyPower) +
+      '</strong> · <span class="power-verdict ' + verdictCls + '">' + verdict + '</span>' +
+      (enemyTroop
+        ? ' <span class="muted">(' + myTroop.icon + ' vs 상대 주력 ' +
+          enemyTroop.icon + ' ' + enemyTroop.name +
+          (defending ? '' : ' · 성벽 보정') + ')</span>'
+        : '');
+  }
+  const factor = unitConditionFactor(unit);
+  if (factor !== 0) {
+    text += ' <span class="muted">(선택 부대 사기·훈련 보정 ' +
+      factorText(factor) + ' 반영)</span>';
+  }
+  return '<p class="power-line">' + text + '</p>';
+}
+
+// 성 패널 집결 칩: 내 부대(집결·행군)는 병종 아이콘과 상성 배지까지,
+// 세력원·적은 합계만 한 줄로 보여준다.
+function panelContingentsHtml(fortress, castle) {
+  const defending = castle.owner === state.playerFaction;
+  const side = defending ? castle.defenders : castle.attackers;
+  const enemySide = defending ? castle.attackers : castle.defenders;
+  const enemyMain = opposingMainType(fortress, castle);
+  const chips = [];
+  for (const c of side.filter(isPlayerContingent)) {
+    const troop = troopTypeById(data, c.troopType);
+    const u = String(c.memberId).startsWith('unit:')
+      ? state.units.find((x) => 'unit:' + x.id === c.memberId) : null;
+    chips.push('<span class="contingent-chip mine">' + troop.icon + ' ' +
+      (u ? unitLabel(u) : c.name) + ' ' + fmt(c.troops) + '명 ' +
+      (u ? '🔥' + Math.round(unitMorale(u)) + ' 🎯' +
+        Math.round(unitTraining(u)) + ' ' : '') +
+      counterBadgeHtml(c.troopType, enemyMain, c.skill) + '</span>');
+  }
+  for (const m of (state.war.marches || []).filter((x) => x.to === fortress.id)) {
+    const troop = troopTypeById(data, m.troopType);
+    const u = state.units.find((x) => x.id === m.unitId);
+    const remain = Math.max(0,
+      (m.arriveAtTick - state.war.tickCount) * TICK_SECONDS);
+    chips.push('<span class="contingent-chip mine marching">' + troop.icon + ' ' +
+      (u ? unitLabel(u) : m.name) + ' ' + fmt(m.troops) + '명 ' +
+      (m.phase === 'rally-wait' ? '집결 대기' : remain + '초') + ' ' +
+      counterBadgeHtml(m.troopType, enemyMain, m.skill) + '</span>');
+  }
+  const allies = side.filter(
+    (c) => c.faction === state.playerFaction && !isPlayerContingent(c));
+  if (allies.length > 0) {
+    chips.push('<span class="contingent-chip">세력원 ' + allies.length + '명 · ' +
+      fmt(allies.reduce((sum, c) => sum + c.troops, 0)) + '명</span>');
+  }
+  const enemyTroops = enemySide.reduce((sum, c) => sum + c.troops, 0) +
+    (defending ? 0 : castle.garrison);
+  if (enemyTroops > 0) {
+    const enemyTroop = enemyMain ? troopTypeById(data, enemyMain) : null;
+    chips.push('<span class="contingent-chip enemy">' +
+      (enemyTroop ? enemyTroop.icon + ' ' : '') +
+      (defending ? '공격군 ' : '수비 ') + fmt(enemyTroops) + '명</span>');
+  }
+  if (chips.length === 0) return '';
+  return '<div class="panel-contingents">' + chips.join('') + '</div>';
 }
 
 // 성 패널은 핵심만 고정 높이로 보여준다(내부 스크롤 없음).
 // 집결 목록·최근 기록·인접 성 같은 상세는 '상세 보기' 하단 시트로 분리했다.
 // 출정은 집결 진격(집결지 15초 대기 후 함께 출발)과 즉시 급행 두 가지다.
+// 지원 요청 버튼: 적 성(공략) 또는 공격받는 내 성(수비)에서만 보인다.
+// 진행 중·쿨다운이면 사유와 남은 시간을 비활성 버튼에 표시한다.
+function supportButtonHtml(fortress, castle) {
+  const isEnemy = castle.owner !== state.playerFaction;
+  const underAttack = !isEnemy && castleTotals(castle).attack > 0;
+  const status = supportStatus(state);
+  const active = status.active;
+  if (active && active.castleId === fortress.id) {
+    const remain = Math.max(0,
+      (active.expiresTick - state.war.tickCount) * TICK_SECONDS);
+    return '<button disabled>📣 지원 요청 중<span class="btn-sub">참여 ' +
+      active.joinedMemberIds.length + '명 · 명성 +' + active.fameEarned +
+      ' · 마감 ' + remain + '초</span></button>';
+  }
+  if (!isEnemy && !underAttack) return '';
+  if (active) {
+    const activeFortress = data.fortresses.find((f) => f.id === active.castleId);
+    return '<button disabled>📣 지원 요청<span class="btn-sub">' +
+      (activeFortress ? activeFortress.name : '다른 성') + ' 요청 중</span></button>';
+  }
+  if (status.cooldownRemainingTicks > 0) {
+    return '<button disabled>📣 지원 요청<span class="btn-sub">' +
+      (status.cooldownRemainingTicks * TICK_SECONDS) + '초 뒤 가능</span></button>';
+  }
+  return '<button data-action="request-support" data-castle="' + fortress.id +
+    '">📣 지원 요청<span class="btn-sub">세력원 참여 시 명성 +' +
+    SUPPORT_FAME_PER_MEMBER + '/명</span></button>';
+}
+
 function castlePanelHtml() {
   const fortress = data.fortresses.find((f) => f.id === selectedCastleId) || data.fortresses[0];
   const castle = state.war.castles[fortress.id];
@@ -693,8 +967,7 @@ function castlePanelHtml() {
   const unit = selectedUnit();
   const unitRecord = findGeneralRecord(state, unit.generalKey);
   const unitSkill = unitRecord ? generalSkill(unitRecord) : null;
-  let grainRate = DISPATCH_GRAIN_PER_TROOP * (1 - rank.grainDiscount);
-  if (unitSkill === 'logistics') grainRate *= 0.5;
+  const grainRate = dispatchGrainRate(state, unitSkill);
   const station = unit.station || FACTION_INFO[state.playerFaction].home;
   const plan = marchPlan(state, data, state.playerFaction, station, fortress.id,
     unit.troopType);
@@ -766,6 +1039,8 @@ function castlePanelHtml() {
     '</span></div>';
   // 출정 버튼을 패널 맨 위에 둔다. 핵심 행동이 바로 보인다.
   html += dispatchButtons;
+  html += expectedPowerHtml(fortress, castle, unit, dispatchAmount, !dispatchReason);
+  html += panelContingentsHtml(fortress, castle);
   html += '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + '명 · +' + poolRegenPerMinute(fortress) + '/분 회복' +
     (castle.recruitQueue > 0
@@ -826,9 +1101,22 @@ function castlePanelHtml() {
       (rank.canSetTarget ? '' : ' disabled') + '>🎯 세력 타겟 지정' +
       (rank.canSetTarget ? '' : '<span class="btn-sub">태수 관직부터 가능</span>') + '</button>';
   }
-  if (isTarget) html += '<span class="target-note">🎯 지금 세력 타겟이다.</span>';
+  html += '<button data-action="open-sheet" data-sheet="bulk">👥 일괄 파견' +
+    '<span class="btn-sub">여러 부대 한 번에</span></button>';
+  html += supportButtonHtml(fortress, castle);
   html += '<button data-action="open-sheet" data-sheet="castle">🔎 상세 보기</button>';
   html += '</div>';
+  if (isTarget || (supportStatus(state).active &&
+      supportStatus(state).active.castleId === fortress.id)) {
+    const joined = targetParticipation(state, data, fortress.id);
+    html += '<p class="target-line">🎯 ' +
+      (isTarget ? '세력 타겟' : '지원 요청 중') +
+      ' · 참여 세력원 ' + joined.memberCount + '명 · 집결 ' +
+      fmt(joined.memberTroops) + '명' +
+      (joined.myTroops > 0 ? ' · 내 병력 ' + fmt(joined.myTroops) + '명' : '') +
+      (joined.marchingTroops > 0
+        ? ' · 행군 중 ' + fmt(joined.marchingTroops) + '명' : '') + '</p>';
+  }
   return html + '</section>';
 }
 
@@ -846,12 +1134,33 @@ function castleDetailHtml() {
       '<span class="legend-dot" style="background:' + nInfo.color + '">' + nInfo.flag + '</span>' +
       n.name + '</button>';
   }).join('');
+  const atkMain = mainTroopType(castle.attackers, 0);
+  const defMain = mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
+  const defPower = contingentsPower(castle.defenders, castle.garrison,
+    fortress.garrisonType, atkMain);
+  const atkPower = contingentsPower(castle.attackers, 0, null, defMain) * WALL_FACTOR;
+  const joined = targetParticipation(state, data, fortress.id);
+  const isTarget = state.war.factionTargets[state.playerFaction] === fortress.id;
+  const support = supportStatus(state).active;
   let html = '<h2>🏯 ' + fortress.name + ' (' + fortress.hanja + ') · ' +
     TIER_NAMES[fortress.tier] + ' · ' + ownerInfo.name + '군</h2>' +
-    '<p class="muted">전투력 수비 ' + fmt(combatPower(castle.defenders, castle.garrison, fortress.garrisonType)) +
-    ' vs 공격 ' + fmt(combatPower(castle.attackers, 0)) +
+    '<p class="muted">상성 반영 전투력 수비 ' + fmt(defPower) +
+    ' vs 공격 ' + fmt(atkPower) + ' (성벽 보정) · ' +
+    (atkPower > defPower * 1.15 ? '공격 우세'
+      : defPower > atkPower * 1.15 ? '수비 우세' : '팽팽') +
     ' · 점령 보상 금 ' + fmt(fortress.reward.gold) + ' · 명성 ' + fmt(fortress.reward.fame) +
     ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) + '</p>' +
+    (isTarget || (support && support.castleId === fortress.id)
+      ? '<p class="target-line">🎯 ' + (isTarget ? '세력 타겟' : '지원 요청 중') +
+        ' · 참여 세력원 ' + joined.memberCount + '명 · 집결 ' +
+        fmt(joined.memberTroops) + '명' +
+        (joined.myTroops > 0 ? ' · 내 병력 ' + fmt(joined.myTroops) + '명' : '') +
+        (joined.marchingTroops > 0
+          ? ' · 행군 중 ' + fmt(joined.marchingTroops) + '명' : '') +
+        (support && support.castleId === fortress.id
+          ? ' · 지원 참여 ' + support.joinedMemberIds.length + '명 · 명성 +' +
+            support.fameEarned : '') + '</p>'
+      : '') +
     '<div class="gauge slim"><div class="gauge-fill garrison" style="width:' + garrisonPct + '%"></div></div>' +
     '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + '명 · +' + poolRegenPerMinute(fortress) + '/분 회복' +
@@ -859,8 +1168,8 @@ function castleDetailHtml() {
       ? ' · 대기열 ' + fmt(castle.recruitQueue) + '명 · 약 ' +
         queueSeconds(castle.recruitQueue) + '초 뒤 도착' : '') + '</p>' +
     '<div class="gauge slim"><div class="gauge-fill fame" style="width:' + poolPct + '%"></div></div>' +
-    contingentListHtml('⚔ 공격 집결', castle.attackers) +
-    contingentListHtml('🛡 방어 집결', castle.defenders);
+    contingentListHtml('⚔ 공격 집결', castle.attackers, defMain) +
+    contingentListHtml('🛡 방어 집결', castle.defenders, atkMain);
   const incoming = (state.war.marches || []).filter((m) => m.to === fortress.id);
   if (incoming.length > 0) {
     html += '<p class="contingent-title">🐎 행군 중</p><ul class="contingent-list">' +
@@ -870,7 +1179,9 @@ function castleDetailHtml() {
           (m.arriveAtTick - state.war.tickCount) * TICK_SECONDS);
         return '<li class="mine">' + troop.icon + ' ' + m.name + ' · ' +
           fmt(m.troops) + '명 · ' +
-          (m.phase === 'rally-wait' ? '집결 대기' : '도착까지 ' + remain + '초') + '</li>';
+          (m.phase === 'rally-wait' ? '집결 대기' : '도착까지 ' + remain + '초') +
+          ' ' + counterBadgeHtml(m.troopType, opposingMainType(fortress, castle), m.skill) +
+          '</li>';
       }).join('') + '</ul>';
   }
   if (castle.history && castle.history.length > 0) {
@@ -882,6 +1193,60 @@ function castleDetailHtml() {
   return html;
 }
 
+// 내 캐릭터 카드: 이름·능력치(장비 반영)·공훈/레벨·장착 장비·성장 진행도.
+// 아직 없으면 생성 안내 카드를 돌려준다.
+function characterCardHtml() {
+  const character = state.character;
+  if (!character) {
+    return '<section class="card character-card empty">' +
+      '<div class="card-head"><span class="card-icon">⭐</span>' +
+      '<h2>내 캐릭터</h2></div>' +
+      '<p class="muted">이름과 능력치를 직접 정한 오리지널 캐릭터를 만들 수 있다. ' +
+      '부대장으로 편성해 점령·방어 공훈으로 키우고, 장비도 캐릭터가 장착한다.</p>' +
+      '<button class="primary character-create-btn" ' +
+      'data-action="open-character-create">⭐ 내 캐릭터 만들기</button></section>';
+  }
+  const stats = characterEffectiveStats(state);
+  const progress = meritProgress(character);
+  const skill = character.skill && SKILLS[character.skill]
+    ? SKILLS[character.skill] : null;
+  const troop = troopTypeById(data, character.troopType);
+  const equipped = state.equipment.filter((item) => item.equipped);
+  const equippedText = equipped.length > 0
+    ? equipped.map((item) => item.name +
+        (item.level > 0 ? ' +' + item.level : '') + '(' + item.slot + ')').join(' · ')
+    : '장착 장비 없음 — 장수·장비 탭에서 장착';
+  const unit = state.units.find((u) => u.generalKey === CHARACTER_KEY);
+  const unitText = unit
+    ? unitLabel(unit) + ' 부대장 · ' + conditionText(unit)
+    : '아직 부대 미편성 — 지도 부대 편성에서 장수로 고르자';
+  const statLine = ['force', 'wits', 'leadership'].map((key) =>
+    STAT_NAMES[key] + ' <strong>' + stats[key] + '</strong>' +
+    (stats[key] !== character.stats[key]
+      ? '<span class="muted">(기본 ' + character.stats[key] + ')</span>' : '') +
+    ' <span class="muted">숙련 ' + Math.round(character.proficiency[key]) + '%</span>'
+  ).join(' · ');
+  return '<section class="card character-card">' +
+    '<div class="card-head"><span class="card-icon">⭐</span>' +
+    '<h2>' + escapeHtml(character.name) + ' <span class="muted">내 캐릭터 Lv.' +
+    progress.level + '</span></h2>' +
+    '<span class="muted">' + troop.icon + ' ' + troop.name + '</span></div>' +
+    '<p class="character-stats">' + statLine + '</p>' +
+    '<p class="muted">능력치 상한 ' + CHARACTER_STAT_CAP +
+    ' · 수련 숙련도 100%에서 확정 +1, 실패 없음</p>' +
+    (skill
+      ? '<p class="muted">특기 ' + skill.name + ' — ' + skill.desc + '</p>' : '') +
+    '<p>공훈 <strong>' + fmt(progress.merit) + '</strong> · 다음 레벨까지 ' +
+    fmt(progress.remain) + ' (Lv.' + (progress.level + 1) + '는 공훈 ' +
+    fmt(progress.nextAt) + ')</p>' +
+    '<div class="gauge"><div class="gauge-fill fame" style="width:' +
+    progress.pct + '%"></div></div>' +
+    '<p class="muted">점령·방어 성공 ' + (character.wins || 0) + '회 · 전멸 ' +
+    (character.losses || 0) + '회 · 레벨업 시 가장 낮은 능력치 +1</p>' +
+    '<p class="muted">장착 장비: ' + escapeHtml(equippedText) + '</p>' +
+    '<p class="muted">' + escapeHtml(unitText) + '</p></section>';
+}
+
 function myInfoHtml() {
   const general = generalById(data, state.general.id);
   const stats = effectiveStats(state);
@@ -889,11 +1254,12 @@ function myInfoHtml() {
   const rank = RANKS[state.rank];
   const owned = ownedCastleIds(state, data, state.playerFaction).length;
   return (
+    characterCardHtml() +
     '<section class="card my-info">' +
     '<span class="my-flag" style="background:' + info.color + '">' + info.flag + '</span>' +
     '<div class="my-info-main">' +
     '<p class="my-info-name">' + general.name + ' <span class="muted">' + info.name +
-    '군 · ' + rank.name + '</span></p>' +
+    '군 · ' + rank.name + ' · 주장수</span></p>' +
     '<p class="my-info-sub">무력 ' + stats.force + ' · 지력 ' + stats.wits +
     ' · 통솔 ' + stats.leadership + ' · 명성 ' + fmt(state.fame) +
     ' · 보유 성 ' + owned + '/' + data.fortresses.length + '</p>' +
@@ -982,6 +1348,115 @@ function guideCardHtml() {
     '<button class="guide-dismiss" data-action="dismiss-guide" aria-label="안내 닫기">✕</button></section>';
 }
 
+
+// ---------- 일괄 파견 시트 ----------
+
+function bulkEntries() {
+  return state.units.map((unit) => {
+    const record = findGeneralRecord(state, unit.generalKey);
+    return {
+      unitId: unit.id,
+      name: unitLabel(unit) +
+        (record ? ' (' + generalName(unit.generalKey, record) + ')' : ''),
+      troopType: unit.troopType,
+      skill: record ? generalSkill(record) : null,
+      station: unit.station,
+      size: unit.size,
+      buff: unitBuff(unit),
+      selected: bulkSelection.has(unit.id),
+    };
+  });
+}
+
+function arriveText(minTicks, maxTicks) {
+  if (minTicks === null || minTicks === undefined) return '—';
+  const min = minTicks * TICK_SECONDS;
+  const max = maxTicks * TICK_SECONDS;
+  if (max <= 0) return '즉시 합류';
+  return min === max ? '약 ' + min + '초' : '약 ' + min + '~' + max + '초';
+}
+
+// 부대 체크박스 → 합계 병력·군량·도착 시간 미리보기 → 집결/급행 선택해 한 번에 파견.
+// 미리보기 수치는 planBulkDispatch가 계산하고 실행(dispatchBulk)도 같은 계획을 쓴다.
+function bulkSheetHtml() {
+  const fortress = data.fortresses.find((f) => f.id === selectedCastleId) ||
+    data.fortresses[0];
+  const castle = state.war.castles[fortress.id];
+  if (bulkCastleId !== fortress.id) {
+    bulkCastleId = fortress.id;
+    bulkSelection = new Set();
+    bulkTouched = false;
+    bulkMode = 'rally';
+  }
+  if (!bulkTouched) {
+    // 사용자가 만지기 전에는 파견 가능한 부대를 모두 체크해 둔다.
+    // 징병으로 병력이 생기면 틱 재렌더에서 자동으로 체크가 살아난다.
+    const probe = planBulkDispatch(state, data, fortress.id,
+      bulkEntries().map((e) => Object.assign({}, e, { selected: true })), bulkMode);
+    bulkSelection = new Set(
+      probe.rows.filter((row) => !row.blocked).map((row) => row.unitId));
+  }
+  const entries = bulkEntries();
+  const plan = planBulkDispatch(state, data, fortress.id, entries, bulkMode);
+  const planRally = bulkMode === 'rally' ? plan
+    : planBulkDispatch(state, data, fortress.id, entries, 'rally');
+  const planExpress = bulkMode === 'express' ? plan
+    : planBulkDispatch(state, data, fortress.id, entries, 'express');
+  const enemyMain = opposingMainType(fortress, castle);
+  const rows = plan.rows.map((row) => {
+    const unit = state.units.find((u) => u.id === row.unitId);
+    const troop = troopTypeById(data, row.troopType);
+    const stationFortress = data.fortresses.find((f) => f.id === row.station);
+    const detail = row.ok
+      ? '파견 ' + fmt(row.troops) + '명 · 군량 ' + fmt(row.grainCost) +
+        ' · 도착 ' + arriveText(row.arriveTicks, row.arriveTicks) +
+        (row.reason ? ' · ' + row.reason : '')
+      : row.reason;
+    return '<label class="bulk-row' + (row.blocked ? ' blocked' : '') +
+      (row.selected ? ' checked' : '') + '">' +
+      '<input type="checkbox" class="bulk-check" data-unit="' + row.unitId + '"' +
+      (row.selected ? ' checked' : '') + (row.blocked ? ' disabled' : '') +
+      ' aria-label="' + (unit ? unitLabel(unit) : row.name) + ' 선택">' +
+      '<span class="bulk-main"><span class="bulk-name">' + troop.icon + ' ' +
+      (unit ? unitLabel(unit) : row.name) + ' ' +
+      counterBadgeHtml(row.troopType, enemyMain, row.skill) + '</span>' +
+      '<span class="bulk-sub">편성 ' + fmt(row.size) + '명 · ' +
+      (unit ? unitStatusText(unit) : (stationFortress ? stationFortress.name : '')) +
+      (unit ? ' · ' + conditionText(unit) : '') +
+      '</span>' +
+      '<span class="bulk-sub' + (row.ok ? ' ok' : ' lack') + '">' + detail +
+      '</span></span></label>';
+  }).join('');
+  const modeBtn = (mode, label, modePlan) =>
+    '<button class="bulk-mode-btn' + (bulkMode === mode ? ' selected' : '') +
+    '" data-action="bulk-mode" data-mode="' + mode + '">' + label +
+    '<span class="btn-sub">도착 ' +
+    arriveText(modePlan.minArriveTicks, modePlan.maxArriveTicks) + '</span></button>';
+  return '<h2>👥 일괄 파견 → ' + fortress.name + '</h2>' +
+    '<p class="muted">보낼 부대를 체크하세요. 병력·군량·파견 상한은 위 부대부터 ' +
+    '차례로 배정되고, 모자라면 일부만 나갑니다. 상성 馬▶弓▶扇▶劍▶馬.</p>' +
+    (state.troops <= 0
+      ? '<p class="action-alert">⚠ 병사가 없습니다. 먼저 징병하세요. ' +
+        '대기열에서 도착하면 체크가 살아납니다.</p>' + recruitButtonsHtml()
+      : '') +
+    '<div class="bulk-list">' + rows + '</div>' +
+    '<div class="bulk-mode-row">' +
+    modeBtn('rally', '⚔ 집결 진격', planRally) +
+    modeBtn('express', '🐎 즉시 급행', planExpress) + '</div>' +
+    '<p class="bulk-summary">선택 <strong>' + plan.okCount + '부대</strong> · 합계 병력 ' +
+    '<strong>' + fmt(plan.totalTroops) + '명</strong> · 군량 <strong>' +
+    fmt(plan.totalGrain) + '</strong> (보유 ' + fmt(state.grain) + ') · 도착 ' +
+    '<strong>' + arriveText(plan.minArriveTicks, plan.maxArriveTicks) + '</strong></p>' +
+    '<button class="primary bulk-dispatch-btn" data-action="bulk-dispatch"' +
+    (plan.okCount > 0 ? '' : ' disabled') + '>👥 ' + plan.okCount + '부대 일괄 파견' +
+    '<span class="btn-sub">' +
+    (plan.okCount > 0
+      ? (bulkMode === 'rally' ? '집결 진격' : '즉시 급행') + ' · 병력 ' +
+        fmt(plan.totalTroops) + '명 · 군량 ' + fmt(plan.totalGrain)
+      : '보낼 수 있는 부대를 체크하세요') +
+    '</span></button>';
+}
+
 function sheetHtml() {
   if (!openSheet) return '';
   let content = '';
@@ -991,6 +1466,7 @@ function sheetHtml() {
   else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml();
   else if (openSheet === 'recruit') content = recruitSheetHtml();
   else if (openSheet === 'castle') content = castleDetailHtml();
+  else if (openSheet === 'bulk') content = bulkSheetHtml();
   return '<div class="sheet-overlay" data-action="close-sheet">' +
     '<div class="sheet" role="dialog">' +
     '<button class="sheet-close" data-action="close-sheet" data-close="1" aria-label="닫기">✕ 닫기</button>' +
@@ -1031,6 +1507,9 @@ function drawerButtonsHtml() {
   return '<div class="drawer-row">' +
     '<button data-action="open-sheet" data-sheet="log">⚔ 로그·채팅</button>' +
     '<button data-action="open-sheet" data-sheet="info">🎖 내 정보·관직</button>' +
+    (state.character ? ''
+      : '<button class="drawer-character" data-action="open-character-create">' +
+        '⭐ 내 캐릭터 만들기</button>') +
     (claimable > 0
       ? '<button class="drawer-reward" data-action="open-sheet" data-sheet="missions">🎁 보상 ' +
         claimable + '</button>'
@@ -1062,10 +1541,15 @@ function mapHtml() {
     '<section class="card map-card">' +
     '<div class="card-head map-head"><h2>대륙의 정세</h2><span class="muted">점령 ' + owned +
     '/' + data.fortresses.length + '성 · 전투 ' + battles + '곳 · 5초 결산</span>' +
-    '<button class="zoom-btn" data-action="toggle-zoom">' +
-    (mapZoomed ? '축소' : '확대') + '</button></div>' +
+    '<button class="zoom-btn" data-action="toggle-zoom" aria-label="' +
+    (mapZoomLevel === 0 ? '지도 150%로 확대'
+      : mapZoomLevel === 1 ? '지도 190%로 더 확대' : '지도 전체 보기로 축소') + '">' +
+    (mapZoomLevel === 0 ? '확대' : mapZoomLevel === 1 ? '150% · 더 확대' : '190% · 축소') +
+    '</button></div>' +
     '<div class="map-legend">' + legend + '</div>' +
-    '<div class="map-wrap' + (mapZoomed ? ' zoomed' : '') + '"><div class="map-inner">' +
+    '<div class="map-wrap' +
+    (mapZoomLevel > 0 ? ' zoomed zoom-' + (mapZoomLevel === 1 ? '150' : '190') : '') +
+    '"><div class="map-inner">' +
     mapEdgesSvg() + data.fortresses.map(castleNodeHtml).join('') + marchOverlayHtml() +
     '</div></div></section>' +
     quickActionsHtml() +
@@ -1198,42 +1682,53 @@ function homeHtml() {
 function trainHtml() {
   if (!findGeneralRecord(state, trainGeneralKey)) trainGeneralKey = 'main';
   const record = findGeneralRecord(state, trainGeneralKey);
-  const general = generalById(data, record.id);
   const stats = generalEffectiveStats(state, trainGeneralKey);
   const training = state.training;
-  const chips = allGenerals(state).map(({ key, record: r }) => {
-    const g = generalById(data, r.id);
+  const chips = allGenerals(state).map(({ key, record: r, isCharacter }) => {
     return '<button class="general-chip' + (trainGeneralKey === key ? ' selected' : '') +
-      '" data-action="select-train-general" data-key="' + key + '">' + g.name +
-      '<span class="btn-sub">' + (key === 'main' ? '주장수' : '장수단') + '</span></button>';
+      '" data-action="select-train-general" data-key="' + key + '">' +
+      (isCharacter ? '⭐ ' : '') + escapeHtml(generalName(key, r)) +
+      '<span class="btn-sub">' + (isCharacter ? '내 캐릭터 Lv.' + r.level
+        : key === 'main' ? '주장수' : '장수단') + '</span></button>';
   }).join('');
-  let html = '<section class="card"><h2>' + general.name + ' 수련</h2>' +
+  let html = '<section class="card"><h2>' +
+    escapeHtml(generalName(trainGeneralKey, record)) + ' 수련</h2>' +
     '<div class="general-chips">' + chips + '</div>' +
-    '<p class="muted">※ 실패 없음. 게이지가 차면 확정 +1. 통솔이 오르면 파견 버프도 커진다.</p>';
+    '<p class="muted">※ 실패 없음. 숙련도 100%에서 확정 +1. 통솔이 오르면 파견 버프도 커진다.' +
+    (trainGeneralKey === CHARACTER_KEY
+      ? ' 내 캐릭터 능력치 상한은 ' + CHARACTER_STAT_CAP + '이다.' : '') + '</p>' +
+    (state.character ? ''
+      : '<button class="sheet-link" data-action="open-character-create">' +
+        '⭐ 내 캐릭터 만들어서 수련시키기</button>');
   if (training) {
     const trainRecord = findGeneralRecord(state, training.generalId || 'main');
-    const trainGeneral = trainRecord ? generalById(data, trainRecord.id) : general;
     const remain = Math.max(0, Math.ceil((training.endsAt - Date.now()) / 1000));
     const doneAt = new Date(training.endsAt);
     const hh = String(doneAt.getHours()).padStart(2, '0');
     const mm = String(doneAt.getMinutes()).padStart(2, '0');
     const ss = String(doneAt.getSeconds()).padStart(2, '0');
-    html += '<p class="training-now">' + trainGeneral.name + ' ' + STAT_NAMES[training.stat] +
+    html += '<p class="training-now">' +
+      escapeHtml(generalName(training.generalId || 'main', trainRecord || record)) +
+      ' ' + STAT_NAMES[training.stat] +
       ' 수련 중… 남은 시간 <span id="train-remain">' + remain + '</span>초' +
       ' (완료 예정 ' + hh + ':' + mm + ':' + ss + ')</p>';
   }
   html += '</section>';
   for (const stat of ['force', 'wits', 'leadership']) {
     const proficiency = record.proficiency[stat];
-    const disabled = Boolean(training) || state.gold < TRAIN_COST_GOLD;
+    const capped = trainGeneralKey === CHARACTER_KEY &&
+      record.stats[stat] >= CHARACTER_STAT_CAP;
+    const disabled = Boolean(training) || state.gold < TRAIN_COST_GOLD || capped;
     html +=
       '<section class="card">' +
       '<div class="card-head"><h2>' + STAT_NAMES[stat] + ' ' + stats[stat] + '</h2>' +
       '<span class="muted">숙련도 ' + proficiency + '%</span></div>' +
       '<div class="gauge"><div class="gauge-fill" style="width:' + proficiency + '%"></div></div>' +
       '<button class="primary" data-action="train" data-stat="' + stat + '"' +
-      (disabled ? ' disabled' : '') + '>수련 · 금 ' + TRAIN_COST_GOLD + ' · ' +
-      TRAIN_SECONDS + '초 · 숙련도 +25</button>' +
+      (disabled ? ' disabled' : '') + '>' + (capped
+        ? STAT_NAMES[stat] + ' 상한 ' + CHARACTER_STAT_CAP + ' 도달'
+        : '수련 · 금 ' + TRAIN_COST_GOLD + ' · ' +
+          TRAIN_SECONDS + '초 · 숙련도 +25') + '</button>' +
       (!training && state.gold < TRAIN_COST_GOLD
         ? '<p class="lack">금 ' + fmt(Math.ceil(TRAIN_COST_GOLD - state.gold)) + ' 부족</p>' : '') +
       '</section>';
@@ -1242,24 +1737,32 @@ function trainHtml() {
 }
 
 function generalCardHtml(key, record, isMain) {
-  const g = generalById(data, record.id);
+  const isCharacter = key === CHARACTER_KEY;
+  const g = isCharacter ? null : generalById(data, record.id);
   const stats = generalEffectiveStats(state, key);
   const troop = troopTypeById(data, record.troopType);
   const skill = generalSkill(record);
   const at = generalCastleId(state, data, generalMemberId(key));
   const atFortress = at ? data.fortresses.find((f) => f.id === at) : null;
+  const unit = state.units.find((u) => u.generalKey === key);
   return '<div class="general-row">' +
     '<div class="general-main">' +
-    '<strong class="rarity-' + g.rarity + '">' + g.name + '</strong> ' +
-    '<span class="muted">' + g.hanja + ' · ' + RARITY_NAMES[g.rarity] + ' · ' +
+    '<strong class="' + (isCharacter ? 'character-name' : 'rarity-' + g.rarity) +
+    '">' + (isCharacter ? '⭐ ' : '') +
+    escapeHtml(generalName(key, record)) + '</strong> ' +
+    '<span class="muted">' + (isCharacter
+      ? '내 캐릭터 Lv.' + record.level + ' · 공훈 ' + fmt(record.merit) + ' · '
+      : g.hanja + ' · ' + RARITY_NAMES[g.rarity] + ' · ') +
     troop.icon + ' ' + troop.name + (isMain ? ' · 주장수' : '') + '</span>' +
     '<span class="general-stats">무력 ' + stats.force + ' · 지력 ' + stats.wits +
     ' · 통솔 ' + stats.leadership + ' · 파견 버프 +' +
     Math.round(generalBuff(key) * 100) + '%</span>' +
     (skill ? '<span class="muted">특기 ' + SKILLS[skill].name + ' — ' + SKILLS[skill].desc + '</span>' : '') +
     '<span class="muted">' + (atFortress ? atFortress.name + ' 배치 중' : '대기 중') +
-    ' · 숙련도 무' + record.proficiency.force + ' 지' + record.proficiency.wits +
-    ' 통' + record.proficiency.leadership + '</span>' +
+    ' · 숙련도 무' + Math.round(record.proficiency.force) + ' 지' +
+    Math.round(record.proficiency.wits) + ' 통' +
+    Math.round(record.proficiency.leadership) +
+    (unit ? ' · ' + unitLabel(unit) + ' ' + conditionText(unit) : '') + '</span>' +
     '</div></div>';
 }
 
@@ -1309,7 +1812,7 @@ function generalHtml() {
       '</span></button></div>';
   }
   recruitHtml += '</section>';
-  let html = recruitHtml +
+  let html = recruitHtml + characterCardHtml() +
     '<section class="card">' +
     '<div class="card-head"><span class="card-icon">👥</span><h2>내 장수단</h2></div>' +
     '<p class="muted">관직 ' + rank.name + ' · 전적 점령 ' + state.record.captures +
@@ -1331,8 +1834,10 @@ function generalHtml() {
       ' · 행군 ' + t.marchSeconds + '초/칸 · ' + t.description + '</span></p>').join('') +
     '</section>' +
     '<section class="card"><h2>장비</h2>' +
-    '<p class="muted">주장수가 장착한다. 강화는 실패 없이 숙련도 100에서 +1단계, ' +
-    '단계마다 보너스 +20%.</p>';
+    '<p class="muted">' + (state.character
+      ? '내 캐릭터 ' + escapeHtml(state.character.name) + '이(가) 장착한다.'
+      : '캐릭터를 만들기 전에는 주장수가 장착한다.') +
+    ' 강화는 실패 없이 숙련도 100에서 +1단계, 단계마다 보너스 +20%.</p>';
   if (state.equipment.length === 0) {
     html += '<p class="muted">보유 장비가 없다. 성을 점령하면 전리품이 나온다.</p>';
   }
@@ -1384,6 +1889,102 @@ export function isModalOpen() {
   return el('modal-root').innerHTML !== '';
 }
 
+// ---------- 오리지널 캐릭터 생성 ----------
+
+const CHARACTER_NAME_IDEAS = [
+  '청운', '백호', '현무', '주작', '청룡', '검객', '모사', '맹장', '의협', '풍운',
+];
+
+function defaultCharDraft() {
+  return {
+    name: '',
+    alloc: { force: 10, wits: 10, leadership: 10 },
+    skill: 'valor',
+    troopType: 'infantry',
+  };
+}
+
+// 모달을 다시 그리기 전에 입력 중인 이름을 초안에 옮긴다(틱 재렌더와 무관).
+function syncCharDraftName() {
+  const input = el('char-name');
+  if (input && charDraft) charDraft.name = input.value;
+}
+
+function characterCreateHtml() {
+  if (!charDraft) charDraft = defaultCharDraft();
+  const spent = charDraft.alloc.force + charDraft.alloc.wits +
+    charDraft.alloc.leadership;
+  const remaining = CHARACTER_POINT_POOL - spent;
+  const allocRows = ['force', 'wits', 'leadership'].map((key) => {
+    const value = charDraft.alloc[key];
+    return '<div class="alloc-row">' +
+      '<span class="alloc-label">' + STAT_NAMES[key] + '</span>' +
+      '<button class="alloc-btn" data-action="char-alloc" data-stat="' + key +
+      '" data-delta="-1"' + (value <= 0 ? ' disabled' : '') +
+      ' aria-label="' + STAT_NAMES[key] + ' 줄이기">−</button>' +
+      '<span class="alloc-value"><strong>' + (CHARACTER_BASE_STAT + value) +
+      '</strong><small>기본 ' + CHARACTER_BASE_STAT + ' +' + value + '</small></span>' +
+      '<button class="alloc-btn" data-action="char-alloc" data-stat="' + key +
+      '" data-delta="1"' +
+      (value >= CHARACTER_ALLOC_CAP || remaining <= 0 ? ' disabled' : '') +
+      ' aria-label="' + STAT_NAMES[key] + ' 늘리기">+</button></div>';
+  }).join('');
+  const skillChips = CHARACTER_SKILLS.map((skillId) =>
+    '<button class="general-chip' + (charDraft.skill === skillId ? ' selected' : '') +
+    '" data-action="char-skill" data-skill="' + skillId + '">' +
+    SKILLS[skillId].name + '<span class="btn-sub">' + SKILLS[skillId].desc +
+    '</span></button>').join('');
+  const troopChips = data.troopTypes.map((t) =>
+    '<button class="general-chip' + (charDraft.troopType === t.id ? ' selected' : '') +
+    '" data-action="char-troop" data-type="' + t.id + '">' + t.icon + ' ' + t.name +
+    '<span class="btn-sub">행군 ' + t.marchSeconds + '초/칸</span></button>').join('');
+  return '<h2>⭐ 내 캐릭터 만들기</h2>' +
+    '<p class="muted">이름과 능력치를 직접 정하는 오리지널 캐릭터다. 부대장으로 ' +
+    '편성해 점령·방어 공훈과 수련, 장비로 계속 키울 수 있다. 나중에 해도 된다.</p>' +
+    '<label class="char-name-label" for="char-name">이름 (' +
+    CHARACTER_NAME_MAX + '자까지)</label>' +
+    '<div class="char-name-row">' +
+    '<input id="char-name" type="text" maxlength="' + CHARACTER_NAME_MAX +
+    '" placeholder="예: 청운" value="' + escapeHtml(charDraft.name) +
+    '" autocomplete="off">' +
+    '<button class="char-random-btn" data-action="char-random-name">추천 이름</button>' +
+    '</div>' +
+    '<p class="contingent-title">초기 포인트 분배 · 남은 포인트 <strong class="' +
+    (remaining === 0 ? 'alloc-done' : 'alloc-left') + '">' + remaining +
+    '</strong>/' + CHARACTER_POINT_POOL + '</p>' +
+    '<p class="muted">기본 능력치 ' + CHARACTER_BASE_STAT +
+    '에서 시작해 한 항목에 최대 +' + CHARACTER_ALLOC_CAP +
+    '까지 넣을 수 있다. 전부 나눠 줘야 만들 수 있다.</p>' +
+    allocRows +
+    '<p class="contingent-title">특기</p><div class="general-chips">' +
+    skillChips + '</div>' +
+    '<p class="contingent-title">주력 병종</p><div class="general-chips">' +
+    troopChips + '</div>' +
+    '<button class="primary character-confirm-btn" data-action="char-create-confirm"' +
+    (remaining !== 0 ? ' disabled' : '') + '>⭐ 이 캐릭터로 시작' +
+    '<span class="btn-sub">' + (remaining !== 0
+      ? '포인트 ' + remaining + '를 더 나눠 주자'
+      : '부대 자리가 있으면 바로 편성된다') + '</span></button>' +
+    '<button data-action="char-create-later">나중에 하기' +
+    '<span class="btn-sub">내 정보·장수 탭에서 언제든 만들 수 있다</span></button>';
+}
+
+export function openCharacterCreate() {
+  if (!state || state.character) return false;
+  if (!charDraft) charDraft = defaultCharDraft();
+  openSheet = null;
+  openModal(characterCreateHtml());
+  return true;
+}
+
+// 새 게임(세력 선택 직후)과 캐릭터 없는 기존 세이브 접속 시 생성 화면으로
+// 유도한다. '나중에 하기'를 고른 세이브는 다시 자동으로 띄우지 않는다.
+export function maybePromptCharacterCreation(isNewGame) {
+  if (!state || state.character) return false;
+  if (!isNewGame && state.characterDeferred) return false;
+  return openCharacterCreate();
+}
+
 function settingsHtml() {
   return (
     '<h2>설정</h2>' +
@@ -1419,6 +2020,35 @@ function captureScroll() {
   };
 }
 
+// 노드는 translate(-50%,-50%)라 offsetLeft/Top이 곧 성의 중심 좌표다.
+function clampMapScroll(mapWrap, left, top) {
+  const maxLeft = Math.max(0, mapWrap.scrollWidth - mapWrap.clientWidth);
+  const maxTop = Math.max(0, mapWrap.scrollHeight - mapWrap.clientHeight);
+  mapWrap.scrollLeft = Math.max(0, Math.min(maxLeft, left));
+  mapWrap.scrollTop = Math.max(0, Math.min(maxTop, top));
+}
+
+function centerMapOnSelected(mapWrap) {
+  const node = mapWrap.querySelector('.castle-node.selected');
+  if (!node) return;
+  clampMapScroll(mapWrap,
+    node.offsetLeft - mapWrap.clientWidth / 2,
+    node.offsetTop - mapWrap.clientHeight / 2);
+}
+
+// 확대 단계가 바뀌기 전 보던 중심을 콘텐츠 비율로 기억해 두면,
+// 배율이 달라져도 같은 지점이 화면 가운데에 남는다.
+function captureMapAnchor() {
+  const mapWrap = document.querySelector('.map-wrap');
+  if (!mapWrap || mapZoomLevel === 0) return null;
+  return {
+    fx: mapWrap.scrollWidth > 0
+      ? (mapWrap.scrollLeft + mapWrap.clientWidth / 2) / mapWrap.scrollWidth : 0.5,
+    fy: mapWrap.scrollHeight > 0
+      ? (mapWrap.scrollTop + mapWrap.clientHeight / 2) / mapWrap.scrollHeight : 0.5,
+  };
+}
+
 function restoreScroll(saved) {
   const screen = el('screen');
   if (screen) screen.scrollTop = saved.screenTop;
@@ -1426,11 +2056,14 @@ function restoreScroll(saved) {
   if (mapWrap) {
     if (centerMapOnNextRender) {
       centerMapOnNextRender = false;
-      const node = mapWrap.querySelector('.castle-node.selected');
-      if (node) {
-        mapWrap.scrollLeft = node.offsetLeft - mapWrap.clientWidth / 2 + node.offsetWidth / 2;
-        mapWrap.scrollTop = node.offsetTop - mapWrap.clientHeight / 2 + node.offsetHeight / 2;
-      }
+      pendingMapAnchor = null;
+      centerMapOnSelected(mapWrap);
+    } else if (pendingMapAnchor) {
+      const anchor = pendingMapAnchor;
+      pendingMapAnchor = null;
+      clampMapScroll(mapWrap,
+        anchor.fx * mapWrap.scrollWidth - mapWrap.clientWidth / 2,
+        anchor.fy * mapWrap.scrollHeight - mapWrap.clientHeight / 2);
     } else {
       mapWrap.scrollTop = saved.mapTop;
       mapWrap.scrollLeft = saved.mapLeft;
@@ -1442,8 +2075,39 @@ function restoreScroll(saved) {
   if (unitRow) unitRow.scrollLeft = saved.unitLeft;
 }
 
+function renderAlert() {
+  const root = el('alert-root');
+  if (!root || !state) return;
+  const threats = threatenedCastles(state, data);
+  if (threats.length === 0) {
+    root.innerHTML = '';
+    alertDismissed = { castleId: null, untilTick: -1, ratio: Infinity };
+    return;
+  }
+  const top = threats[0];
+  const dismissed = alertDismissed.castleId === top.fortressId &&
+    state.war.tickCount < alertDismissed.untilTick &&
+    top.ratio >= alertDismissed.ratio * 0.8;
+  if (dismissed) {
+    root.innerHTML = '';
+    return;
+  }
+  root.innerHTML =
+    '<div class="alert-banner" role="alert">' +
+    '<span class="alert-text">⚠ ' + top.name + ' 공격받는 중' +
+    '<small>수비 ' + fmt(top.defense) + ' vs 공격 ' + fmt(top.attack) +
+    (threats.length > 1 ? ' · 외 ' + (threats.length - 1) + '곳' : '') +
+    '</small></span>' +
+    '<button class="alert-goto" data-action="alert-goto" data-castle="' +
+    top.fortressId + '">바로 가기</button>' +
+    '<button class="alert-dismiss" data-action="alert-dismiss" data-castle="' +
+    top.fortressId + '" aria-label="긴급 알림 닫기">✕</button>' +
+    '</div>';
+}
+
 export function render() {
   updateHeader();
+  renderAlert();
   document.body.classList.toggle('map-mode', currentTab === 'map');
   const viewKey = 'tab:' + currentTab;
   const sameView = viewKey === lastViewKey;
@@ -1476,6 +2140,13 @@ export function render() {
   } else if (!sameView) {
     screen.scrollTop = 0;
     window.scrollTo(0, 0);
+    // 다른 탭에서 지도로 돌아오면 확대 상태·선택 성을 그대로 살려 가운데에 둔다.
+    if (currentTab === 'map' && mapZoomLevel > 0) {
+      const mapWrap = document.querySelector('.map-wrap');
+      if (mapWrap) centerMapOnSelected(mapWrap);
+      centerMapOnNextRender = false;
+      pendingMapAnchor = null;
+    }
   } else if (savedScroll) {
     restoreScroll(savedScroll);
   }
@@ -1496,11 +2167,14 @@ function onAction(action, target) {
   if (action === 'select-castle') {
     selectedCastleId = target.dataset.castle;
     openSheet = null;
+    // 확대 중에는 고른 성이 가운데로 오게 지도를 옮긴다.
+    if (mapZoomLevel > 0) centerMapOnNextRender = true;
     render();
   } else if (action === 'select-recommended') {
     const targetId = recommendedTargetId();
     if (targetId) selectedCastleId = targetId;
     openSheet = null;
+    if (mapZoomLevel > 0) centerMapOnNextRender = true;
     render();
   } else if (action === 'go-general') {
     currentTab = 'general';
@@ -1511,7 +2185,28 @@ function onAction(action, target) {
     currentTab = 'home';
     openSheet = null;
     render();
+  } else if (action === 'alert-goto') {
+    currentTab = 'map';
+    selectedCastleId = target.dataset.castle;
+    openSheet = null;
+    if (mapZoomLevel > 0) centerMapOnNextRender = true;
+    render();
+  } else if (action === 'alert-dismiss') {
+    const threat = threatenedCastles(state, data)
+      .find((x) => x.fortressId === target.dataset.castle);
+    alertDismissed = {
+      castleId: target.dataset.castle,
+      untilTick: state.war.tickCount + 12,
+      ratio: threat ? threat.ratio : Infinity,
+    };
+    render();
   } else if (action === 'open-sheet') {
+    if (target.dataset.sheet === 'bulk' && bulkCastleId !== selectedCastleId) {
+      bulkCastleId = selectedCastleId;
+      bulkSelection = new Set();
+      bulkTouched = false;
+      bulkMode = 'rally';
+    }
     openSheet = target.dataset.sheet;
     render();
   } else if (action === 'close-sheet') {
@@ -1523,16 +2218,17 @@ function onAction(action, target) {
     const march = unitMarch(state, selectedUnitId);
     if (at) selectedCastleId = at;
     else if (march) selectedCastleId = march.to;
+    if (mapZoomLevel > 0 && (at || march)) centerMapOnNextRender = true;
     render();
   } else if (action === 'add-unit') {
     const free = freeGeneralKeys()[0];
     if (state.units.length >= 5) { showBanner('부대는 최대 5개까지다.'); return; }
     if (!free) { showBanner('새 부대를 맡을 장수가 없다. 먼저 등용하자.'); return; }
     const id = 'unit-' + Date.now().toString(36);
-    state.units.push({
+    state.units.push(Object.assign({
       id, generalKey: free.key, troopType: free.record.troopType, size: 300,
       station: FACTION_INFO[state.playerFaction].home,
-    });
+    }, newUnitCondition()));
     selectedUnitId = id;
     openSheet = 'units';
     showBanner(unitLabel(state.units[state.units.length - 1]) + ' 편성 완료.');
@@ -1572,8 +2268,19 @@ function onAction(action, target) {
     logExpanded = !logExpanded;
     render();
   } else if (action === 'toggle-zoom') {
-    mapZoomed = !mapZoomed;
-    if (mapZoomed) centerMapOnNextRender = true;
+    // 전체 보기 → 150% → 190% → 전체 보기 순환.
+    // 처음 확대할 때는 선택 성을 가운데로, 단계 전환 때는 보던 중심을 유지한다.
+    if (mapZoomLevel === 0) {
+      mapZoomLevel = 1;
+      centerMapOnNextRender = true;
+    } else if (mapZoomLevel === 1) {
+      pendingMapAnchor = captureMapAnchor();
+      mapZoomLevel = 2;
+    } else {
+      mapZoomLevel = 0;
+      pendingMapAnchor = null;
+      centerMapOnNextRender = false;
+    }
     render();
   } else if (action === 'log-view') {
     logView = target.dataset.view;
@@ -1584,14 +2291,13 @@ function onAction(action, target) {
   } else if (action === 'dispatch-unit') {
     const unit = selectedUnit();
     const record = findGeneralRecord(state, unit.generalKey) || state.general;
-    const general = generalById(data, record.id);
     const mode = target.dataset.mode === 'rally' ? 'rally' : 'express';
     const result = dispatchPlayer(
       state, data, target.dataset.castle, unit.size, unitBuff(unit), {
         memberId: 'unit:' + unit.id,
         unitId: unit.id,
         station: unit.station,
-        name: unitLabel(unit) + ' (' + general.name + ')',
+        name: unitLabel(unit) + ' (' + generalName(unit.generalKey, record) + ')',
         troopType: unit.troopType,
         skill: generalSkill(record),
       }, { mode });
@@ -1609,6 +2315,39 @@ function onAction(action, target) {
           (fortress ? fortress.name : '선택한 성') + '까지 약 ' + arriveSeconds + '초.'
         : unitLabel(unit) + ' ' + fmt(result.troops) + '명이 ' +
           (fortress ? fortress.name : '선택한 성') + '에 합류했다. 5초마다 자동 전투한다.');
+    }
+    afterWarAction(result);
+  } else if (action === 'bulk-mode') {
+    bulkMode = target.dataset.mode === 'express' ? 'express' : 'rally';
+    render();
+  } else if (action === 'bulk-dispatch') {
+    const fortress = data.fortresses.find((f) => f.id === selectedCastleId);
+    const result = dispatchBulk(
+      state, data, selectedCastleId, bulkEntries(), bulkMode);
+    if (result.ok) {
+      recordMission(state, 'dispatch', result.successes.length);
+      if (state.uxProgress) {
+        state.uxProgress.recruited = true;
+        state.uxProgress.dispatched = true;
+      }
+      const arrivals = result.successes.map((x) => x.arriveTicks);
+      showBanner(result.successes.length + '부대 ' + fmt(result.totalTroops) +
+        '명 ' + (fortress ? fortress.name : '선택한 성') + '으로 ' +
+        (bulkMode === 'rally' ? '집결 진격' : '즉시 급행') + ' 출발. 도착 ' +
+        arriveText(Math.min(...arrivals), Math.max(...arrivals)) + '.' +
+        (result.failures.length > 0
+          ? ' (' + result.failures.length + '부대 제외)' : ''));
+      openSheet = null;
+      bulkTouched = false;
+      bulkSelection = new Set();
+    }
+    afterWarAction(result);
+  } else if (action === 'request-support') {
+    const result = requestSupport(state, data, target.dataset.castle);
+    if (result.ok) {
+      const fortress = data.fortresses.find((f) => f.id === target.dataset.castle);
+      showBanner('📣 ' + (fortress ? fortress.name : '') +
+        ' 지원 요청을 보냈다. 세력원 참여 시 명성 +' + SUPPORT_FAME_PER_MEMBER + '/명.');
     }
     afterWarAction(result);
   } else if (action === 'withdraw-unit') {
@@ -1723,6 +2462,12 @@ function onAction(action, target) {
   } else if (action === 'train') {
     const stat = target.dataset.stat;
     if (state.training) { showBanner('이미 수련 중이다.'); return; }
+    const trainRecord = findGeneralRecord(state, trainGeneralKey);
+    if (trainGeneralKey === CHARACTER_KEY && trainRecord &&
+        trainRecord.stats[stat] >= CHARACTER_STAT_CAP) {
+      showBanner(STAT_NAMES[stat] + '은(는) 상한 ' + CHARACTER_STAT_CAP + '에 닿았다.');
+      return;
+    }
     if (state.gold < TRAIN_COST_GOLD) { showBanner('금이 부족하다.'); return; }
     state.gold -= TRAIN_COST_GOLD;
     state.training = {
@@ -1741,6 +2486,80 @@ function onAction(action, target) {
     } else {
       item.equipped = false;
     }
+    hooks.save();
+    render();
+  } else if (action === 'train-unit' || action === 'rest-unit') {
+    const unit = state.units.find((u) => u.id === target.dataset.unit);
+    const result = action === 'train-unit'
+      ? trainUnit(state, data, target.dataset.unit)
+      : restUnit(state, data, target.dataset.unit);
+    if (result.ok) {
+      showBanner((unit ? unitLabel(unit) : '부대') +
+        (action === 'train-unit' ? ' 훈련 완료. ' : ' 휴식 완료. ') +
+        conditionText(result.unit) + '.');
+      playSound('train');
+    }
+    afterWarAction(result);
+  } else if (action === 'open-character-create') {
+    openCharacterCreate();
+  } else if (action === 'char-alloc') {
+    if (!charDraft) charDraft = defaultCharDraft();
+    syncCharDraftName();
+    const stat = target.dataset.stat;
+    const delta = Number(target.dataset.delta) || 0;
+    const spent = charDraft.alloc.force + charDraft.alloc.wits +
+      charDraft.alloc.leadership;
+    const next = charDraft.alloc[stat] + delta;
+    if (next >= 0 && next <= CHARACTER_ALLOC_CAP &&
+        spent + delta <= CHARACTER_POINT_POOL) {
+      charDraft.alloc[stat] = next;
+    }
+    openModal(characterCreateHtml());
+  } else if (action === 'char-skill') {
+    if (!charDraft) charDraft = defaultCharDraft();
+    syncCharDraftName();
+    if (CHARACTER_SKILLS.includes(target.dataset.skill)) {
+      charDraft.skill = target.dataset.skill;
+    }
+    openModal(characterCreateHtml());
+  } else if (action === 'char-troop') {
+    if (!charDraft) charDraft = defaultCharDraft();
+    syncCharDraftName();
+    charDraft.troopType = target.dataset.type;
+    openModal(characterCreateHtml());
+  } else if (action === 'char-random-name') {
+    const input = el('char-name');
+    const name = CHARACTER_NAME_IDEAS[
+      Math.floor(Math.random() * CHARACTER_NAME_IDEAS.length)];
+    if (input) input.value = name;
+    if (charDraft) charDraft.name = name;
+  } else if (action === 'char-create-later') {
+    syncCharDraftName();
+    state.characterDeferred = true;
+    closeModal();
+    showBanner('내 정보·장수 탭에서 언제든 내 캐릭터를 만들 수 있다.');
+    hooks.save();
+    render();
+  } else if (action === 'char-create-confirm') {
+    if (!charDraft) charDraft = defaultCharDraft();
+    syncCharDraftName();
+    const result = createCharacter(state, {
+      name: charDraft.name,
+      alloc: Object.assign({}, charDraft.alloc),
+      skill: charDraft.skill,
+      troopType: charDraft.troopType,
+    }, Date.now());
+    if (!result.ok) {
+      showBanner(result.error);
+      return;
+    }
+    charDraft = null;
+    closeModal();
+    if (result.unit) selectedUnitId = result.unit.id;
+    showBanner('⭐ ' + result.character.name + ' 탄생! ' + (result.unit
+      ? unitLabel(result.unit) + ' 부대장으로 편성됐다. 지도에서 파견하자.'
+      : '부대가 가득 차 편성은 못 했다. 편성 시트에서 장수를 바꾸자.'));
+    playSound('victory');
     hooks.save();
     render();
   } else if (action === 'open-settings') {
@@ -1776,6 +2595,7 @@ function onAction(action, target) {
       selectedCastleId = null;
       showBanner('세이브를 가져왔다.');
       render();
+      maybePromptCharacterCreation(false);
     }
   } else if (action === 'reset-step1') {
     el('reset-area').innerHTML =
@@ -1794,6 +2614,15 @@ export function mount(initialState, gameData, gameHooks) {
   state = initialState;
   data = gameData;
   hooks = gameHooks;
+  document.addEventListener('change', (event) => {
+    const checkbox = event.target.closest('.bulk-check');
+    if (!checkbox || checkbox.disabled) return;
+    bulkTouched = true;
+    if (checkbox.checked) bulkSelection.add(checkbox.dataset.unit);
+    else bulkSelection.delete(checkbox.dataset.unit);
+    playSound('click');
+    render();
+  });
   document.addEventListener('click', (event) => {
     const tabBtn = event.target.closest('#tabbar button');
     if (tabBtn) {
@@ -1820,7 +2649,13 @@ export function replaceState(newState) {
   selectedCastleId = null;
   selectedUnitId = 'unit-1';
   openSheet = null;
+  bulkSelection = new Set();
+  bulkCastleId = null;
+  bulkMode = 'rally';
+  bulkTouched = false;
+  alertDismissed = { castleId: null, untilTick: -1, ratio: Infinity };
   trainGeneralKey = 'main';
+  charDraft = null;
   logExpanded = false;
   pendingScrollSelector = null;
 }
