@@ -2,6 +2,7 @@
 // 접속하면 지도 탭 맨 위에 할 일이 보이게 한다. 행동은 시즌·업적
 // 기록(meta.js)에도 함께 쌓인다.
 import { fameGain } from './hero.js';
+import { addTroopsWithReserve } from './economy.js';
 import { recordMetaEvent } from './meta.js';
 
 export function todayKey(now) {
@@ -115,7 +116,7 @@ function grantReward(state, reward) {
     state.fame += actual.fame;
     recordMetaEvent(state, 'fame', actual.fame);
   }
-  if (actual.troops) state.troops += actual.troops;
+  if (actual.troops) addTroopsWithReserve(state, actual.troops);
   return actual;
 }
 

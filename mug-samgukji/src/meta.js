@@ -3,6 +3,7 @@
 // 받지 않은 완료분까지 자동으로 정산해 기록(seasonHistory)에 보관한다.
 // 업적·누적 기록(stats)은 시즌과 무관하게 평생 쌓인다.
 import { fameGain } from './hero.js';
+import { addTroopsWithReserve } from './economy.js';
 
 export const SEASON_DAYS = 7;
 export const SEASON_MS = SEASON_DAYS * 24 * 60 * 60 * 1000;
@@ -164,7 +165,7 @@ function grantReward(state, reward) {
     state.fame += actual.fame;
     recordMetaEvent(state, 'fame', actual.fame);
   }
-  if (actual.troops) state.troops += actual.troops;
+  if (actual.troops) addTroopsWithReserve(state, actual.troops);
   return actual;
 }
 

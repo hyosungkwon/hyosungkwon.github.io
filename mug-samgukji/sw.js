@@ -1,6 +1,6 @@
 // 성문 앞에서 서비스 워커: 같은 폴더 파일만 캐시해 오프라인 실행을 돕는다.
 // 새 버전을 배포하면 CACHE_NAME을 올려 옛 캐시를 버린다.
-const CACHE_NAME = 'mug-samgukji-v14';
+const CACHE_NAME = 'mug-samgukji-v15';
 const ASSETS = [
   './',
   './index.html',

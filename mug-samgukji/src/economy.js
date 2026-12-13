@@ -40,6 +40,39 @@ export function troopCap(state) {
     rulerEffects(state).troopCapBonus;
 }
 
+// ---------- 예비 병력 ----------
+// 영지 대기 병력(state.troops)은 병력 상한까지만 담는다. 부대 복귀·보상 등으로
+// 상한을 넘는 병력은 사라지지 않고 예비 병력(state.reserveTroops)으로 분리돼
+// 표시되고, 대기 병력이 줄면 자동으로 채워진다. 예비 병력이 남아 있는 동안은
+// 징병 공간 계산에도 포함돼 상한 초과 보유 상태로 새 징병이 쌓이지 않는다.
+export function reserveTroopsOf(state) {
+  const n = state ? state.reserveTroops : 0;
+  return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+}
+
+// 대기 병력이 상한 아래로 내려가면 예비 병력에서 채운다. 옮긴 수를 돌려준다.
+export function settleReserveTroops(state) {
+  const reserve = reserveTroopsOf(state);
+  if (reserve <= 0) { state.reserveTroops = 0; return 0; }
+  const room = Math.max(0, troopCap(state) - state.troops);
+  const moved = Math.min(reserve, room);
+  state.troops += moved;
+  state.reserveTroops = reserve - moved;
+  return moved;
+}
+
+// 병력을 받을 때 상한까지는 대기 병력에, 넘치는 만큼은 예비 병력에 넣는다.
+export function addTroopsWithReserve(state, amount) {
+  const added = Math.max(0, Math.floor(amount || 0));
+  if (added <= 0) return { waiting: 0, reserve: 0 };
+  const room = Math.max(0, troopCap(state) - state.troops);
+  const waiting = Math.min(added, room);
+  const reserve = added - waiting;
+  state.troops += waiting;
+  state.reserveTroops = reserveTroopsOf(state) + reserve;
+  return { waiting, reserve };
+}
+
 // 다음 레벨로 올리는 비용 (금)
 export function facilityUpgradeCost(kind, currentLevel) {
   if (kind === 'market') return Math.round(100 * Math.pow(1.55, currentLevel - 1));

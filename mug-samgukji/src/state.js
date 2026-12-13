@@ -1,5 +1,8 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 14부터 시즌·업적·기록
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 15부터 부대별 병사 상한과
+// 충원 행군(war.marches kind), 상한 초과분을 분리하는 예비 병력
+// (reserveTroops)을 담는다. 옛 세이브의 상한 초과 보유는 예비 병력으로 옮긴다.
+// version 14부터 시즌·업적·기록
 // (meta)과 주간 임무(weekly), 진동 설정(settings.vibration)을 담는다.
 // version 13부터 장수 별(stars)·
 // 장비 돌파(breakthrough)와 장수 뽑기 천장(generalGacha)을 담는다.
@@ -18,9 +21,13 @@
 // version 4의 장수단(roster)·장비 강화
 // (level/proficiency)·일일 임무(daily)는 그대로 이어받는다. 옛 세이브는
 // 자원·장수·장비를 이어받고 새 필드는 기본값으로 채운다.
-import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
+import {
+  accrualFor, OFFLINE_CAP_SECONDS, reserveTroopsOf, settleReserveTroops,
+  troopCap,
+} from './economy.js';
 import {
   createWarState, FACTION_INFO, nearestOwnedCastleId, normalizeWar, RANKS,
+  unitTroopCap,
 } from './war.js';
 import { emptyDaily, emptyWeekly } from './missions.js';
 import { createMeta, normalizeMeta, recordMetaEvent } from './meta.js';
@@ -32,7 +39,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 14;
+export const STATE_VERSION = 15;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -124,6 +131,7 @@ export function createNewState(data, now, factionId) {
     grain: 1800,
     fame: 0,
     troops: 700,
+    reserveTroops: 0, // 상한을 넘어 돌아온 병력 (대기 병력이 줄면 자동 충원)
     rank: 0,
     facilities: { market: 1, farm: 1, barracks: 1, wall: 1 },
     general: generalRecord(g),
@@ -208,8 +216,10 @@ export function normalizeState(raw, data, now) {
     barracks: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.barracks, 1, 1))),
     wall: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.wall, 1, 1))),
   };
-  // 보유 상한은 징병 제한일 뿐이다. 돌아온 병력이 상한을 넘겨도 지우지 않는다.
+  // 대기 병력은 상한까지만 담고, 넘는 만큼은 예비 병력으로 분리한다.
+  // 실제 분리는 군주·시설이 확정된 뒤(normalize 끝)에서 한다.
   s.troops = Math.floor(num(raw.troops, base.troops));
+  s.reserveTroops = Math.floor(num(raw.reserveTroops, 0));
   s.general = normalizeGeneralRecord(raw.general, data, base.general);
   // 군주 캐릭터 (version 9 도입, version 11부터 부대 편성 제외). 옛 세이브에는 없으므로 null로 두고
   // 접속 시 생성 화면으로 유도한다(게임을 막지 않는다).
@@ -538,6 +548,20 @@ export function normalizeState(raw, data, now) {
         amount: Math.max(0, Math.floor(num(raw.recruitTick.amount, 0))),
       }
     : { tick: -1, amount: 0 };
+  // 부대 편성 병력은 부대 상한(관직·장수 통솔) 안으로 맞춘다.
+  for (const unit of s.units) {
+    const cap = unitTroopCap(s,
+      generalEffectiveStats(s, unit.generalKey).leadership);
+    unit.size = Math.max(100, Math.min(cap, unit.size));
+  }
+  // 상한 초과 보유 세이브 정리: 대기 병력은 상한까지, 초과분은 예비 병력으로.
+  // 총병력은 그대로라 병사가 사라지지 않는다.
+  const cap = troopCap(s);
+  if (s.troops > cap) {
+    s.reserveTroops = reserveTroopsOf(s) + (s.troops - cap);
+    s.troops = cap;
+  }
+  settleReserveTroops(s);
   s.version = STATE_VERSION;
   return s;
 }
