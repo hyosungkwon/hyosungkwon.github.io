@@ -17,10 +17,12 @@
 ## 파일 구조
 
 - `index.html` — 진입점. styles.css와 src/main.js에 버전 쿼리(`?v=NN`)가 붙어 있다.
-- `styles.css` — 전체 스타일. 지도 이미지(양피지 고지도)는 base64 데이터 URI로 내장돼 있다(약 215KB). 지우지 마라.
-- `src/` — ES Modules. main, state, data, economy, war, ui, audio 등.
-- `data/` — generals, troopTypes, fortresses 등 JSON.
-- `tests/` — node로 돌리는 테스트 파일들.
+- `styles.css` — 전체 스타일(약 71KB). 지도 이미지는 CSS base64 내장에서 `assets/map.webp` 파일로 분리됐다. 상대 경로로 참조하며, 서비스 워커 프리캐시에 포함돼 있다.
+- `assets/map.webp` — 양피지 고지도 이미지. 지우거나 경로를 바꾸지 마라.
+- `src/` — ES Modules. main, state, data, economy, war, ui, audio, combat, hero, meta, missions, portraits와 신규 모듈 text(한국어 조사 유틸), traits(군주 특성), strategy(성 지형·외교·야습), retention(출석·리더보드·친구 공유), ui-features(신규 기능 UI), ui-helpers(UI 공통 헬퍼), war-config(전쟁 정적 설정·난이도 곡선).
+- `data/` — generals, troopTypes, fortresses, members JSON.
+- `tests/` — node로 돌리는 테스트 파일 11개(아래 검증 항목 참조).
+- `.github/workflows/mug-samgukji-tests.yml` — CI 워크플로(라이브 저장소 기준 `.github/workflows/`).
 - `manifest.webmanifest`, `icon.svg`, `sw.js` — PWA. 서비스 워커 캐시 버전이 있다.
 
 ## 절대 규칙
@@ -31,8 +33,10 @@
 4. 한국어 UI. 폰 세로 한 화면(390×844 기준)에서 핵심 동선(징병·파견·뽑기)이 스크롤 없이 보여야 한다. 카드가 겹치거나 텍스트가 한 글자씩 떨어지면 안 된다. flex 행에서 텍스트 영역에 min-width: 0을 주면 찌그러진다. 텍스트 열 최소 폭을 보장하라.
 5. TODO, 생략, 미완성 코드 금지. 비밀키·개인정보를 코드에 넣지 마라.
 6. 수정 후 검증: JS 전체 `node --check`, JSON 파싱, tests/ 전부 실행, 병력 0 빈 상태에서 징병→파견까지 걸어보기.
+   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: content-balance, economy-gacha, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, troop-accounting, ui-playtest-fix, unit-cap-reinforcement (전부 `.test.mjs`).
+   - 주의: `content-balance.test.mjs`의 무개입 장기 시뮬레이션(전멸 세력 없음) 단언은 무작위라 간헐적으로 실패할 수 있다. 한 번 실패하면 재실행해 보고, 반복 실패할 때만 밸런스 문제로 본다. CI에서도 같은 흔들림이 실패로 보일 수 있다.
 
-## 현재 시스템 요약 (2026-12-13 기준, STATE_VERSION 18, 캐시 v20)
+## 현재 시스템 요약 (2026-12-14 기준, STATE_VERSION 19, 캐시 v22)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -48,6 +52,13 @@
 - 일일 임무 6종, 주간 임무 6종, 7일 시즌 목표 6종, 업적 23종, 기록·순위(로컬), 주간 토벌 이벤트 4종 순환.
 - 긴급 방어 배너, 지원 요청, 세력 채팅·전투 로그, 세력 멸망 시 전체 공지.
 - 난이도 곡선: 관직·시즌이 오를수록 적 AI와 수비대가 완만히 강해진다.
+- 군주 특성: 관직 단계마다 2개 중 1개를 고르고, 시즌 보상 특성 포인트로 반대편까지 해금 가능(src/traits.js).
+- 성 지형: 관문·수로·산성·평원 등 지형별 수비·병종 보정(src/strategy.js).
+- 외교: AI 세력과의 단기 외교 결정 카드(휴전·동맹·배신).
+- 야습·기습: 전투 중 쿨다운 있는 소규모 전술 행동.
+- 출석: 7일 연속 접속 보상. 주간 리더보드(로컬 AI 라이벌 기준, 서버 확장 가능한 스냅샷 구조). 친구 코드로 읽기 전용 세이브 스냅샷 공유·열람(src/retention.js).
+- 한국어 조사: src/text.js 유틸로 받침·ㄹ 예외·숫자까지 판정한다. 조사 하드코딩('성도으로' 같은 오류) 금지, 반드시 이 유틸을 써라.
+- 피클 라이브 점검 P1 4건(밝은 패널 대비, 조사 하드코딩, 지도 캔버스 크기, 행군 라벨 넘침)은 2026-12-14 수정 완료. 지도는 aspect-ratio 8/5.4로 390px 폭에서 높이 약 240px이다. 되돌리지 마라.
 - PWA: 홈 화면 설치, 오프라인 실행. 코드 파일은 네트워크 우선으로 받아 항상 최신이 적용된다.
 
 ## 배포 방법
