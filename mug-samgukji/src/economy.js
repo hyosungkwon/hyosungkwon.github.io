@@ -50,3 +50,23 @@ export function accrualFor(state, elapsedSeconds, capSeconds) {
     grain: (farmRatePerHour(state) / 3600) * capped,
   };
 }
+
+// ---------- 징병 제한: 틱 상한 + 도시별 인구 풀 ----------
+// 돈만으로 무한 징병이 되지 않게, 한 틱(5초)에 모을 수 있는 수와
+// 도시마다 시간이 지나 차오르는 징병 풀을 함께 둔다.
+export const RECRUIT_PER_TICK_CAP = 300;
+export const BORROW_GRAIN_PER_TROOP = 0.1; // 옆 도시에서 데려올 때 1명당 군량
+export const POOL_MAX_BY_TIER = { small: 600, medium: 1000, large: 1600, capital: 2400 };
+export const POOL_REGEN_RATE = 0.0035; // 틱당 풀 최대치 대비 회복 비율
+
+export function poolMaxFor(fortress) {
+  return POOL_MAX_BY_TIER[fortress.tier] || 1000;
+}
+
+export function poolRegenPerTick(fortress) {
+  return poolMaxFor(fortress) * POOL_REGEN_RATE;
+}
+
+export function poolRegenPerMinute(fortress) {
+  return Math.round(poolRegenPerTick(fortress) * 12);
+}

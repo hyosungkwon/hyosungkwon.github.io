@@ -49,10 +49,8 @@ html, body {
   justify-content: space-between;
 }
 
-.title-row h1 {
-  font-size: 19px;
-  margin: 0;
-}
+.title-row h1 { font-size: 19px; margin: 0; min-width: 0; }
+.title-row #missions-btn { margin-left: 0; }
 
 #settings-btn {
   min-width: 44px;
@@ -62,6 +60,49 @@ html, body {
   border: none;
   color: var(--text);
   cursor: pointer;
+}
+
+/* 상단 📜 임무 버튼: 받을 보상이 있으면 숫자 배지 */
+#missions-btn {
+  position: relative;
+  min-width: 40px;
+  min-height: 40px;
+  margin-left: auto;
+  font-size: 19px;
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+}
+#missions-btn.has-reward { color: var(--accent-2); }
+#missions-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 17px;
+}
+#missions-badge[hidden] { display: none; }
+
+/* 상단 병력 옆 작은 [+ 징병] */
+.mini-recruit {
+  margin-left: 4px;
+  padding: 1px 7px;
+  min-height: 24px;
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--accent-2);
+  background: rgba(224, 164, 88, 0.14);
+  border: 1px solid var(--accent-2);
+  border-radius: 8px;
+  cursor: pointer;
+  vertical-align: middle;
 }
 
 #resource-bar {
@@ -574,11 +615,65 @@ button.danger {
   padding: 9px 0; border-bottom: 1px solid var(--line);
 }
 .general-row:last-child, .equipment-row:last-child { border-bottom: none; }
-.general-main, .equipment-main { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.general-main, .equipment-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .general-stats { font-weight: bold; }
 .recruit-general-btn { min-width: 84px; min-height: 48px; }
 .equipment-btns { display: flex; flex-direction: column; gap: 6px; }
 .equipment-btns button { min-height: 40px; white-space: nowrap; }
+
+/* 장수 등용: 좌우 배치에서 세로 스택으로. 이름·능력치는 배지로 한 줄에. */
+.general-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 0 12px;
+}
+.general-row.stacked .general-main { width: 100%; }
+.general-row.stacked .general-main span { overflow-wrap: anywhere; }
+.general-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 15px; }
+.general-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0 2px; }
+.stat-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+  font-weight: bold;
+}
+.general-row.stacked .recruit-general-btn { width: 100%; min-width: 0; }
+
+/* 내정 시설: 컴팩트 3열 그리드 */
+.facility-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.facility-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2); text-align: center;
+}
+.facility-icon { font-size: 18px; line-height: 1.2; }
+.facility-name { font-size: 13px; font-weight: bold; }
+.facility-name small { font-size: 11px; font-weight: normal; color: var(--muted); }
+.facility-effect { font-size: 12px; }
+.facility-next { font-size: 11px; color: var(--muted); }
+.facility-next.short { color: #ff9d85; }
+.facility-cell button { width: 100%; min-height: 34px; margin-top: 3px; padding: 4px; font-size: 12px; }
+
+/* 지도 노드: 기본 축척에서는 첫 글자만, 확대하면 온 이름 */
+.map-wrap:not(.zoomed) .castle-node { width: 38px; height: 38px; min-height: 38px; }
+.map-wrap:not(.zoomed) .castle-name { display: none; }
+.map-wrap:not(.zoomed) .castle-node.mine .castle-name,
+.map-wrap:not(.zoomed) .castle-node.selected .castle-name,
+.map-wrap:not(.zoomed) .castle-node.target .castle-name { display: block; }
+.map-wrap:not(.zoomed) .castle-node.mine .castle-short,
+.map-wrap:not(.zoomed) .castle-node.selected .castle-short,
+.map-wrap:not(.zoomed) .castle-node.target .castle-short { display: none; }
+.map-wrap.zoomed .castle-short { display: none; }
+.castle-short {
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.1;
+  color: #fff7e6;
+  text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, 0.9);
+}
 
 .rarity-common { color: var(--text); }
 .rarity-rare { color: #7fb3d5; }
@@ -621,3 +716,229 @@ button.danger {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.18); }
 }
+
+/* UX 개선: 핵심 행동 발견성·안내·접힌 로그 */
+#resource-bar { gap: 8px 14px; align-items: flex-start; }
+.res-item { display: inline-flex; align-items: baseline; gap: 4px; }
+.res-item small { font-size: 10px; color: var(--muted); }
+.res-item.res-danger { color: #ff9d85; font-weight: bold; }
+.res-item.res-danger strong { color: #ff7a5c; }
+.res-item.res-danger small { color: #ff9d85; animation: res-blink 1s ease-in-out infinite alternate; }
+@keyframes res-blink { from { opacity: 0.55; } to { opacity: 1; } }
+
+.quick-actions { border-color: var(--accent-2); }
+.quick-actions.urgent {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.action-alert {
+  background: rgba(200, 69, 44, 0.16);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: bold;
+}
+.flow-line { color: var(--muted); font-size: 14px; }
+.flow-line strong { color: var(--accent-2); }
+
+.recruit-row { display: flex; gap: 8px; margin-top: 8px; }
+.recruit-row .recruit-btn { flex: 1; min-height: 56px; margin-top: 0; font-size: 16px; }
+.general-entry {
+  width: 100%;
+  min-height: 56px;
+  margin-top: 8px;
+  font-weight: bold;
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
+.general-entry.ready { background: rgba(224, 164, 88, 0.16); }
+.ready-badge {
+  display: inline-block;
+  background: var(--accent-2);
+  color: #241a10;
+  font-size: 12px;
+  font-weight: bold;
+  padding: 2px 8px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.guide-steps {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.guide-step {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.25;
+}
+.guide-step.current {
+  border-color: var(--accent-2);
+  color: var(--text);
+  font-weight: bold;
+  background: rgba(224, 164, 88, 0.12);
+}
+.guide-step.done { color: var(--good); }
+.guide-mark {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: bold;
+}
+.guide-step.done .guide-mark { background: var(--good); border-color: var(--good); color: #171310; }
+.guide-step.current .guide-mark { background: var(--accent-2); border-color: var(--accent-2); color: #241a10; }
+.guide-dismiss { min-height: 40px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+
+.dispatch-guide {
+  background: rgba(224, 164, 88, 0.1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.dispatch-btn { min-height: 56px; }
+.castle-panel { scroll-margin-top: 96px; }
+#general-recruit { scroll-margin-top: 96px; }
+.recruit-general-card { border-color: var(--accent-2); }
+.recruit-general-btn { min-width: 96px; min-height: 56px; margin-top: 0; }
+
+.log-toggle .log-expand-btn { flex: 0 0 auto; min-width: 84px; }
+.log-more { font-size: 12px; margin-top: 8px; }
+
+/* 한 페이지 전장: 지도 탭은 스크롤 없이 한 화면, 상세는 하단 시트 */
+body.map-mode #app { height: 100dvh; overflow: hidden; }
+body.map-mode #topbar { padding: 4px 10px; }
+body.map-mode .title-row h1 { font-size: 16px; }
+body.map-mode #settings-btn { min-width: 36px; min-height: 36px; font-size: 17px; }
+body.map-mode #missions-btn { min-width: 32px; min-height: 32px; font-size: 16px; }
+body.map-mode #missions-badge { min-width: 15px; font-size: 10px; line-height: 15px; }
+body.map-mode .mini-recruit { min-height: 22px; font-size: 11px; }
+body.map-mode #resource-bar { font-size: 12px; gap: 4px 10px; flex-wrap: nowrap; overflow-x: auto; }
+body.map-mode #resource-bar strong { font-size: 16px; }
+body.map-mode #screen {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 62px;
+}
+body.map-mode .card { margin-bottom: 0; padding: 8px 10px; }
+body.map-mode .guide-card {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+}
+body.map-mode .guide-steps { flex: 1; margin: 0; }
+body.map-mode .guide-step { padding: 5px 6px; font-size: 12px; }
+body.map-mode .guide-action { min-height: 40px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+body.map-mode .guide-dismiss { min-height: 36px; margin: 0; padding: 4px 8px; }
+body.map-mode .offline-card { padding: 6px 10px; }
+body.map-mode .offline-card h2 { font-size: 14px; display: inline; }
+body.map-mode .offline-card .big-numbers { display: inline; font-size: 14px; margin-left: 8px; }
+body.map-mode .offline-card button { width: auto; min-height: 36px; margin: 4px 0 0 8px; padding: 4px 14px; }
+body.map-mode .offline-card .log-list { display: none; }
+body.map-mode .map-head h2 { font-size: 15px; }
+body.map-mode .map-head .muted { font-size: 12px; }
+body.map-mode .zoom-btn { min-height: 32px; padding: 4px 10px; }
+body.map-mode .map-legend {
+  flex-wrap: nowrap; overflow-x: auto; margin: 4px 0 6px; scrollbar-width: none;
+}
+body.map-mode .map-legend::-webkit-scrollbar { display: none; }
+body.map-mode .legend-item { white-space: nowrap; }
+body.map-mode .map-inner { aspect-ratio: 8 / 4.9; }
+body.map-mode .map-wrap.zoomed { max-height: 34dvh; }
+body.map-mode .castle-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+body.map-mode .castle-panel .card-head h2 { font-size: 15px; }
+
+.quick-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pool-line { font-size: 12px; color: var(--accent-2); margin: 2px 0 0; }
+.action-alert-inline { color: #ff9d85; font-weight: bold; font-size: 13px; }
+.quick-row { display: flex; gap: 8px; align-items: stretch; }
+.quick-row .recruit-row { flex: 2; margin-top: 6px; }
+.quick-row .general-entry { flex: 1; margin-top: 6px; min-height: 52px; font-size: 14px; }
+body.map-mode .recruit-row .recruit-btn { min-height: 52px; font-size: 15px; }
+
+.unit-bar { padding: 6px 8px; }
+.unit-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.unit-row::-webkit-scrollbar { display: none; }
+.unit-chip {
+  flex: 1 0 auto;
+  min-width: 92px;
+  min-height: 48px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: bold;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+.unit-chip.selected { border-color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent-2); }
+.unit-chip.add, .unit-chip.edit { color: var(--accent-2); border-style: dashed; }
+.unit-chip:disabled { opacity: 0.45; cursor: default; }
+.sheet-units { margin-bottom: 8px; }
+
+.drawer-row { display: flex; gap: 6px; }.drawer-row button { flex: 1; min-height: 42px; font-size: 13px; padding: 6px 4px; }
+
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sheet {
+  background: var(--panel);
+  border-top: 2px solid var(--accent-2);
+  border-radius: 16px 16px 0 0;
+  width: 100%;
+  max-width: 430px;
+  max-height: 72dvh;
+  overflow-y: auto;
+  padding: 12px 14px 76px;
+  -webkit-overflow-scrolling: touch;
+}
+.sheet .card { margin-bottom: 10px; }
+.sheet-close {
+  float: right;
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.drawer-reward { border-color: var(--accent); color: var(--accent-2); }
+.sheet-link {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--accent-2);
+  font-weight: bold;
+  cursor: pointer;
+}
+.sheet h2 { font-size: 17px; margin: 4px 0 8px; }
+.dispatch-unit-btn { min-height: 58px; font-size: 16px; }

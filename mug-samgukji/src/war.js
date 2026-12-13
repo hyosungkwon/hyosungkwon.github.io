@@ -2,7 +2,7 @@
 // 성 43개·세력 8개. 상태 객체의 war 부분과 자원 일부를 직접 갱신하고,
 // 화면에 알릴 일은 events 배열로 돌려준다.
 import { counterMultiplier } from './combat.js';
-import { OFFLINE_CAP_SECONDS, troopCap } from './economy.js';
+import { OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick, troopCap } from './economy.js';
 import { recordMission } from './missions.js';
 
 export const TICK_SECONDS = 5;
@@ -60,42 +60,10 @@ const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
 export const DISPATCH_GRAIN_PER_TROOP = 0.2; // 파견 군량 비용 (병력 1명당)
 
-// 한글 이름의 받침을 보고 조사를 고른다. (-1 = 한글 음절이 아님)
-function finalConsonant(name) {
-  const last = String(name).charCodeAt(String(name).length - 1);
-  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28;
-  return -1;
-}
-
 export function subjectParticle(name) {
-  const jong = finalConsonant(name);
-  if (jong < 0) return '이(가)';
-  return jong !== 0 ? '이' : '가';
-}
-
-export function objectParticle(name) {
-  const jong = finalConsonant(name);
-  if (jong < 0) return '을(를)';
-  return jong !== 0 ? '을' : '를';
-}
-
-export function topicParticle(name) {
-  const jong = finalConsonant(name);
-  if (jong < 0) return '은(는)';
-  return jong !== 0 ? '은' : '는';
-}
-
-// ㄹ 받침과 모음으로 끝나면 '로', 나머지는 '으로'.
-export function roParticle(name) {
-  const jong = finalConsonant(name);
-  if (jong < 0) return '으로';
-  return jong === 0 || jong === 8 ? '로' : '으로';
-}
-
-function castleChatLine(line, name) {
-  return line
-    .replace('{castle}을(를)', name + objectParticle(name))
-    .replace('{castle}', name);
+  const last = String(name).charCodeAt(String(name).length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '이' : '가';
+  return '이(가)';
 }
 
 function fmt(n) {
@@ -108,6 +76,7 @@ export function createWarState(data, now) {
     castles[f.id] = {
       owner: f.owner,
       garrison: f.garrisonMax,
+      recruitPool: poolMaxFor(f),
       attackers: [],
       defenders: [],
       history: [],
@@ -155,6 +124,9 @@ export function normalizeWar(raw, data, now) {
       }));
     war.castles[f.id] = {
       owner: FACTIONS.includes(c.owner) ? c.owner : f.owner,
+      recruitPool: Math.max(0, Math.min(poolMaxFor(f),
+        typeof c.recruitPool === 'number' && Number.isFinite(c.recruitPool)
+          ? c.recruitPool : poolMaxFor(f))),
       garrison: Math.max(0, Math.min(f.garrisonMax,
         typeof c.garrison === 'number' && Number.isFinite(c.garrison) ? Math.floor(c.garrison) : f.garrisonMax)),
       attackers: clean(c.attackers),
@@ -196,7 +168,8 @@ export function castleTotals(castle) {
 }
 
 export function isPlayerContingent(c) {
-  return c.memberId === 'player' || String(c.memberId).startsWith('gen:');
+  return c.memberId === 'player' || String(c.memberId).startsWith('gen:') ||
+    String(c.memberId).startsWith('unit:');
 }
 
 export function playerContingents(castle) {
@@ -209,13 +182,27 @@ export function playerContingent(castle) {
 
 // 장수가 지금 어느 성에 배치됐는지 (없으면 null)
 export function generalCastleId(state, data, memberId) {
+  // 부대(unit:)로 파견된 장수도 배치 중으로 본다.
+  const key = memberId === 'player' ? 'main'
+    : String(memberId).startsWith('gen:') ? String(memberId).slice(4) : null;
+  const ids = new Set([memberId]);
+  if (key && Array.isArray(state.units)) {
+    for (const unit of state.units) {
+      if (unit.generalKey === key) ids.add('unit:' + unit.id);
+    }
+  }
   for (const fortress of data.fortresses) {
     const castle = state.war.castles[fortress.id];
-    if (castle.attackers.concat(castle.defenders).some((c) => c.memberId === memberId)) {
+    if (castle.attackers.concat(castle.defenders).some((c) => ids.has(c.memberId))) {
       return fortress.id;
     }
   }
   return null;
+}
+
+// 부대가 지금 어느 성에 집결 중인지 (없으면 null)
+export function unitCastleId(state, data, unitId) {
+  return generalCastleId(state, data, 'unit:' + unitId);
 }
 
 // 내 부대가 집결 중인 성 수
@@ -341,7 +328,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef) 
   const castle = state.war.castles[castleId];
   if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
   if (!reachableCastleIds(state, data, faction).includes(castleId)) {
-    return { ok: false, error: fortress.name + topicParticle(fortress.name) + ' 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.' };
+    return { ok: false, error: fortress.name + '은(는) 아군 성과 붙어 있지 않아 병력을 보낼 수 없다.' };
   }
   const ref = generalRef || { memberId: 'player', name: '내 부대', troopType: state.general.troopType, skill: null };
   const elsewhere = generalCastleId(state, data, ref.memberId);
@@ -349,7 +336,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef) 
     const other = data.fortresses.find((f) => f.id === elsewhere);
     return {
       ok: false,
-      error: ref.name + topicParticle(ref.name) + ' ' + (other ? other.name : '다른 성') +
+      error: ref.name + '은(는) ' + (other ? other.name : '다른 성') +
         '에 배치돼 있다. 먼저 철수시키자.',
     };
   }
@@ -371,7 +358,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef) 
       ok: false,
       error: room < 1
         ? rank.name + ' 관직으로는 이 성에 ' + fmt(cap) + '명까지만 보낼 수 있다.'
-        : '보낼 병력이 없다. 영지에서 징병하자.',
+        : '보낼 병력이 없다. 지도 위 징병 버튼으로 먼저 모으자.',
     };
   }
   let grainRate = DISPATCH_GRAIN_PER_TROOP * (1 - rank.grainDiscount);
@@ -424,6 +411,30 @@ export function withdrawPlayer(state, data, castleId) {
   return { ok: true, returned, events };
 }
 
+// 부대 단위 철수: 해당 부대 병력만 거둬들인다.
+export function withdrawPlayerUnit(state, data, castleId, unitId) {
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = state.war.castles[castleId];
+  if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
+  const memberId = 'unit:' + unitId;
+  let returned = 0;
+  for (const listName of ['attackers', 'defenders']) {
+    castle[listName] = castle[listName].filter((c) => {
+      if (c.memberId !== memberId) return true;
+      returned += c.troops;
+      return false;
+    });
+  }
+  if (returned < 1) return { ok: false, error: '이 성에 그 부대가 없다.' };
+  const room = Math.max(0, troopCap(state) - state.troops);
+  const kept = Math.min(returned, room);
+  state.troops += kept;
+  const events = [];
+  pushLog(state, events, fortress.name + '에서 부대 병력 ' + fmt(returned) + '명을 거둬들였다.' +
+    (kept < returned ? ' 영지가 좁아 ' + fmt(returned - kept) + '명은 흩어졌다.' : ''));
+  return { ok: true, returned, events };
+}
+
 export function setFactionTarget(state, data, castleId) {
   const rank = RANKS[state.rank];
   if (!rank.canSetTarget) {
@@ -438,7 +449,7 @@ export function setFactionTarget(state, data, castleId) {
   const events = [];
   pushChat(state, events, '나 (' + rank.name + ')',
     '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.');
-  pushLog(state, events, '세력 타겟이 ' + fortress.name + roParticle(fortress.name) + ' 정해졌다. 전령이 각 부대로 달려 나간다.', true);
+  pushLog(state, events, '세력 타겟이 ' + fortress.name + '으로 정해졌다. 전령이 각 부대로 달려 나간다.', true);
   return { ok: true, events };
 }
 
@@ -451,7 +462,7 @@ export function promoteRank(state, data) {
   state.fame -= next.fameCost;
   state.rank += 1;
   const events = [];
-  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')' + roParticle(next.name) + ' 올랐다. 깃발이 한 단계 높아졌다.', true);
+  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')으로 올랐다. 깃발이 한 단계 높아졌다.', true);
   const leader = leaderOf(data, state.playerFaction);
   if (leader) {
     pushChat(state, events, leader.name, next.name + '의 자리에 오르다니, 기대가 크다.');
@@ -500,10 +511,10 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   const leader = leaderOf(data, faction);
   if (faction === state.playerFaction) {
     pushLog(state, events,
-      '세력 타겟이 ' + fortress.name + roParticle(fortress.name) + ' 옮겨졌다. 북소리가 방향을 바꾼다.', true);
+      '세력 타겟이 ' + fortress.name + '으로 옮겨졌다. 북소리가 방향을 바꾼다.', true);
     if (!quiet && leader) {
       pushChat(state, events, leader.name,
-        castleChatLine(pickLine(CHAT_LINES.target), fortress.name));
+        pickLine(CHAT_LINES.target).replace('{castle}', fortress.name));
     }
   }
 }
@@ -546,7 +557,26 @@ function aiTick(state, data, events, quiet, rng) {
   for (const faction of FACTIONS) refreshFactionTarget(state, data, faction, events, quiet);
   for (const member of data.members) {
     const saved = war.members[member.id];
-    saved.pool = Math.min(member.poolMax, saved.pool + member.poolMax * POOL_REGEN_RATE);
+    // AI 병력 회복의 절반은 도시 징병 풀에서 나온다 (플레이어 몫 25%는 남겨 둔다).
+    // 전부 풀에 묶으면 영토를 잃은 세력이 회복도 못 해 눈덩이가 굴러간다.
+    const desired = Math.min(member.poolMax - saved.pool,
+      member.poolMax * POOL_REGEN_RATE);
+    if (desired > 0) {
+      let drawn = 0;
+      const poolShare = desired * 0.5;
+      const sources = data.fortresses
+        .filter((f) => war.castles[f.id].owner === member.faction)
+        .sort((a, b) => war.castles[b.id].recruitPool - war.castles[a.id].recruitPool);
+      for (const f of sources) {
+        if (drawn >= poolShare) break;
+        const castle = war.castles[f.id];
+        const usable = Math.max(0, castle.recruitPool - poolMaxFor(f) * 0.25);
+        const take = Math.min(usable, poolShare - drawn);
+        castle.recruitPool -= take;
+        drawn += take;
+      }
+      saved.pool += desired * 0.5 + drawn;
+    }
     if (war.tickCount < saved.nextDecisionTick) continue;
     saved.nextDecisionTick = war.tickCount + 30 + Math.floor(rng() * 31);
     // 자기 세력 성이 공격받고 있으면 수비를 우선한다.
@@ -607,6 +637,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   const winner = Object.keys(byFaction).sort((a, b) => byFaction[b] - byFaction[a])[0];
   const previousOwner = castle.owner;
   castle.owner = winner;
+  castle.recruitPool = Math.floor((castle.recruitPool || 0) * 0.5);
   castle.garrison = Math.floor(fortress.garrisonMax * 0.4);
   castle.protectedUntilTick = state.war.tickCount + 120;
   const remainingAttackers = [];
@@ -625,7 +656,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, winner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + objectParticle(fortress.name) + ' 얻었다. ' + pickLine(CHAT_LINES.capture));
+        fortress.name + '을(를) 얻었다. ' + pickLine(CHAT_LINES.capture));
     }
     const cheer = randomAllyChat(state, data, CHAT_LINES.capture);
     if (cheer && Math.random() < 0.6) pushChat(state, events, cheer.who, cheer.text);
@@ -634,7 +665,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, previousOwner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + objectParticle(fortress.name) + ' 내줬다. ' + pickLine(CHAT_LINES.loss));
+        fortress.name + '을(를) 내줬다. ' + pickLine(CHAT_LINES.loss));
     }
   }
   if (winner === state.playerFaction) {
@@ -662,7 +693,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
   } else if (previousOwner === state.playerFaction) {
     state.record.losses = (state.record.losses || 0) + 1;
-    events.push({ type: 'banner', text: fortress.name + objectParticle(fortress.name) + ' 빼앗겼다…' });
+    events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
     events.push({ type: 'sound', name: 'defeat' });
     if (ownedCastleIds(state, data, state.playerFaction).length === 0) {
       state.troops += 800;
@@ -674,7 +705,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
       const leader = leaderOf(data, state.playerFaction);
       if (!quiet && leader) {
         pushChat(state, events, leader.name,
-          '아직 끝나지 않았다. ' + (home ? home.name : '본거지') + roParticle(home ? home.name : '본거지') + ' 다시 간다.');
+          '아직 끝나지 않았다. ' + (home ? home.name : '본거지') + '으로 다시 간다.');
       }
     }
   }
@@ -685,8 +716,13 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   if (totals.attack <= 0) {
     // 비전투: 수비대 회복, 집결 방어군 귀환
     if (castle.garrison < fortress.garrisonMax) {
-      castle.garrison = Math.min(fortress.garrisonMax,
-        castle.garrison + Math.ceil(fortress.garrisonMax * GARRISON_REGEN_RATE));
+      const want = Math.ceil(fortress.garrisonMax * GARRISON_REGEN_RATE);
+      const drawn = Math.min(want, Math.floor((castle.recruitPool || 0) * 2),
+        fortress.garrisonMax - castle.garrison);
+      if (drawn > 0) {
+        castle.garrison += drawn;
+        castle.recruitPool -= drawn * 0.5;
+      }
     }
     for (const c of castle.defenders) {
       const back = Math.floor(c.troops * RETURN_RATE);
@@ -743,14 +779,14 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     pushLog(state, events,
       fortress.name + ' 성벽 아래에서 함성과 쇳소리가 뒤섞인다. 수비 ' +
       fmt(Math.max(0, totals.defense - atkDamage)) + ' · 공격 ' +
-      fmt(Math.max(0, totals.attack - defDamage)) + '명이 남았다.');
+      fmt(Math.max(0, totals.attack - defDamage)) + '이 남았다.');
   }
   for (const fallen of fallenAttackers.concat(fallenDefenders)) {
     if (isPlayerContingent(fallen)) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name +
         ' 앞에서 무너졌다. 깃발이 진흙에 떨어진다.', true);
-      events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + subjectParticle(fallen.name) + ' 전멸했다.' });
+      events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + '이(가) 전멸했다.' });
     } else if (!quiet && watched) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name + ' 앞에서 무너졌다.');
@@ -794,8 +830,7 @@ function briefingChat(state, data, events) {
   const target = targetId ? data.fortresses.find((f) => f.id === targetId) : null;
   let text = '전황 보고. 우리 성 ' + owned.length + '곳';
   if (threatened.length > 0) {
-    text += ', ' + threatened.map((f) => f.name).join('·') +
-      subjectParticle(threatened[threatened.length - 1].name) + ' 공격받고 있다';
+    text += ', ' + threatened.map((f) => f.name).join('·') + '이(가) 공격받고 있다';
   }
   if (target) text += '. 타겟은 ' + target.name + '이다';
   text += '.';
@@ -804,6 +839,11 @@ function briefingChat(state, data, events) {
 
 function tickOnce(state, data, events, quiet, rng) {
   state.war.tickCount += 1;
+  for (const fortress of data.fortresses) {
+    const castle = state.war.castles[fortress.id];
+    castle.recruitPool = Math.min(poolMaxFor(fortress),
+      (castle.recruitPool || 0) + poolRegenPerTick(fortress));
+  }
   aiTick(state, data, events, quiet, rng);
   if (!quiet && state.war.tickCount % 90 === 0) briefingChat(state, data, events);
   if (!quiet && state.war.tickCount % 54 === 27) {

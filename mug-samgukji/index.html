@@ -13,14 +13,15 @@
     <div class="title-row">
       <h1>🏯 성문 앞에서</h1>
       <span id="res-faction" class="faction-badge"></span>
+      <button id="missions-btn" data-action="open-sheet" data-sheet="missions" aria-label="오늘의 임무">📜<span id="missions-badge" hidden></span></button>
       <button id="settings-btn" data-action="open-settings" aria-label="설정">⚙️</button>
     </div>
     <div id="resource-bar">
-      <span>관직 <strong id="res-rank">종사</strong></span>
-      <span>금 <strong id="res-gold">0</strong></span>
-      <span>군량 <strong id="res-grain">0</strong></span>
-      <span>명성 <strong id="res-fame">0</strong></span>
-      <span>병력 <strong id="res-troops">0</strong></span>
+      <span class="res-item">관직 <strong id="res-rank">종사</strong></span>
+      <span class="res-item">금 <strong id="res-gold">0</strong><small>징병·등용</small></span>
+      <span class="res-item">군량 <strong id="res-grain">0</strong><small>파견</small></span>
+      <span class="res-item">명성 <strong id="res-fame">0</strong><small>승급·등용</small></span>
+      <span class="res-item" id="res-troops-wrap">병력 <strong id="res-troops">0</strong><small id="res-troops-help">보낼 병사</small><button class="mini-recruit" data-action="open-sheet" data-sheet="recruit">+ 징병</button></span>
     </div>
   </header>
   <main id="screen"></main>
@@ -31,6 +32,7 @@
     <button data-tab="general">장수·장비</button>
   </nav>
 </div>
+<div id="sheet-root"></div>
 <div id="modal-root"></div>
 <div id="banner" hidden></div>
 <script type="module" src="./src/main.js"></script>
