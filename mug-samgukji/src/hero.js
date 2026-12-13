@@ -1,4 +1,5 @@
 // 플레이어 군주 캐릭터와 부대 컨디션(사기·훈련도) 순수 로직.
+import { traitEffects } from './traits.js';
 // state.js·war.js·ui.js가 함께 쓰며, 순환 import를 피하려고 이 파일은
 // 다른 모듈을 import하지 않는다.
 
@@ -201,7 +202,8 @@ export function rulerEffects(state) {
 export function fameGain(state, amount) {
   const base = Math.max(0, Math.floor(amount || 0));
   if (base <= 0) return 0;
-  return Math.max(base, Math.round(base * rulerEffects(state).fameMultiplier));
+  return Math.max(base, Math.round(base * rulerEffects(state).fameMultiplier *
+    traitEffects(state).fameMultiplier));
 }
 
 // 공훈을 더하고 레벨이 오르면 가장 낮은 능력치 +1(상한 100).

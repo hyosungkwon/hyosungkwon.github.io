@@ -5,13 +5,14 @@
 // 방식은 배포 후 첫 접속에서 옛 CSS를 그대로 보여줘 "고쳤는데 그대로"가 됐다.
 // 네트워크 우선이면 온라인에서는 항상 최신 파일을 받고(ETag 재검증이라
 // 안 바뀐 파일은 304로 가볍다), 오프라인에서만 캐시를 쓴다.
-const CACHE_NAME = 'mug-samgukji-v21';
+const CACHE_NAME = 'mug-samgukji-v22';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './icon.svg',
+  './assets/map.webp',
   './data/fortresses.json',
   './data/generals.json',
   './data/members.json',
@@ -29,6 +30,12 @@ const ASSETS = [
   './src/audio.js',
   './src/portraits.js',
   './src/text.js',
+  './src/war-config.js',
+  './src/ui-helpers.js',
+  './src/ui-features.js',
+  './src/traits.js',
+  './src/strategy.js',
+  './src/retention.js',
 ];
 
 self.addEventListener('install', (event) => {

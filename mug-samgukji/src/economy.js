@@ -1,5 +1,6 @@
 // 내정 수급·시설 레벨업·징병·수련 비용 계산. 상태 객체를 읽기만 하는 순수 함수.
 import { rulerEffects } from './hero.js';
+import { traitEffects } from './traits.js';
 
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
 export const TRAIN_COST_GOLD = 150;
@@ -20,9 +21,10 @@ export function recruitCostGold(amount, troopType) {
   return Math.ceil((RECRUIT_COST_GOLD * amount * factor) / RECRUIT_AMOUNT);
 }
 
-// 현령 관직부터 내정 수급 +10% (관직 특전)
+// 현령 관직부터 내정 수급 +10% (관직 특전) + 군주 특성 보너스
 export function incomeMultiplier(state) {
-  return state.rank >= 2 ? 1.1 : 1;
+  const rankMult = state.rank >= 2 ? 1.1 : 1;
+  return rankMult * traitEffects(state).accrualMultiplier;
 }
 
 export const FACILITY_MAX_LEVEL = 15;
@@ -37,7 +39,8 @@ export function farmRatePerHour(state) {
 
 export function troopCap(state) {
   return 1000 + 500 * (state.facilities.barracks - 1) +
-    rulerEffects(state).troopCapBonus;
+    rulerEffects(state).troopCapBonus +
+    traitEffects(state).troopCapBonus;
 }
 
 // ---------- 예비 병력 ----------
@@ -126,7 +129,9 @@ export function poolMaxFor(fortress) {
 }
 
 export function recruitQueuePerTick(state) {
-  return Math.floor(RECRUIT_QUEUE_PER_TICK * rulerEffects(state).recruitMultiplier);
+  return Math.floor(RECRUIT_QUEUE_PER_TICK *
+    rulerEffects(state).recruitMultiplier *
+    traitEffects(state).queueMultiplier);
 }
 
 export function recruitPerSecond(state) {

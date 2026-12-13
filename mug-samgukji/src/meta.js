@@ -4,6 +4,7 @@
 // 업적·누적 기록(stats)은 시즌과 무관하게 평생 쌓인다.
 import { fameGain } from './hero.js';
 import { addTroopsWithReserve } from './economy.js';
+import { awardSeasonTraitPoints } from './traits.js';
 
 export const SEASON_DAYS = 7;
 export const SEASON_MS = SEASON_DAYS * 24 * 60 * 60 * 1000;
@@ -229,6 +230,8 @@ export function ensureSeason(state, now) {
     }
     const actual = (reward.gold || reward.grain || reward.fame)
       ? grantReward(state, reward) : reward;
+    // 시즌 목표 3개 이상 달성 시 영구 군주 특성 포인트 +1 지급 (시즌↔영구 성장 연결).
+    const traitPointsEarned = goalsDone >= 3 ? awardSeasonTraitPoints(state, 1) : 0;
     const record = {
       number: season.number,
       endedAt: season.endsAt,
@@ -238,6 +241,7 @@ export function ensureSeason(state, now) {
       peakCastles: season.progress.peakCastles || 0,
       goalsDone,
       rewardGold: actual.gold || 0,
+      traitPointsEarned,
     };
     meta.seasonHistory.push(record);
     meta.seasonHistory = meta.seasonHistory.slice(-HISTORY_LIMIT);

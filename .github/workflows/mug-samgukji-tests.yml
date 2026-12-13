@@ -1,0 +1,38 @@
+name: mug-samgukji tests
+
+on:
+  push:
+    paths:
+      - 'mug-samgukji/**'
+      - '.github/workflows/mug-samgukji-tests.yml'
+  pull_request:
+    paths:
+      - 'mug-samgukji/**'
+      - '.github/workflows/mug-samgukji-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mug-samgukji
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and JSON checks
+        run: |
+          for f in sw.js src/*.js tests/*.mjs; do
+            node --check "$f"
+          done
+          for f in data/*.json; do
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f"
+          done
+      - name: Run unit and invariant tests
+        run: |
+          for t in tests/*.mjs; do
+            echo "=== $t ==="
+            node "$t"
+          done

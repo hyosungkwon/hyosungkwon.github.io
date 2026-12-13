@@ -63,6 +63,24 @@ import { playSound } from './audio.js';
 import {
   directionParticle, objectParticle, subjectParticle, topicParticle,
 } from './text.js';
+import {
+  el, escapeHtml, factorText, fmt, pctText, portraitHtml,
+} from './ui-helpers.js';
+import {
+  selectRulerTrait, totalAvailableTraitPicks, traitEffects,
+} from './traits.js';
+import {
+  betrayDiplomacy, executeBattleTactic, maybeCreateDiplomacyOffer,
+  respondDiplomacyOffer,
+} from './strategy.js';
+import {
+  checkinStatus, claimDailyCheckin, exportFriendSnapshot, parseFriendSnapshot,
+} from './retention.js';
+import {
+  battleTacticsHtml, castleTerrainLineHtml, checkinSheetHtml,
+  diplomacyOfferBannerHtml, diplomacySheetHtml, friendShareSheetHtml,
+  leaderboardCardHtml, traitsCardHtml,
+} from './ui-features.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
 const TIER_NAMES = { small: '소성', medium: '중성', large: '대성', capital: '도성' };
@@ -81,6 +99,7 @@ let logView = 'war'; // 'war' | 'chat'
 let logExpanded = false; // 로그는 기본 접힘: 핵심 액션을 먼저 보여준다
 let recruitHelpOpen = false; // 징병 카드 도움말은 기본 접힘(ⓘ 버튼으로 열기)
 let expandedRecruitIds = new Set(); // 등용 카드 상세(특기 설명·소개) 펼친 장수 id
+let friendViewSnapshot = null; // 친구 코드로 열람 중인 읽기 전용 스냅샷
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
 let generalSection = 'recruit'; // 장수·장비 탭 하위 구역: recruit | roster | equipment
@@ -103,20 +122,6 @@ let withdrawAllArmed = false; // 일괄철수 1차 클릭 후 확인 상태
 let charDraft = null; // { name, alloc:{force,wits,leadership} }
 // 행군 표시는 state.war.marches를 그대로 그린다 (연출용 별도 상태 없음)
 
-function fmt(n) {
-  return Math.floor(n).toLocaleString('ko-KR');
-}
-
-function el(id) {
-  return document.getElementById(id);
-}
-
-function escapeHtml(text) {
-  return String(text == null ? '' : text)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
 // 표시 이름. 군주는 data에 없으므로 record.name을 쓴다.
 function generalName(key, record) {
   if (!record) return '무명';
@@ -127,27 +132,10 @@ function generalName(key, record) {
   return g ? g.name : (record.name || '무명');
 }
 
-function portraitHtml(generalId, className, name) {
-  const src = GENERAL_PORTRAITS[generalId];
-  if (!src) return '';
-  return '<img class="general-portrait ' + (className || '') + '" src="' + src +
-    '" alt="' + escapeHtml(name || '장수') + ' 초상화" loading="lazy">';
-}
-
 function recordPortraitHtml(record, className) {
   if (!record || record.id === CHARACTER_KEY) return '';
   const g = generalById(data, record.id);
   return portraitHtml(record.id, className, g ? g.name : record.id);
-}
-
-function factorText(factor) {
-  const pct = Math.round((factor || 0) * 1000) / 10;
-  return (pct > 0 ? '+' : '') + pct + '%';
-}
-
-function pctText(pct) {
-  const rounded = Math.round((pct || 0) * 10) / 10;
-  return '+' + (Number.isInteger(rounded) ? rounded : rounded.toFixed(1)) + '%';
 }
 
 function rulerRecruitNote() {
@@ -499,7 +487,8 @@ function recruitPlan(requested) {
   const borrowed = Math.max(0, amount - poolHere);
   const troopType = selectedUnit().troopType;
   const baseCost = amount > 0 ? recruitCostGold(amount, troopType) : 0;
-  const cost = Math.ceil(baseCost * (1 - RANKS[state.rank].recruitDiscount));
+  const cost = Math.ceil(baseCost * (1 - RANKS[state.rank].recruitDiscount) *
+    (1 - traitEffects(state).recruitDiscount));
   const grainCost = Math.ceil(borrowed * BORROW_GRAIN_PER_TROOP);
   let reason = '';
   if (!base) reason = '보유한 성이 없음';
@@ -1722,6 +1711,9 @@ function castlePanelHtml() {
     (castle.recruitQueue > 0
       ? ' · 대기열 ' + fmt(castle.recruitQueue) + '명' : '') +
     (fortress.id === homeFortress().id ? ' · 🏠 내 거점' : '') + '</p>';
+  html += castleTerrainLineHtml(fortress.id);
+  html += battleTacticsHtml(state, fortress.id, mine.length > 0,
+    isEnemy ? (castle.garrison > 0 || castle.defenders.length > 0) : castle.attackers.length > 0);
   if (reinforcing) {
     html += '<p class="dispatch-guide">증원 병력은 ' +
       (supplyFortress ? supplyFortress.name : '공급 거점') +
@@ -2344,6 +2336,10 @@ function bulkSheetHtml() {
 
 function menuHtml() {
   const claimable = totalClaimable();
+  const checkinCan = checkinStatus(state, Date.now()).canClaim;
+  const traitPicks = totalAvailableTraitPicks(state);
+  const hasDipOffer = Boolean(state.war && state.war.diplomacy &&
+    state.war.diplomacy.offer && Date.now() < state.war.diplomacy.offer.expiresAt);
   const item = (sheet, icon, title, sub, badge) =>
     '<button class="menu-item" data-action="open-sheet" data-sheet="' + sheet + '">' +
     '<span class="menu-icon">' + icon + '</span>' +
@@ -2352,14 +2348,18 @@ function menuHtml() {
     (badge ? '<span class="menu-badge">' + badge + '</span>' : '') +
     '</button>';
   return '<h2>☰ 메뉴</h2>' +
-    '<p class="muted">임무·시즌·업적·기록과 내 정보를 여기서 엽니다.</p>' +
+    '<p class="muted">임무·출석·특성·외교·기록과 친구 공유를 여기서 엽니다.</p>' +
     (claimable > 0
       ? '<button class="primary claim-all-btn" data-action="claim-all-rewards">' +
         '🎁 받을 보상 ' + claimable + '개 모두 받기</button>' : '') +
     '<div class="menu-grid">' +
+    item('checkin', '📅', '7일 출석', '매일 연속 접속 보상', checkinCan ? 'NEW' : '') +
+    item('traits', '🌟', '군주 특성', '관직 2택 1 · 시즌 포인트', traitPicks > 0 ? traitPicks : '') +
+    item('diplomacy', '🕊', '외교·협정', '휴전·동맹·배신 카드', hasDipOffer ? '!' : '') +
+    item('friends', '🤝', '친구 공유', '읽기 전용 스냅샷 코드', '') +
     item('missions', '📜', '임무', '오늘·주간 임무와 보상',
       claimableCount(state) > 0 ? claimableCount(state) : '') +
-    item('records', '🏆', '시즌·업적·기록', '시즌 목표·업적·순위',
+    item('records', '🏆', '시즌·업적·순위', '시즌·업적·주간 리더보드',
       seasonClaimableCount(state) + achievementClaimableCount(state) > 0
         ? seasonClaimableCount(state) + achievementClaimableCount(state) : '') +
     item('info', '🎖', '내 정보·관직', '군주·주장수·승급', '') +
@@ -2379,12 +2379,16 @@ function sheetHtml() {
   if (!openSheet) return '';
   let content = '';
   if (openSheet === 'menu') content = menuHtml();
+  else if (openSheet === 'checkin') content = checkinSheetHtml(state, Date.now());
+  else if (openSheet === 'traits') content = traitsCardHtml(state);
+  else if (openSheet === 'diplomacy') content = diplomacySheetHtml(state, data, Date.now());
+  else if (openSheet === 'friends') content = friendShareSheetHtml(state, data, Date.now(), friendViewSnapshot);
   else if (openSheet === 'units') content = unitSheetHtml();
   else if (openSheet === 'locations') content = unitLocationsHtml();
   else if (openSheet === 'missions') content = missionsCardHtml();
-  else if (openSheet === 'records') content = recordsHtml();
+  else if (openSheet === 'records') content = recordsHtml() + leaderboardCardHtml(state, Date.now());
   else if (openSheet === 'log') content = logPanelHtml();
-  else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml();
+  else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml() + traitsCardHtml(state);
   else if (openSheet === 'castle') content = castleDetailHtml();
   else if (openSheet === 'bulk') content = bulkSheetHtml();
   return '<div class="sheet-overlay" data-action="close-sheet">' +
@@ -2437,6 +2441,7 @@ function mapHtml() {
     '"><div class="map-inner">' +
     mapEdgesSvg() + data.fortresses.map(castleNodeHtml).join('') + marchOverlayHtml() +
     '</div></div></section>' +
+    diplomacyOfferBannerHtml(state, Date.now()) +
     guideCardHtml() +
     (mapFocus ? '' : quickActionsHtml() + unitBarHtml()) +
     castlePanelHtml()
@@ -2819,7 +2824,7 @@ function equipmentGachaResultHtml(result) {
     const bonus = equipmentBonus(item);
     const bonusText = Object.keys(bonus)
       .map((key) => STAT_NAMES[key] + ' +' + bonus[key]).join(' · ');
-    const cost = enhanceCost(item);
+    const cost = enhanceCost(item, state);
     return '<div class="gacha-result rarity-border-' + item.rarity +
       '" style="animation-delay:' + (index * 70) + 'ms">' +
       '<div class="gacha-result-main"><strong class="rarity-' + item.rarity +
@@ -2955,7 +2960,7 @@ function generalHtml() {
     const bonusText = Object.keys(bonus)
       .map((key) => STAT_NAMES[key] + ' +' + bonus[key])
       .join(' · ');
-    const cost = enhanceCost(item);
+    const cost = enhanceCost(item, state);
     const maxed = item.level >= EQUIPMENT_MAX_LEVEL;
     equipmentHtml +=
       '<div class="equipment-row">' +
@@ -3295,6 +3300,13 @@ export function tickUi() {
   const remain = el('train-remain');
   if (remain && state.training) {
     remain.textContent = Math.max(0, Math.ceil((state.training.endsAt - Date.now()) / 1000));
+  }
+  const dipRemain = el('dip-remain');
+  const offer = state && state.war && state.war.diplomacy && state.war.diplomacy.offer;
+  if (dipRemain && offer) {
+    const sec = Math.max(0, Math.ceil((offer.expiresAt - Date.now()) / 1000));
+    dipRemain.textContent = sec + '초';
+    if (sec <= 0) render();
   }
 }
 
@@ -4006,6 +4018,76 @@ function onAction(action, target) {
       '<p>정말 처음부터 다시 시작할까? 지금 진행은 사라진다.</p>' +
       '<button class="danger" data-action="reset-confirm">네, 지우고 다시 시작</button>' +
       '<button data-action="close-modal">취소</button>';
+  } else if (action === 'select-trait') {
+    const result = selectRulerTrait(state, target.dataset.trait);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner('🌟 특성 ' + result.trait.name + ' 해금! (' + result.trait.desc + ')');
+    playSound('sparkle');
+    hooks.save();
+    render();
+  } else if (action === 'diplomacy-respond') {
+    const result = respondDiplomacyOffer(state, target.dataset.decision, Date.now());
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.text);
+    playSound(target.dataset.decision === 'accept' ? 'coin' : 'click');
+    hooks.save();
+    render();
+  } else if (action === 'diplomacy-betray') {
+    const result = betrayDiplomacy(state, target.dataset.faction);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.text);
+    playSound('victory');
+    hooks.save();
+    render();
+  } else if (action === 'diplomacy-summon') {
+    const offer = maybeCreateDiplomacyOffer(state, data, Date.now(), Math.random, true);
+    showBanner(offer ? '🕊 외교 사신이 도착했다. 30초 안에 결정하자.'
+      : '지금 외교 제안을 보낼 수 있는 세력이 없다.');
+    hooks.save();
+    render();
+  } else if (action === 'battle-tactic') {
+    const result = executeBattleTactic(state, data, target.dataset.castle, target.dataset.tactic);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.text);
+    playSound('victory');
+    hooks.save();
+    render();
+  } else if (action === 'claim-checkin') {
+    const result = claimDailyCheckin(state, Date.now());
+    if (!result.ok) { showBanner(result.error); return; }
+    let extra = '';
+    if (result.reward.bonus === 'equipment') {
+      const drop = rollEquipmentDrop(state);
+      if (drop.item) extra = ' · 장비 ' + drop.item.name;
+    } else if (result.reward.bonus === 'general-copy') {
+      const reward = grantEventGeneralReward(state, data);
+      if (reward) extra = ' · 장수 ' + reward.general.name;
+    }
+    showBanner('📅 ' + result.day + '일차 출석 완료! 금 +' + fmt(result.reward.gold) +
+      ' · 군량 +' + fmt(result.reward.grain) + ' · 명성 +' + fmt(result.reward.fame) + extra);
+    celebrate('reward', '📅 ' + result.day + '일차 출석 완료!');
+    playSound('fanfare');
+    hooks.save();
+    render();
+  } else if (action === 'copy-friend-code') {
+    const code = exportFriendSnapshot(state, data, Date.now());
+    const ta = el('friend-my-code');
+    if (ta) { ta.value = code; ta.select(); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(
+        () => showBanner('내 친구 코드를 복사했다.'),
+        () => showBanner('코드를 길게 눌러 복사하자.')
+      );
+    } else {
+      showBanner('코드를 길게 눌러 복사하자.');
+    }
+  } else if (action === 'inspect-friend-code') {
+    const input = el('friend-input-code');
+    const parsed = parseFriendSnapshot(input ? input.value : '');
+    if (!parsed.ok) { showBanner(parsed.error); return; }
+    friendViewSnapshot = parsed.snapshot;
+    showBanner('🤝 ' + parsed.snapshot.name + ' 군주의 현황을 불러왔다.');
+    render();
   } else if (action === 'reset-confirm') {
     closeModal();
     currentTab = 'map';

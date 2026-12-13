@@ -236,15 +236,16 @@ check('장수단 카드: 텍스트 열 폭 보장 그리드와 한국어 줄바�
   assert.match(css, /\.equipment-row, \.gacha-result \{[^}]*display: grid/);
   assert.match(css, /\.mission-row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/);
   assert.match(css, /\.unit-chip \{[^}]*min-width: 168px/);
-  assert.match(sw, /mug-samgukji-v21/);
+  assert.match(sw, /mug-samgukji-v22/);
   // 배포 후 옛 CSS가 남지 않게: 코드 파일 네트워크 우선, 설치 시 HTTP
   // 캐시 우회, index 버전 쿼리, 새 워커 활성화 시 자동 새로고침.
   assert.match(sw, /cache: 'reload'/);
   assert.match(sw, /cache: 'no-cache'/);
   assert.match(sw, /\.\/src\/text\.js/);
+  assert.match(sw, /\.\/assets\/map\.webp/);
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /styles\.css\?v=21/);
-  assert.match(html, /src\/main\.js\?v=21/);
+  assert.match(html, /styles\.css\?v=22/);
+  assert.match(html, /src\/main\.js\?v=22/);
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /updateViaCache: 'none'/);
   assert.match(main, /controllerchange/);
@@ -285,7 +286,7 @@ check('P1-2: 한국어 조사 유틸과 하드코딩·괄호 조사 전수 정�
   assert.equal(josa('성도', '로/으로'), '성도로');
   assert.equal(josa('건업', '로/으로'), '건업으로');
 
-  for (const file of ['main.js', 'state.js', 'war.js', 'ui.js']) {
+  for (const file of ['main.js', 'state.js', 'war.js', 'ui.js', 'traits.js', 'strategy.js', 'retention.js', 'ui-features.js']) {
     const src = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
     const codeLines = src.split(/\r?\n/).filter((l) => !l.trim().startsWith('//'));
     const joined = codeLines.join('\n');
@@ -322,8 +323,10 @@ check('P1-3·P1-4·P2: 지도 기본 확대·행군 라벨 클램프·모달/토
   // P2-3: 세력 선택 직후 군주 모달 자동 팝업 제거
   assert.doesNotMatch(main, /maybePromptCharacterCreation\(true\)/);
   // P2-4: 안내 카드는 지도 카드 아래로 이동
-  assert.ok(ui.indexOf('</section>\' +\n    guideCardHtml()') !== -1 ||
-    ui.indexOf('</section>\' +\r\n    guideCardHtml()') !== -1,
+  const mapFnStart = ui.indexOf('function mapHtml()');
+  const mapCardPos = ui.indexOf('class="card map-card', mapFnStart);
+  const guidePos = ui.indexOf('guideCardHtml()', mapFnStart);
+  assert.ok(mapCardPos !== -1 && guidePos > mapCardPos,
     '안내 카드는 지도 카드 아래에 있어야 한다');
   // P2-6: 이벤트 띠 부제 줄바꿈 허용
   assert.match(css, /\.event-strip-sub \{[^}]*white-space: normal/);

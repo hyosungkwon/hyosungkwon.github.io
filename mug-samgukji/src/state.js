@@ -41,10 +41,12 @@ import {
   validateCharacterCreation,
 } from './hero.js';
 import { subjectParticle, topicParticle } from './text.js';
+import { emptyRulerTraits, normalizeRulerTraits, traitEffects } from './traits.js';
+import { emptyCheckin, normalizeCheckin } from './retention.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 18;
+export const STATE_VERSION = 19;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -150,6 +152,8 @@ export function createNewState(data, now, factionId) {
     general: generalRecord(g),
     character: null, // 군주 캐릭터. 세력 선택 직후 생성 화면에서 만든다.
     characterDeferred: false, // '나중에 하기'를 고르면 자동 안내를 다시 띄우지 않는다
+    rulerTraits: emptyRulerTraits(), // 관직별 2택 1 군주 특성·시즌 특성 포인트
+    checkin: emptyCheckin(), // 7일 연속 접속 보상 기록
     roster: [],
     training: null,
     equipment: [
@@ -241,6 +245,8 @@ export function normalizeState(raw, data, now) {
   // 접속 시 생성 화면으로 유도한다(게임을 막지 않는다).
   s.character = normalizeCharacter(raw.character);
   s.characterDeferred = Boolean(raw.characterDeferred);
+  s.rulerTraits = normalizeRulerTraits(raw.rulerTraits);
+  s.checkin = normalizeCheckin(raw.checkin);
   // 장수단: 아는 장수만 남기고, 중복 기록은 copies로 합쳐 쌓는다.
   // 주장수와 같은 장수가 장수단에 있으면 주장수 copies에 더한다.
   const rosterById = new Map();
@@ -895,8 +901,10 @@ export function generalEffectiveStats(state, key) {
     : { force: 0, wits: 0, leadership: 0 };
 }
 
-export function enhanceCost(item) {
-  return Math.round(120 * Math.pow(1.55, item.level || 0));
+export function enhanceCost(item, state) {
+  const base = Math.round(120 * Math.pow(1.55, item.level || 0));
+  const discount = state ? traitEffects(state).enhanceDiscount : 0;
+  return Math.max(10, Math.round(base * (1 - discount)));
 }
 
 // 장비 강화: 실패 없음, 숙련도 +25, 100에서 레벨 +1 (최대 10)
@@ -904,7 +912,7 @@ export function enhanceEquipment(state, itemId) {
   const item = state.equipment.find((e) => e.id === itemId);
   if (!item) return { ok: false, error: '없는 장비다.' };
   if (item.level >= EQUIPMENT_MAX_LEVEL) return { ok: false, error: '이미 최고 단계다.' };
-  const cost = enhanceCost(item);
+  const cost = enhanceCost(item, state);
   if (state.gold < cost) {
     return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
   }
