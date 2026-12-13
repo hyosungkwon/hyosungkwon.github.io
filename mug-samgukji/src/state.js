@@ -1,5 +1,7 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 10은 병력 상한 초과분을
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 11부터 플레이어 캐릭터는
+// 부대에 출정하지 않는 군주이며, 옛 세이브의 캐릭터 부대는 장수로 교체하거나
+// 병력을 영지로 돌려 정리한다. version 10은 병력 상한 초과분을
 // 보존하고 잘못 남은 부대 station을 아군 성으로 복구한다. version 9부터 플레이어 오리지널
 // 캐릭터(character·characterDeferred)와 부대 사기·훈련도(units[].morale 등)를
 // 담는다. version 8의 지원 요청(war.supportRequest·supportCooldownUntilTick),
@@ -16,13 +18,14 @@ import {
 } from './war.js';
 import { emptyDaily } from './missions.js';
 import {
-  CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord, newUnitCondition,
-  normalizeCharacter, normalizeUnitCondition, validateCharacterCreation,
+  buffWithCondition, CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord,
+  newUnitCondition, normalizeCharacter, normalizeUnitCondition,
+  validateCharacterCreation,
 } from './hero.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 10;
+export const STATE_VERSION = 11;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -85,7 +88,7 @@ export function createNewState(data, now, factionId) {
     rank: 0,
     facilities: { market: 1, farm: 1, barracks: 1, wall: 1 },
     general: generalRecord(g),
-    character: null, // 오리지널 캐릭터. 세력 선택 직후 생성 화면에서 만든다.
+    character: null, // 군주 캐릭터. 세력 선택 직후 생성 화면에서 만든다.
     characterDeferred: false, // '나중에 하기'를 고르면 자동 안내를 다시 띄우지 않는다
     roster: [],
     training: null,
@@ -160,7 +163,7 @@ export function normalizeState(raw, data, now) {
   // 보유 상한은 징병 제한일 뿐이다. 돌아온 병력이 상한을 넘겨도 지우지 않는다.
   s.troops = Math.floor(num(raw.troops, base.troops));
   s.general = normalizeGeneralRecord(raw.general, data, base.general);
-  // 오리지널 캐릭터 (version 9). 옛 세이브에는 없으므로 null로 두고
+  // 군주 캐릭터 (version 9 도입, version 11부터 부대 편성 제외). 옛 세이브에는 없으므로 null로 두고
   // 접속 시 생성 화면으로 유도한다(게임을 막지 않는다).
   s.character = normalizeCharacter(raw.character);
   s.characterDeferred = Boolean(raw.characterDeferred);
@@ -232,10 +235,83 @@ export function normalizeState(raw, data, now) {
   // 부대 편성: 최대 5개, 장수는 한 부대에만. 없으면 주장수 1부대를 만든다.
   // station(마지막으로 머문 성)은 행군 출발점이다. 옛 세이브는 집결 중인 성,
   // 없으면 세력 본거지로 채운다.
-  const validKeys = new Set(allGenerals(s).map(({ key }) => key));
+  const validKeys = new Set(unitGenerals(s).map(({ key }) => key));
   const usedGenerals = new Set();
   const usedUnitIds = new Set();
   const homeId = FACTION_INFO[factionId].home;
+  // version 11 마이그레이션: 군주는 부대장이 될 수 없다. 옛 세이브에서
+  // 캐릭터가 맡던 부대는 비어 있는 장수에게 그대로 넘겨 행군·집결 병력을
+  // 유지하고, 맡을 장수가 없으면 그 병력을 영지로 돌려준 뒤 슬롯을 비운다.
+  const rawUnits = Array.isArray(raw.units) ? raw.units : [];
+  const keptRawUnits = [];
+  const keptGeneralKeys = new Set();
+  for (const u of rawUnits) {
+    if (!u || typeof u !== 'object' || !validKeys.has(u.generalKey) ||
+        keptGeneralKeys.has(u.generalKey) || keptRawUnits.length >= 5) continue;
+    keptGeneralKeys.add(u.generalKey);
+    keptRawUnits.push(u);
+  }
+  const characterRawUnits = rawUnits.filter(
+    (u) => u && typeof u === 'object' && u.generalKey === CHARACTER_KEY);
+  const unusedGenerals = unitGenerals(s).filter(
+    ({ key }) => !keptGeneralKeys.has(key));
+  const migratedEntries = [];
+  let returnedCharacterTroops = 0;
+  for (const rawUnit of characterRawUnits) {
+    const unitId = typeof rawUnit.id === 'string' && rawUnit.id ? rawUnit.id : null;
+    const memberId = unitId ? 'unit:' + unitId : null;
+    const deployedEntries = [];
+    if (memberId) {
+      for (const fortress of data.fortresses) {
+        const castle = s.war.castles[fortress.id];
+        for (const side of ['attackers', 'defenders']) {
+          for (const contingent of castle[side]) {
+            if (contingent.memberId === memberId) {
+              deployedEntries.push({ castle, side, contingent });
+            }
+          }
+        }
+      }
+    }
+    const marchEntries = unitId
+      ? (s.war.marches || []).filter((m) => m.unitId === unitId) : [];
+    const replacement = keptRawUnits.length < 5 ? unusedGenerals.shift() : null;
+    if (replacement) {
+      keptGeneralKeys.add(replacement.key);
+      keptRawUnits.push(Object.assign({}, rawUnit, {
+        generalKey: replacement.key,
+      }));
+      migratedEntries.push({
+        replacement,
+        deployedEntries,
+        marchEntries,
+        condition: normalizeUnitCondition(rawUnit),
+      });
+    } else {
+      for (const { castle, side, contingent } of deployedEntries) {
+        returnedCharacterTroops += contingent.troops;
+        castle[side] = castle[side].filter((c) => c !== contingent);
+      }
+      for (const march of marchEntries) {
+        returnedCharacterTroops += march.troops;
+      }
+      if (marchEntries.length > 0) {
+        s.war.marches = s.war.marches.filter((m) => m.unitId !== unitId);
+      }
+    }
+  }
+  if (returnedCharacterTroops > 0) s.troops += returnedCharacterTroops;
+  if (characterRawUnits.length > 0 && s.character) {
+    const replacementName = migratedEntries.length > 0
+      ? generalDisplayName(data, migratedEntries[0].replacement) : null;
+    s.homeLog.push(s.character.name + '은(는) 이제 군주로 전체 부대를 지휘한다.' +
+      (replacementName
+        ? ' 맡던 부대는 ' + replacementName + '에게 넘겼다.'
+        : returnedCharacterTroops > 0
+          ? ' 맡던 부대 병력 ' + returnedCharacterTroops + '명은 영지로 돌아왔다.'
+          : ' 맡던 부대 슬롯은 비웠다.'));
+    s.homeLog = s.homeLog.slice(-20);
+  }
   const stationOf = (u) => {
     if (typeof u.station === 'string' && s.war.castles[u.station]) return u.station;
     const memberId = 'unit:' + u.id;
@@ -246,10 +322,8 @@ export function normalizeState(raw, data, now) {
     });
     return deployed ? deployed.id : homeId;
   };
-  s.units = (Array.isArray(raw.units) ? raw.units : [])
-    .filter((u) => u && typeof u === 'object' && validKeys.has(u.generalKey) &&
-      !usedGenerals.has(u.generalKey))
-    .slice(0, 5)
+  s.units = keptRawUnits
+    .filter((u) => !usedGenerals.has(u.generalKey))
     .map((u, i) => {
       usedGenerals.add(u.generalKey);
       const record = findGeneralRecord(s, u.generalKey);
@@ -298,6 +372,39 @@ export function normalizeState(raw, data, now) {
     } else if (!s.war.castles[unit.station] ||
         s.war.castles[unit.station].owner !== factionId) {
       unit.station = nearestOwnedCastleId(s, data, unit.station, factionId);
+    }
+  }
+  // 교체된 장수 기준으로 행군·집결 기록의 이름·특기·버프를 다시 맞춘다.
+  // 병력과 위치는 그대로라 마이그레이션 중 병력이 사라지지 않는다.
+  for (const migrated of migratedEntries) {
+    const record = migrated.replacement.record;
+    const generalData = data.generals.find((g) => g.id === record.id);
+    const skill = generalData ? generalData.skill : null;
+    const stats = migrated.replacement.key === 'main'
+      ? effectiveStats(s) : record.stats;
+    const baseFor = (defending) => {
+      let buff = (RANKS[s.rank] ? RANKS[s.rank].buff : 0) +
+        stats.leadership / 500;
+      if (skill === 'valor') buff += stats.force / 1000;
+      if (skill === 'charge' && !defending) buff += 0.06;
+      if (skill === 'bulwark' && defending) buff += 0.08;
+      return buff;
+    };
+    const applyEntry = (entry, defending) => {
+      entry.name = generalDisplayName(data, migrated.replacement);
+      entry.skill = skill;
+      entry.baseBuff = baseFor(defending);
+      entry.conditionFactor = typeof entry.conditionFactor === 'number'
+        ? entry.conditionFactor : 0;
+      entry.buff = buffWithCondition(entry.baseBuff, entry.conditionFactor);
+    };
+    for (const { castle, side, contingent } of migrated.deployedEntries) {
+      applyEntry(contingent, side === 'defenders' &&
+        castle.owner === factionId);
+    }
+    for (const march of migrated.marchEntries) {
+      applyEntry(march, s.war.castles[march.to] &&
+        s.war.castles[march.to].owner === factionId);
     }
   }
   s.recruitTick = raw.recruitTick && typeof raw.recruitTick === 'object'
@@ -366,8 +473,8 @@ export function importSave(code, data, now) {
 
 // ---------- 장수단 ----------
 
-// 내 캐릭터 + 주장수 + 장수단을 [{ key, record, isMain, isCharacter }]로.
-// key는 'character'(오리지널 캐릭터), 'main'(주장수) 또는 장수 id다.
+// 군주 + 주장수 + 장수단을 [{ key, record, isMain, isCharacter }]로.
+// key는 'character'(군주), 'main'(주장수) 또는 장수 id다. 수련 대상 목록이다.
 export function allGenerals(state) {
   const list = [];
   if (state.character) {
@@ -382,39 +489,33 @@ export function allGenerals(state) {
   return list;
 }
 
+// 부대장을 맡을 수 있는 장수만. 군주는 출정하지 않으므로 제외한다.
+export function unitGenerals(state) {
+  return allGenerals(state).filter(({ isCharacter }) => !isCharacter);
+}
+
+function generalDisplayName(data, entry) {
+  const generalData = data.generals.find((g) => g.id === entry.record.id);
+  return generalData ? generalData.name : entry.record.id;
+}
+
 export function findGeneralRecord(state, key) {
   if (key === CHARACTER_KEY) return state.character || null;
   if (key === 'main') return state.general;
   return state.roster.find((r) => r.id === key) || null;
 }
 
-// 오리지널 캐릭터 생성. 이름·포인트 분배 검증은 hero.js가 맡는다.
-// 부대 자리가 있으면 캐릭터 부대를 바로 편성해 준다(최대 5개).
+// 군주 캐릭터 생성. 이름·포인트 분배 검증은 hero.js가 맡는다.
+// 부대에는 편성하지 않고 스탯이 전체 부대·징병·행군·명성에 작용한다.
 export function createCharacter(state, input, now) {
-  if (state.character) return { ok: false, error: '이미 내 캐릭터가 있다.' };
+  if (state.character) return { ok: false, error: '이미 군주가 있다.' };
   const validated = validateCharacterCreation(input);
   if (!validated.ok) return validated;
   state.character = createCharacterRecord(validated, now);
   state.characterDeferred = false;
-  let unit = null;
-  if (Array.isArray(state.units) && state.units.length < 5 &&
-      !state.units.some((u) => u.generalKey === CHARACTER_KEY)) {
-    unit = Object.assign({
-      id: 'unit-character',
-      generalKey: CHARACTER_KEY,
-      troopType: state.character.troopType,
-      size: 300,
-      station: FACTION_INFO[state.playerFaction].home,
-    }, newUnitCondition());
-    // 같은 id가 이미 있으면(해산 후 재생성 등) 겹치지 않게 바꾼다.
-    if (state.units.some((u) => u.id === unit.id)) {
-      unit.id = 'unit-character-' + (now || Date.now()).toString(36);
-    }
-    state.units.push(unit);
-  }
-  pushHomeLog(state, state.character.name + '이(가) 막하에 들었다. 이제 내 캐릭터로 ' +
-    '부대를 맡아 공훈을 쌓을 수 있다.');
-  return { ok: true, character: state.character, unit };
+  pushHomeLog(state, state.character.name +
+    '이(가) 군주로 즉위했다. 이제 전체 부대와 징병을 지휘한다.');
+  return { ok: true, character: state.character, unit: null };
 }
 
 export function ownsGeneral(state, generalId) {
@@ -471,7 +572,7 @@ function statsWithEquipment(state, record) {
   return stats;
 }
 
-// 장비는 내 캐릭터가 장착한다. 캐릭터가 아직 없으면 주장수가 대신 장착한다.
+// 장비는 군주가 장착해 전역 효과를 높인다. 군주가 아직 없으면 주장수가 대신 장착한다.
 export function equipmentOwnerKey(state) {
   return state.character ? CHARACTER_KEY : 'main';
 }
@@ -483,12 +584,12 @@ export function effectiveStats(state) {
     : statsWithEquipment(state, state.general);
 }
 
-// 장비 보너스를 반영한 내 캐릭터 능력치 (없으면 null)
+// 장비 보너스를 반영한 군주 능력치 (없으면 null)
 export function characterEffectiveStats(state) {
   return state.character ? statsWithEquipment(state, state.character) : null;
 }
 
-// 장수 한 명의 실효 능력치 (장비는 캐릭터, 없으면 주장수에게만 반영)
+// 한 명의 실효 능력치 (장비는 군주, 없으면 주장수에게만 반영)
 export function generalEffectiveStats(state, key) {
   if (key === CHARACTER_KEY) {
     return characterEffectiveStats(state) || { force: 0, wits: 0, leadership: 0 };
@@ -577,7 +678,7 @@ export function completeTraining(state) {
   state.training = null;
   const record = findGeneralRecord(state, generalId || 'main') || state.general;
   const isCharacter = generalId === CHARACTER_KEY && record === state.character;
-  // 내 캐릭터 능력치는 완만한 상한(100)이 있다. 상한에서는 숙련도만 차고
+  // 군주 능력치는 완만한 상한(100)이 있다. 상한에서는 숙련도만 차고
   // 더 오르지 않는다(실패 페널티 없음).
   if (isCharacter && record.stats[stat] >= CHARACTER_STAT_CAP) {
     record.proficiency[stat] = 99;

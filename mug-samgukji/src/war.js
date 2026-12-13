@@ -6,14 +6,15 @@ import {
   counterMultiplier, counterMultiplierForSkill, mainTroopType, powerFactor,
 } from './combat.js';
 import {
-  OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick, RECRUIT_QUEUE_PER_TICK,
+  OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick, recruitQueuePerTick,
   troopCap,
 } from './economy.js';
 import { recordMission } from './missions.js';
 import {
   applyBattleFatigue, applyConditionRecovery, applyMarchFatigue, applyUnitDefeat,
   applyUnitVictory, awardMerit, buffWithCondition, CAPTURE_MERIT_BY_TIER,
-  CHARACTER_KEY, clampCondition, DEFENSE_MERIT, unitConditionFactor, unitMorale,
+  clampCondition, DEFENSE_MERIT, fameGain, rulerEffects, unitConditionFactor,
+  unitMorale,
   unitTraining, UNIT_CONDITION_COOLDOWN_TICKS, UNIT_REST_MORALE_CAP,
   UNIT_REST_MORALE_GAIN, UNIT_REST_TICKS, UNIT_REST_TRAINING_COST,
   UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN, UNIT_TRAIN_MORALE_COST,
@@ -22,15 +23,22 @@ import {
 export const TICK_SECONDS = 5;
 
 // 행군: 아군 성으로 이어진 길로만 이동하고 마지막 한 칸만 적 성을 허용한다.
-// 1칸당 보병·궁병·책사 15초(3틱), 기병 10초(2틱). troopTypes.json과 같은 값.
+// 기본 1칸당 보병·궁병·책사 15초(3틱), 기병 10초(2틱). troopTypes.json과
+// 같은 값이며, 군주 지력이 전체 행군 속도를 조금 높인다.
 export const MARCH_SECONDS_BY_TROOP = {
   infantry: 15, archer: 15, strategist: 15, cavalry: 10,
 };
-export const RALLY_WAIT_TICKS = 3; // 집결지 도착 후 함께 출발하기까지 대기 (15초)
+export const RALLY_WAIT_TICKS = 3; // 기본 집결 대기 (15초, 군주 지력으로 단축)
 
-export function marchTicksPerStep(troopType) {
+export function marchTicksPerStep(troopType, state) {
   const seconds = MARCH_SECONDS_BY_TROOP[troopType] || 15;
-  return Math.max(1, Math.round(seconds / TICK_SECONDS));
+  const baseTicks = seconds / TICK_SECONDS;
+  return state ? baseTicks / rulerEffects(state).marchSpeedMultiplier : baseTicks;
+}
+
+export function marchDurationTicks(steps, ticksPerStep) {
+  if (!steps || steps <= 0) return 0;
+  return Math.max(1, Math.round(steps * ticksPerStep));
 }
 
 // 세력 8개. flag는 지도 깃발 한 글자, home은 전 성 상실 시 재기 거점.
@@ -234,6 +242,12 @@ export function normalizeWar(raw, data, now) {
         departAtTick: numOr(m.departAtTick, 0),
         rallyDepartAtTick: numOr(m.rallyDepartAtTick, 0),
         arriveAtTick: numOr(m.arriveAtTick, 0),
+        ticksPerStep: typeof m.ticksPerStep === 'number' &&
+          Number.isFinite(m.ticksPerStep) && m.ticksPerStep > 0
+          ? m.ticksPerStep : null,
+        rallyWaitTicks: typeof m.rallyWaitTicks === 'number' &&
+          Number.isFinite(m.rallyWaitTicks)
+          ? Math.max(1, Math.floor(m.rallyWaitTicks)) : RALLY_WAIT_TICKS,
       };
     });
   // 같은 부대 행군이 중복 저장됐으면 병력을 합쳐 사라지지 않게 한다.
@@ -499,21 +513,27 @@ export function marchPlan(state, data, faction, fromId, toId, troopType) {
   const path = findMarchPath(state, data, faction, fromId, toId);
   if (!path) return null;
   const steps = path.length - 1;
-  const ticksPerStep = marchTicksPerStep(troopType);
+  const ticksPerStep = marchTicksPerStep(troopType, state);
+  const rallyWaitTicks = rulerEffects(state).rallyWaitTicks;
   const rally = steps === 0 ? toId
     : state.war.castles[toId].owner === faction ? toId : path[path.length - 2];
   const rallyIndex = path.indexOf(rally);
   const leg1Steps = rallyIndex;
   const leg2Steps = steps - rallyIndex;
+  const leg1Ticks = marchDurationTicks(leg1Steps, ticksPerStep);
+  const leg2Ticks = marchDurationTicks(leg2Steps, ticksPerStep);
   return {
     path,
     steps,
     ticksPerStep,
     rally,
+    rallyWaitTicks,
     leg1Steps,
     leg2Steps,
-    expressTicks: steps * ticksPerStep,
-    rallyTicks: leg1Steps * ticksPerStep + RALLY_WAIT_TICKS + leg2Steps * ticksPerStep,
+    leg1Ticks,
+    leg2Ticks,
+    expressTicks: marchDurationTicks(steps, ticksPerStep),
+    rallyTicks: leg1Ticks + rallyWaitTicks + leg2Ticks,
   };
 }
 
@@ -618,16 +638,11 @@ export function playerBuff(state, effectiveLeadership) {
   return RANKS[state.rank].buff + effectiveLeadership / 500;
 }
 
-// ---------- 부대 컨디션·캐릭터 공훈 ----------
+// ---------- 부대 컨디션·군주 공훈 ----------
 
 export function unitById(state, unitId) {
   return Array.isArray(state.units)
     ? state.units.find((u) => u.id === unitId) || null : null;
-}
-
-export function characterUnit(state) {
-  return Array.isArray(state.units)
-    ? state.units.find((u) => u.generalKey === CHARACTER_KEY) || null : null;
 }
 
 function unitOfContingent(state, contingent) {
@@ -670,27 +685,26 @@ function applyVictoryToContingents(state, contingents) {
 
 const MERIT_STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
 
-// 내 캐릭터 부대가 참여한 승리에서 공훈을 준다. 레벨업하면 로그·배너로 알린다.
+// 군주는 출정하지 않으므로, 내 부대가 참여한 점령·방어 승리에서 공훈을 준다.
+// 레벨업하면 로그·배너로 알린다.
 function awardCharacterMerit(state, events, contingents, amount, reason, quiet) {
   const character = state.character;
   if (!character) return null;
-  const unit = characterUnit(state);
-  if (!unit) return null;
-  const present = contingents.some((c) => c.memberId === 'unit:' + unit.id);
+  const present = contingents.some(isPlayerContingent);
   if (!present) return null;
   character.wins = (character.wins || 0) + 1;
   const result = awardMerit(character, amount);
-  pushLog(state, events, character.name + ' 공훈 +' + result.gained + ' (' + reason +
+  pushLog(state, events, '군주 ' + character.name + ' 공훈 +' + result.gained + ' (' + reason +
     ', 누적 ' + character.merit + ' · Lv.' + character.level + ').', true);
   for (const up of result.levelUps) {
-    pushLog(state, events, character.name + ' 레벨 업! Lv.' + up.level +
+    pushLog(state, events, '군주 ' + character.name + ' 레벨 업! Lv.' + up.level +
       (up.stat
         ? ' · ' + MERIT_STAT_NAMES[up.stat] + ' +1 → ' + up.value + '.'
         : ' · 능력치가 모두 상한이다.'), true);
     if (!quiet) {
       events.push({
         type: 'banner',
-        text: character.name + ' Lv.' + up.level + ' 달성!' +
+        text: '군주 ' + character.name + ' Lv.' + up.level + ' 달성!' +
           (up.stat ? ' ' + MERIT_STAT_NAMES[up.stat] + ' +1' : ''),
       });
       events.push({ type: 'sound', name: 'victory' });
@@ -769,7 +783,7 @@ export function restUnit(state, data, unitId) {
 // generalRef: { memberId, name, troopType, skill, unitId, station } — 파견 부대를 맡을 장수.
 // buff는 관직+통솔 기본 버프, 특기 보너스는 공격/방어에 따라 여기서 더한다.
 // options.mode: 'express'(즉시 급행, 기본) | 'rally'(집결 진격: 집결지에서
-// 3틱 대기 후 같은 집결지의 내 부대와 함께 출발). 병력은 station에서
+// 기본 3틱 대기 후 같은 집결지의 내 부대와 함께 출발). 병력은 station에서
 // 아군 성 길을 따라 행군해 도착 틱에 attackers/defenders에 합류한다.
 // 이미 목표 성에 머물고 있으면(0칸) 그 자리에서 바로 합류한다.
 export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, options) {
@@ -875,19 +889,20 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   const rallyIndex = plan.path.indexOf(plan.rally);
   let march;
   if (mode === 'rally') {
-    const arriveRallyTick = tick + plan.leg1Steps * plan.ticksPerStep;
+    const arriveRallyTick = tick + plan.leg1Ticks;
     // 같은 집결지·같은 목표를 기다리는 내 부대가 있으면 출발 틱을 맞춘다.
     const waiting = (state.war.marches || []).filter(
       (m) => m.mode === 'rally' && m.leg === 1 &&
         m.rally === plan.rally && m.to === castleId);
     const rallyDepartAtTick = Math.max(
-      arriveRallyTick + RALLY_WAIT_TICKS,
+      arriveRallyTick + plan.rallyWaitTicks,
       ...waiting.map((m) => m.rallyDepartAtTick));
     // 먼저 와 있던 부대도 출발 틱을 맞춰 함께 나가게 한다.
     for (const m of waiting) {
       m.rallyDepartAtTick = rallyDepartAtTick;
-      m.arriveAtTick = rallyDepartAtTick +
-        (m.path.length - 1 - m.path.indexOf(m.rally)) * marchTicksPerStep(m.troopType);
+      m.arriveAtTick = rallyDepartAtTick + marchDurationTicks(
+        m.path.length - 1 - m.path.indexOf(m.rally),
+        m.ticksPerStep || marchTicksPerStep(m.troopType, state));
     }
     march = {
       id: 'march-' + tick + '-' + (unit ? unit.id : 'player'),
@@ -913,7 +928,9 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       legEndTick: arriveRallyTick,
       departAtTick: tick,
       rallyDepartAtTick,
-      arriveAtTick: rallyDepartAtTick + plan.leg2Steps * plan.ticksPerStep,
+      arriveAtTick: rallyDepartAtTick + plan.leg2Ticks,
+      ticksPerStep: plan.ticksPerStep,
+      rallyWaitTicks: plan.rallyWaitTicks,
     };
   } else {
     march = {
@@ -941,6 +958,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       departAtTick: tick,
       rallyDepartAtTick: 0,
       arriveAtTick: tick + plan.expressTicks,
+      ticksPerStep: plan.ticksPerStep,
+      rallyWaitTicks: plan.rallyWaitTicks,
     };
   }
   if (!Array.isArray(state.war.marches)) state.war.marches = [];
@@ -1073,12 +1092,12 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
           m.rally === rally && m.to === castleId);
       let departTick = Math.max(0, ...waiting.map((m) => m.rallyDepartAtTick));
       for (const row of group) {
-        const arriveRallyTick = tick + row.plan.leg1Steps * row.plan.ticksPerStep;
-        departTick = Math.max(departTick, arriveRallyTick + RALLY_WAIT_TICKS);
+        const arriveRallyTick = tick + row.plan.leg1Ticks;
+        departTick = Math.max(departTick,
+          arriveRallyTick + row.plan.rallyWaitTicks);
       }
       for (const row of group) {
-        row.arriveTicks = departTick +
-          row.plan.leg2Steps * row.plan.ticksPerStep - tick;
+        row.arriveTicks = departTick + row.plan.leg2Ticks - tick;
       }
     }
   } else {
@@ -1349,7 +1368,7 @@ export function requestSupport(state, data, castleId) {
       '참여하는 세력원에게는 명성으로 보답하겠다.');
   pushLog(state, events, fortress.name + '에 지원 요청을 보냈다. ' +
     (SUPPORT_DURATION_TICKS * TICK_SECONDS) + '초 동안 세력원이 참여하면 1명당 명성 +' +
-    SUPPORT_FAME_PER_MEMBER + '.', true);
+    fameGain(state, SUPPORT_FAME_PER_MEMBER) + '.', true);
   return { ok: true, events, request: state.war.supportRequest };
 }
 
@@ -1401,8 +1420,9 @@ function processSupportRequests(state, data, events, quiet, rng) {
     const troops = aiDispatch(state, data, member, req.castleId, 0.4, events, true);
     if (!troops) continue;
     req.joinedMemberIds.push(member.id);
-    req.fameEarned += SUPPORT_FAME_PER_MEMBER;
-    state.fame += SUPPORT_FAME_PER_MEMBER;
+    const gainedFame = fameGain(state, SUPPORT_FAME_PER_MEMBER);
+    req.fameEarned += gainedFame;
+    state.fame += gainedFame;
     const saved = state.war.members[member.id];
     if (saved) {
       saved.nextDecisionTick = Math.max(saved.nextDecisionTick, tick + 30);
@@ -1412,11 +1432,11 @@ function processSupportRequests(state, data, events, quiet, rng) {
       : '지원 요청을 받았다. ' + fortress.name + '으로 간다.');
     pushLog(state, events, '📣 ' + member.name + subjectParticle(member.name) +
       ' 지원 요청에 응해 ' + fortress.name + '에 병력 ' + fmt(troops) +
-      '명을 보냈다. 명성 +' + SUPPORT_FAME_PER_MEMBER + '.', true);
+      '명을 보냈다. 명성 +' + gainedFame + '.', true);
     if (!quiet) {
       events.push({
         type: 'banner',
-        text: '지원 참여: ' + member.name + ' · 명성 +' + SUPPORT_FAME_PER_MEMBER,
+        text: '지원 참여: ' + member.name + ' · 명성 +' + gainedFame,
       });
     }
   }
@@ -1662,13 +1682,14 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
   }
   if (winner === state.playerFaction) {
-    // 점령에 참여한 내 부대는 사기 상승, 내 캐릭터 부대는 공훈도 얻는다.
+    // 점령에 참여한 내 부대는 사기 상승, 군주는 공훈도 얻는다.
     applyVictoryToContingents(state, castle.defenders);
     awardCharacterMerit(state, events, castle.defenders,
       CAPTURE_MERIT_BY_TIER[fortress.tier] || 40, fortress.name + ' 점령', quiet);
     const gold = playerPresent ? fortress.reward.gold : Math.floor(fortress.reward.gold / 4);
     let fame = playerPresent ? fortress.reward.fame : Math.floor(fortress.reward.fame / 10);
     if (state.rank >= RANKS.length - 1) fame = Math.floor(fame * 1.2); // 주군 특전
+    fame = fameGain(state, fame); // 군주 지력 보정
     state.gold += gold;
     state.fame += fame;
     state.record.captures = (state.record.captures || 0) + 1;
@@ -1682,11 +1703,15 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     if (ownedCastleIds(state, data, state.playerFaction).length === data.fortresses.length &&
         !state.war.unified) {
       state.war.unified = true;
-      state.fame += 5000;
+      const unifiedFame = fameGain(state, 5000);
+      state.fame += unifiedFame;
       pushLog(state, events,
         '마흔세 성이 모두 ' + factionName(state.playerFaction) +
         '군 깃발 아래 섰다. 천하통일의 함성이 지도 끝까지 번진다.', true);
-      events.push({ type: 'banner', text: '🏯 천하통일! 명성 +5,000' });
+      events.push({
+        type: 'banner',
+        text: '🏯 천하통일! 명성 +' + fmt(unifiedFame),
+      });
     }
   } else if (previousOwner === state.playerFaction) {
     state.record.losses = (state.record.losses || 0) + 1;
@@ -1706,6 +1731,13 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
       }
     }
   }
+}
+
+// 내 부대 전투력에는 군주 무력 전역 배율을 곱한다. 예상 전투력 표시와
+// 틱 피해 결산이 이 배율을 함께 쓰도록 한곳에서 계산한다.
+export function rulerPowerMultiplierFor(state, contingent) {
+  return isPlayerContingent(contingent)
+    ? rulerEffects(state).powerMultiplier : 1;
 }
 
 function battleTick(state, data, fortress, castle, events, quiet) {
@@ -1758,14 +1790,16 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   let atkDamage = 0;
   for (const c of castle.attackers) {
     atkDamage += c.troops * DAMAGE_RATE * (1 + c.buff) *
-      counterFor(c, defMain) * powerFactor(c.troopType);
+      counterFor(c, defMain) * powerFactor(c.troopType) *
+      rulerPowerMultiplierFor(state, c);
   }
   let defDamage = castle.garrison * GARRISON_DAMAGE_RATE *
     counterMultiplier(fortress.garrisonType, atkMain) *
     powerFactor(fortress.garrisonType);
   for (const c of castle.defenders) {
     defDamage += c.troops * DAMAGE_RATE * (1 + c.buff) *
-      counterFor(c, atkMain) * powerFactor(c.troopType);
+      counterFor(c, atkMain) * powerFactor(c.troopType) *
+      rulerPowerMultiplierFor(state, c);
   }
   atkDamage = Math.max(1, Math.round(atkDamage * WALL_FACTOR));
   defDamage = Math.max(1, Math.round(defDamage));
@@ -1788,6 +1822,10 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       fmt(Math.max(0, totals.defense - atkDamage)) + ' · 공격 ' +
       fmt(Math.max(0, totals.attack - defDamage)) + '이 남았다.');
   }
+  if (state.character &&
+      fallenAttackers.concat(fallenDefenders).some(isPlayerContingent)) {
+    state.character.losses = (state.character.losses || 0) + 1;
+  }
   for (const fallen of fallenAttackers.concat(fallenDefenders)) {
     if (isPlayerContingent(fallen)) {
       // 전멸한 부대는 연패가 쌓이고 사기가 크게 떨어진다.
@@ -1797,9 +1835,6 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       if (fallenUnit) {
         const defeat = applyUnitDefeat(fallenUnit);
         moraleNote = ' 사기 -' + defeat.moraleLoss + ' (연패 ' + defeat.lossStreak + ').';
-        if (state.character && fallenUnit.generalKey === CHARACTER_KEY) {
-          state.character.losses = (state.character.losses || 0) + 1;
-        }
       }
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name +
@@ -1821,12 +1856,16 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     castle.history = (castle.history || []).concat(['공격군을 물리치고 수성 성공']).slice(-5);
     if (castle.owner === state.playerFaction &&
         castle.defenders.some(isPlayerContingent)) {
-      // 방어 성공: 참여한 내 부대 사기 상승, 내 캐릭터 부대는 공훈 획득.
+      // 방어 성공: 참여한 내 부대 사기 상승, 군주는 공훈 획득.
       applyVictoryToContingents(state, castle.defenders);
       awardCharacterMerit(state, events, castle.defenders, DEFENSE_MERIT,
         fortress.name + ' 방어 성공', quiet);
-      state.fame += 30;
-      events.push({ type: 'banner', text: fortress.name + ' 방어 성공! 명성 +30' });
+      const defenseFame = fameGain(state, 30);
+      state.fame += defenseFame;
+      events.push({
+        type: 'banner',
+        text: fortress.name + ' 방어 성공! 명성 +' + defenseFame,
+      });
       events.push({ type: 'sound', name: 'victory' });
       events.push({ type: 'defense-success', fortressId: fortress.id });
       recordMission(state, 'defend');
@@ -1860,7 +1899,8 @@ function briefingChat(state, data, events) {
 }
 
 
-// 징병 대기열 소진: 내 성마다 틱당 25명씩 병력이 도착한다(10명당 2초).
+// 징병 대기열 소진: 내 성마다 기본 틱당 25명씩 병력이 도착한다(10명당 2초).
+// 군주 통솔이 있으면 충원 속도가 빨라진다.
 // 병력 상한에 닿으면 대기열은 멈춰 있다가 자리가 나면 이어서 도착한다.
 function processRecruitQueues(state, data, events, quiet) {
   for (const fortress of data.fortresses) {
@@ -1868,7 +1908,7 @@ function processRecruitQueues(state, data, events, quiet) {
     if (!castle.recruitQueue || castle.recruitQueue <= 0) continue;
     if (castle.owner !== state.playerFaction) { castle.recruitQueue = 0; continue; }
     const room = Math.max(0, troopCap(state) - state.troops);
-    const delivered = Math.min(RECRUIT_QUEUE_PER_TICK, castle.recruitQueue, room);
+    const delivered = Math.min(recruitQueuePerTick(state), castle.recruitQueue, room);
     if (delivered <= 0) continue;
     castle.recruitQueue -= delivered;
     state.troops += delivered;
@@ -1891,8 +1931,10 @@ function marchSegment(state, march) {
     ? march.legPath : march.path;
   if (!path || path.length < 2) return null;
   const elapsed = Math.max(0, state.war.tickCount - march.legStartTick);
+  const ticksPerStep = march.ticksPerStep ||
+    marchTicksPerStep(march.troopType, state);
   const index = Math.min(path.length - 2,
-    Math.floor(elapsed / marchTicksPerStep(march.troopType)));
+    Math.floor(elapsed / ticksPerStep));
   return { path, index, from: path[index], to: path[index + 1] };
 }
 
@@ -1921,7 +1963,9 @@ function tryRerouteMarch(state, data, march, events, quiet) {
   const newPath = findMarchPath(state, data, march.faction, current, march.to);
   if (!newPath || newPath.length < 2) return false;
   const tick = state.war.tickCount;
-  const ticksPerStep = marchTicksPerStep(march.troopType);
+  const ticksPerStep = march.ticksPerStep ||
+    marchTicksPerStep(march.troopType, state);
+  march.ticksPerStep = ticksPerStep;
   const oldIndex = march.path.indexOf(current);
   march.path = (oldIndex >= 0 ? march.path.slice(0, oldIndex + 1) : [current])
     .concat(newPath.slice(1));
@@ -1931,7 +1975,7 @@ function tryRerouteMarch(state, data, march, events, quiet) {
   march.leg = 2;
   march.legPath = newPath;
   march.legStartTick = tick;
-  march.legEndTick = tick + (newPath.length - 1) * ticksPerStep;
+  march.legEndTick = tick + marchDurationTicks(newPath.length - 1, ticksPerStep);
   march.arriveAtTick = march.legEndTick;
   march.blockedReason = '';
   if (!quiet) {
@@ -2007,7 +2051,8 @@ function processMarches(state, data, events, quiet) {
         march.phase = 'march';
         march.legPath = march.path.slice(rallyIndex);
         march.legStartTick = tick;
-        march.legEndTick = tick + leg2Steps * marchTicksPerStep(march.troopType);
+        march.legEndTick = tick + marchDurationTicks(leg2Steps,
+          march.ticksPerStep || marchTicksPerStep(march.troopType, state));
         march.arriveAtTick = march.legEndTick;
         if (!quiet && leg2Steps > 0) {
           const target = fortressOf(march.to);
@@ -2054,10 +2099,12 @@ function processMarches(state, data, events, quiet) {
 
 function tickOnce(state, data, events, quiet, rng) {
   state.war.tickCount += 1;
+  const poolMultiplier = rulerEffects(state).poolRegenMultiplier;
   for (const fortress of data.fortresses) {
     const castle = state.war.castles[fortress.id];
     castle.recruitPool = Math.min(poolMaxFor(fortress),
-      (castle.recruitPool || 0) + poolRegenPerTick(fortress));
+      (castle.recruitPool || 0) + poolRegenPerTick(fortress,
+        castle.owner === state.playerFaction ? poolMultiplier : 1));
   }
   processRecruitQueues(state, data, events, quiet);
   processMarches(state, data, events, quiet);

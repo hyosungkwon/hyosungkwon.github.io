@@ -1,5 +1,6 @@
 // 일일 임무: 날짜가 바뀌면 초기화, 행동 기록·보상 수령.
 // 접속하면 지도 탭 맨 위에 할 일이 보이게 한다.
+import { fameGain } from './hero.js';
 
 export function todayKey(now) {
   const d = new Date(now);
@@ -53,17 +54,25 @@ export function claimableCount(state) {
 }
 
 function grantReward(state, reward) {
-  if (reward.gold) state.gold += reward.gold;
-  if (reward.grain) state.grain += reward.grain;
-  if (reward.fame) state.fame += reward.fame;
-  if (reward.troops) state.troops += reward.troops;
+  const actual = Object.assign({}, reward);
+  if (actual.gold) state.gold += actual.gold;
+  if (actual.grain) state.grain += actual.grain;
+  if (actual.fame) {
+    actual.fame = fameGain(state, actual.fame);
+    state.fame += actual.fame;
+  }
+  if (actual.troops) state.troops += actual.troops;
+  return actual;
 }
 
-export function rewardText(reward) {
+// state를 주면 군주 지력 보정까지 반영한 실제 획득량을 보여준다.
+// 보상 수령 결과는 이미 실제값이므로 state 없이 호출한다.
+export function rewardText(reward, state) {
+  const fame = reward.fame && state ? fameGain(state, reward.fame) : reward.fame;
   const parts = [];
   if (reward.gold) parts.push('금 +' + reward.gold.toLocaleString('ko-KR'));
   if (reward.grain) parts.push('군량 +' + reward.grain.toLocaleString('ko-KR'));
-  if (reward.fame) parts.push('명성 +' + reward.fame.toLocaleString('ko-KR'));
+  if (fame) parts.push('명성 +' + fame.toLocaleString('ko-KR'));
   if (reward.troops) parts.push('병력 +' + reward.troops.toLocaleString('ko-KR'));
   return parts.join(' · ');
 }
@@ -77,14 +86,12 @@ export function claimMission(state, id) {
     }
     if (state.daily.claimed.all) return { ok: false, error: '이미 받았다.' };
     state.daily.claimed.all = true;
-    grantReward(state, ALL_CLEAR_REWARD);
-    return { ok: true, reward: ALL_CLEAR_REWARD };
+    return { ok: true, reward: grantReward(state, ALL_CLEAR_REWARD) };
   }
   const mission = MISSIONS.find((m) => m.id === id);
   if (!mission) return { ok: false, error: '없는 임무다.' };
   if (!isMissionDone(state, mission)) return { ok: false, error: '아직 끝나지 않았다.' };
   if (state.daily.claimed[id]) return { ok: false, error: '이미 받았다.' };
   state.daily.claimed[id] = true;
-  grantReward(state, mission.reward);
-  return { ok: true, reward: mission.reward };
+  return { ok: true, reward: grantReward(state, mission.reward) };
 }

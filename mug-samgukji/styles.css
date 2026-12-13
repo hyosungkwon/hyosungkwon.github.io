@@ -1276,10 +1276,21 @@ body.map-mode .target-line { font-size: 12px; }
 }
 .bulk-dispatch-btn { min-height: 58px; font-size: 16px; }
 
-/* 3·4단계: 오리지널 캐릭터 · 부대 사기/훈련도 */
+/* 군주 캐릭터 · 부대 사기/훈련도 */
 .character-card { border-color: rgba(224, 164, 88, 0.55); }
 .character-card.empty { border-style: dashed; }
 .character-stats { margin: 4px 0; font-size: 14px; line-height: 1.5; }
+.ruler-effect-list {
+  margin: 4px 0 8px;
+  padding: 8px 10px 8px 26px;
+  border: 1px solid rgba(224, 164, 88, 0.45);
+  border-radius: 10px;
+  background: rgba(224, 164, 88, 0.08);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ruler-effect-list li { margin: 2px 0; }
+.pool-chip.ruler-chip { white-space: normal; line-height: 1.45; }
 .character-create-btn, .character-confirm-btn { min-height: 52px; width: 100%; }
 .character-name { color: var(--accent-2); }
 .drawer-character { border-color: var(--accent-2); color: var(--accent-2); font-weight: bold; }
@@ -1323,7 +1334,14 @@ body.map-mode .target-line { font-size: 12px; }
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
-.alloc-label { flex: 0 0 44px; font-weight: bold; font-size: 15px; }
+.alloc-label { flex: 0 0 92px; font-weight: bold; font-size: 15px; line-height: 1.25; }
+.alloc-label small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: normal;
+}
 .modal .alloc-btn {
   width: 48px;
   flex: 0 0 48px;

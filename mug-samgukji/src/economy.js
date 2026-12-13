@@ -1,4 +1,5 @@
 // 내정 수급·시설 레벨업·징병·수련 비용 계산. 상태 객체를 읽기만 하는 순수 함수.
+import { rulerEffects } from './hero.js';
 
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
 export const TRAIN_COST_GOLD = 150;
@@ -35,7 +36,8 @@ export function farmRatePerHour(state) {
 }
 
 export function troopCap(state) {
-  return 1000 + 500 * (state.facilities.barracks - 1);
+  return 1000 + 500 * (state.facilities.barracks - 1) +
+    rulerEffects(state).troopCapBonus;
 }
 
 // 다음 레벨로 올리는 비용 (금)
@@ -46,10 +48,13 @@ export function facilityUpgradeCost(kind, currentLevel) {
   return Infinity;
 }
 
-export function facilityRateAt(kind, level) {
+export function facilityRateAt(kind, level, state) {
   if (kind === 'market') return Math.round(60 * Math.pow(1.35, level - 1));
   if (kind === 'farm') return Math.round(40 * Math.pow(1.35, level - 1));
-  if (kind === 'barracks') return 1000 + 500 * (level - 1);
+  if (kind === 'barracks') {
+    return 1000 + 500 * (level - 1) +
+      (state ? rulerEffects(state).troopCapBonus : 0);
+  }
   return 0;
 }
 
@@ -66,7 +71,8 @@ export function accrualFor(state, elapsedSeconds, capSeconds) {
 // ---------- 징병 제한: 틱 상한 + 도시별 인구 풀 + 대기열 ----------
 // 돈만으로 무한 징병이 되지 않게, 한 틱(5초)에 대기열에 넣을 수 있는 수와
 // 도시마다 시간이 지나 차오르는 징병 풀을 함께 둔다. 누르면 금·풀은 즉시
-// 빠지고 병력은 성 대기열에서 10명당 2초(틱마다 25명) 속도로 충원된다.
+// 빠지고 병력은 성 대기열에서 기본 10명당 2초(틱마다 25명) 속도로 충원된다.
+// 군주 통솔이 있으면 대기열 충원과 내 성 징병 풀 회복이 함께 빨라진다.
 export const RECRUIT_PER_TICK_CAP = 300;
 export const RECRUIT_QUEUE_PER_TICK = 25; // 틱(5초)마다 대기열에서 도착하는 병력
 export const RECRUIT_PER_SECOND = 5; // 10명당 2초
@@ -78,10 +84,18 @@ export function poolMaxFor(fortress) {
   return POOL_MAX_BY_TIER[fortress.tier] || 1000;
 }
 
-export function poolRegenPerTick(fortress) {
-  return poolMaxFor(fortress) * POOL_REGEN_RATE;
+export function recruitQueuePerTick(state) {
+  return Math.floor(RECRUIT_QUEUE_PER_TICK * rulerEffects(state).recruitMultiplier);
 }
 
-export function poolRegenPerMinute(fortress) {
-  return Math.round(poolRegenPerTick(fortress) * 12);
+export function recruitPerSecond(state) {
+  return recruitQueuePerTick(state) / 5;
+}
+
+export function poolRegenPerTick(fortress, multiplier) {
+  return poolMaxFor(fortress) * POOL_REGEN_RATE * (multiplier || 1);
+}
+
+export function poolRegenPerMinute(fortress, multiplier) {
+  return Math.round(poolRegenPerTick(fortress, multiplier) * 12);
 }

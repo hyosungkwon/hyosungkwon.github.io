@@ -1,4 +1,4 @@
-// 플레이어 오리지널 캐릭터와 부대 컨디션(사기·훈련도) 순수 로직.
+// 플레이어 군주 캐릭터와 부대 컨디션(사기·훈련도) 순수 로직.
 // state.js·war.js·ui.js가 함께 쓰며, 순환 import를 피하려고 이 파일은
 // 다른 모듈을 import하지 않는다.
 
@@ -13,6 +13,14 @@ export const CHARACTER_NAME_MAX = 8;
 export const CHARACTER_SKILLS = ['valor', 'charge', 'bulwark', 'strategy', 'logistics'];
 export const CHARACTER_TROOP_TYPES = ['infantry', 'cavalry', 'archer', 'strategist'];
 export const STAT_KEYS = ['force', 'wits', 'leadership'];
+// 군주는 부대에 직접 출정하지 않는다. 스탯은 아래 전역 효과로만 작용하며,
+// 장비까지 합친 실효 스탯도 120에서 잘라 성장만으로 밸런스가 깨지지 않게 한다.
+export const RULER_EFFECT_STAT_CAP = 120;
+export const RULER_TROOP_CAP_PER_LEADERSHIP = 4;
+export const RULER_RECRUIT_RATE_PER_LEADERSHIP = 0.002; // 통솔 1점당 +0.2%
+export const RULER_POWER_RATE_PER_FORCE = 0.0008; // 무력 1점당 +0.08%
+export const RULER_MARCH_RATE_PER_WITS = 0.002; // 지력 1점당 행군 +0.2%
+export const RULER_FAME_RATE_PER_WITS = 0.002; // 지력 1점당 명성 +0.2%
 
 export function sanitizeCharacterName(raw) {
   return String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
@@ -51,8 +59,8 @@ export function validateCharacterCreation(input) {
         : '초기 포인트를 ' + (spent - CHARACTER_POINT_POOL) + ' 초과했다.',
     };
   }
-  const skill = CHARACTER_SKILLS.includes(input && input.skill) ? input.skill : null;
-  if (!skill) return { ok: false, error: '특기를 하나 고르자.' };
+  // 군주는 특기·주력 병종으로 출정하지 않는다. 옛 세이브 호환용 필드만 기본값으로 둔다.
+  const skill = CHARACTER_SKILLS.includes(input && input.skill) ? input.skill : 'valor';
   const troopType = CHARACTER_TROOP_TYPES.includes(input && input.troopType)
     ? input.troopType : 'infantry';
   return { ok: true, name, stats, skill, troopType };
@@ -61,6 +69,7 @@ export function validateCharacterCreation(input) {
 export function createCharacterRecord(validated, now) {
   return {
     id: CHARACTER_KEY,
+    role: 'ruler',
     name: validated.name,
     stats: Object.assign({}, validated.stats),
     proficiency: { force: 0, wits: 0, leadership: 0 },
@@ -69,7 +78,7 @@ export function createCharacterRecord(validated, now) {
     merit: 0, // 누적 공훈
     level: 1,
     wins: 0, // 점령·방어 성공 횟수
-    losses: 0, // 부대 전멸·성 상실 횟수
+    losses: 0, // 내 부대 전멸·성 상실 횟수
     createdAt: now || Date.now(),
   };
 }
@@ -93,6 +102,7 @@ export function normalizeCharacter(raw) {
   const merit = Math.max(0, Math.floor(numOr(raw.merit, 0, 0, Number.MAX_SAFE_INTEGER)));
   return {
     id: CHARACTER_KEY,
+    role: 'ruler',
     name,
     stats,
     proficiency,
@@ -131,6 +141,67 @@ export function meritProgress(character) {
     remain: nextAt - merit,
     pct: Math.min(100, Math.round(((merit - currentAt) / (nextAt - currentAt)) * 100)),
   };
+}
+
+function cappedRulerStat(value) {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return Math.max(0, Math.min(RULER_EFFECT_STAT_CAP, n));
+}
+
+// 군주 전역 효과의 단일 계산 지점. state.equipment의 장착 보너스까지 합친
+// 실효 스탯을 쓰되, 표시와 실제 결산이 반드시 같은 값을 공유하게 한다.
+// 캐릭터가 없으면 모든 효과가 중립이다.
+export function rulerEffectiveStats(state) {
+  const character = state && state.character;
+  if (!character) return { force: 0, wits: 0, leadership: 0 };
+  const bonuses = { force: 0, wits: 0, leadership: 0 };
+  for (const item of (state.equipment || [])) {
+    if (!item || !item.equipped) continue;
+    const level = Math.max(0, Math.floor(item.level || 0));
+    for (const key of STAT_KEYS) {
+      const base = item.bonus && typeof item.bonus[key] === 'number'
+        ? item.bonus[key] : 0;
+      // 장비 강화 보너스는 state.js의 equipmentBonus와 같은 식(+20%/레벨).
+      bonuses[key] += Math.round(base * (1 + 0.2 * level));
+    }
+  }
+  const stats = {};
+  for (const key of STAT_KEYS) {
+    stats[key] = cappedRulerStat((character.stats[key] || 0) + bonuses[key]);
+  }
+  return stats;
+}
+
+export function rulerEffects(state) {
+  const stats = rulerEffectiveStats(state);
+  const recruitMultiplier = 1 + stats.leadership * RULER_RECRUIT_RATE_PER_LEADERSHIP;
+  const powerMultiplier = 1 + stats.force * RULER_POWER_RATE_PER_FORCE;
+  const marchSpeedMultiplier = 1 + stats.wits * RULER_MARCH_RATE_PER_WITS;
+  const fameMultiplier = 1 + stats.wits * RULER_FAME_RATE_PER_WITS;
+  return {
+    hasRuler: Boolean(state && state.character),
+    stats,
+    troopCapBonus: Math.floor(stats.leadership * RULER_TROOP_CAP_PER_LEADERSHIP),
+    recruitMultiplier,
+    recruitBonusPct: (recruitMultiplier - 1) * 100,
+    poolRegenMultiplier: recruitMultiplier,
+    powerMultiplier,
+    powerBonusPct: (powerMultiplier - 1) * 100,
+    marchSpeedMultiplier,
+    marchBonusPct: (marchSpeedMultiplier - 1) * 100,
+    // 집결 대기는 틱 단위라 임계값으로 줄인다: 기본 15초 → 지력 70에서 10초,
+    // 지력 100에서 5초. 그 이상 올려도 5초 아래로는 내려가지 않는다.
+    rallyWaitTicks: stats.wits >= 100 ? 1 : stats.wits >= 70 ? 2 : 3,
+    fameMultiplier,
+    fameBonusPct: (fameMultiplier - 1) * 100,
+  };
+}
+
+// 명성 획득 보정. 표시되는 획득량과 실제 지급량이 같도록 반올림 결과를 쓴다.
+export function fameGain(state, amount) {
+  const base = Math.max(0, Math.floor(amount || 0));
+  if (base <= 0) return 0;
+  return Math.max(base, Math.round(base * rulerEffects(state).fameMultiplier));
 }
 
 // 공훈을 더하고 레벨이 오르면 가장 낮은 능력치 +1(상한 100).

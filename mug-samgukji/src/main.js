@@ -104,7 +104,7 @@ function pickFaction(factionId) {
   save();
   render();
   showBanner(FACTION_INFO[factionId].name + '군으로 시작했다. 지도를 보고 병력을 보내자.');
-  // 새 게임은 세력 선택 직후 오리지널 캐릭터 생성으로 유도한다(나중에 하기 가능).
+  // 새 게임은 세력 선택 직후 군주 생성으로 유도한다(나중에 하기 가능).
   maybePromptCharacterCreation(true);
 }
 
@@ -164,7 +164,7 @@ async function boot() {
       announceTraining(summary.trainingCompleted);
     }
     save();
-    // 캐릭터 없는 기존 세이브는 접속 시 생성 화면으로 유도한다.
+    // 군주 없는 기존 세이브는 접속 시 생성 화면으로 유도한다.
     // '나중에 하기'를 고른 적이 있으면 다시 띄우지 않고 게임을 막지 않는다.
     maybePromptCharacterCreation(false);
   }
