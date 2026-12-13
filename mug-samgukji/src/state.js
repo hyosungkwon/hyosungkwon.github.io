@@ -40,6 +40,7 @@ import {
   newUnitCondition, normalizeCharacter, normalizeUnitCondition,
   validateCharacterCreation,
 } from './hero.js';
+import { subjectParticle, topicParticle } from './text.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
@@ -452,7 +453,8 @@ export function normalizeState(raw, data, now) {
   if (characterRawUnits.length > 0 && s.character) {
     const replacementName = migratedEntries.length > 0
       ? generalDisplayName(data, migratedEntries[0].replacement) : null;
-    s.homeLog.push(s.character.name + '은(는) 이제 군주로 전체 부대를 지휘한다.' +
+    s.homeLog.push(s.character.name + topicParticle(s.character.name) +
+      ' 이제 군주로 전체 부대를 지휘한다.' +
       (replacementName
         ? ' 맡던 부대는 ' + replacementName + '에게 넘겼다.'
         : returnedCharacterTroops > 0
@@ -687,7 +689,8 @@ export function createCharacter(state, input, now) {
   state.character = createCharacterRecord(validated, now);
   state.characterDeferred = false;
   pushHomeLog(state, state.character.name +
-    '이(가) 군주로 즉위했다. 이제 전체 부대와 징병을 지휘한다.');
+    subjectParticle(state.character.name) +
+    ' 군주로 즉위했다. 이제 전체 부대와 징병을 지휘한다.');
   return { ok: true, character: state.character, unit: null };
 }
 
@@ -723,7 +726,7 @@ export function grantEventGeneralReward(state, data, rng) {
   const added = addGeneralCopy(state, picked);
   pushHomeLog(state, '이벤트 토벌 보상으로 ' + picked.name +
     (added.duplicate ? ' 복사본을 얻었다 (보유 ×' + added.copies + ').'
-      : subjectOf(picked.name) + ' 막하에 들었다.'));
+      : subjectParticle(picked.name) + ' 막하에 들었다.'));
   return {
     general: picked, record: added.record,
     duplicate: added.duplicate, copies: added.copies,
@@ -749,7 +752,7 @@ export function starUpGeneral(state, data, key) {
   const need = starUpCost(record);
   const g = data.generals.find((x) => x.id === record.id);
   const name = g ? g.name : record.id;
-  if (need === null) return { ok: false, error: name + '은(는) 이미 ★5 최고 별이다.' };
+  if (need === null) return { ok: false, error: name + topicParticle(name) + ' 이미 ★5 최고 별이다.' };
   const spare = (record.copies || 1) - 1;
   if (spare < need) {
     return {
@@ -787,16 +790,10 @@ export function recruitGeneral(state, data, generalId) {
   pushHomeLog(state, added.duplicate
     ? g.name + ' 중복 등용! 보유 ×' + added.copies +
       ' — 별 올리기 재료로 쌓였다.'
-    : g.name + subjectOf(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
+    : g.name + subjectParticle(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
   return {
     ok: true, general: g, duplicate: added.duplicate, copies: added.copies,
   };
-}
-
-function subjectOf(name) {
-  const last = String(name).charCodeAt(String(name).length - 1);
-  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '이' : '가';
-  return '이(가)';
 }
 
 // ---------- 장비 ----------
@@ -825,7 +822,7 @@ export function breakthroughEquipment(state, itemId) {
   if (!item) return { ok: false, error: '없는 장비다.' };
   const need = breakthroughCost(item);
   if (need === null) {
-    return { ok: false, error: item.name + '은(는) 이미 돌파 최고 단계다.' };
+    return { ok: false, error: item.name + topicParticle(item.name) + ' 이미 돌파 최고 단계다.' };
   }
   const spare = (item.copies || 1) - 1;
   if (spare < need) {

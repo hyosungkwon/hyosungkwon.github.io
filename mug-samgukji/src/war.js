@@ -20,6 +20,10 @@ import {
   UNIT_REST_MORALE_GAIN, UNIT_REST_TICKS, UNIT_REST_TRAINING_COST,
   UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN, UNIT_TRAIN_MORALE_COST,
 } from './hero.js';
+import {
+  directionParticle, objectParticle, subjectParticle, topicParticle,
+} from './text.js';
+export { subjectParticle };
 
 export const TICK_SECONDS = 5;
 
@@ -278,12 +282,6 @@ export const BASE_MOVE_COST_GOLD = 500;
 export const BASE_MOVE_COOLDOWN_TICKS = 120; // 10분
 export const BASE_POOL_REGEN_BONUS = 1.25;
 export const BASE_QUEUE_BONUS = 1.25;
-
-export function subjectParticle(name) {
-  const last = String(name).charCodeAt(String(name).length - 1);
-  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 !== 0 ? '이' : '가';
-  return '이(가)';
-}
 
 function fmt(n) {
   return Math.floor(n).toLocaleString('ko-KR');
@@ -669,8 +667,10 @@ export function movePlayerBase(state, data, castleId) {
   state.baseMoveCooldownUntilTick = state.war.tickCount + BASE_MOVE_COOLDOWN_TICKS;
   const events = [];
   pushLog(state, events, '거점을 ' + (previous ? previous.name : '이전 거점') +
-    '에서 ' + fortress.name + '으로 옮겼다. 징병 기본 도시와 철수 복귀 지점이 ' +
-    fortress.name + '이(가) 되고, 이 성의 징병 풀 회복·대기열 충원이 25% 빨라진다.', true);
+    '에서 ' + fortress.name + directionParticle(fortress.name) +
+    ' 옮겼다. 징병 기본 도시와 철수 복귀 지점이 ' +
+    fortress.name + subjectParticle(fortress.name) +
+    ' 되고, 이 성의 징병 풀 회복·대기열 충원이 25% 빨라진다.', true);
   events.push({ type: 'banner', text: '🏠 거점 이동: ' + fortress.name });
   return { ok: true, castleId, events };
 }
@@ -1014,7 +1014,7 @@ const CHAT_LINES = {
   ],
   target: [
     '다음은 {castle}이다. 각자 병력을 보내라.',
-    '{castle}을(를) 노린다. 집결을 서둘러라.',
+    '{castle}{obj} 노린다. 집결을 서둘러라.',
     '타겟은 {castle}. 성문이 열릴 때까지 밀어붙이자.',
   ],
 };
@@ -1289,14 +1289,19 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
     station = resetUnitStation(state, data, unit.id, station);
   }
   if (unit && unitMarch(state, unit.id)) {
-    return { ok: false, error: ref.name + '은(는) 행군 중이다. 회군시키거나 도착을 기다리자.' };
+    return {
+      ok: false,
+      error: ref.name + topicParticle(ref.name) +
+        ' 행군 중이다. 회군시키거나 도착을 기다리자.',
+    };
   }
   const elsewhere = generalCastleId(state, data, ref.memberId);
   if (elsewhere && elsewhere !== castleId) {
     const other = data.fortresses.find((f) => f.id === elsewhere);
     return {
       ok: false,
-      error: ref.name + '은(는) ' + (other ? other.name : '다른 성') +
+      error: ref.name + topicParticle(ref.name) + ' ' +
+        (other ? other.name : '다른 성') +
         '에 배치돼 있다. 먼저 철수시키자.',
     };
   }
@@ -1308,10 +1313,11 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
     .find((m) => m.to !== castleId);
   if (reinforcementElsewhere) {
     const other = data.fortresses.find((f) => f.id === reinforcementElsewhere.to);
+    const otherName = other ? other.name : '다른 성';
     return {
       ok: false,
-      error: ref.name + ' 충원 병력이 ' + (other ? other.name : '다른 성') +
-        '으로 가는 중이다. 도착하거나 철수한 뒤 다시 보내자.',
+      error: ref.name + ' 충원 병력이 ' + otherName + directionParticle(otherName) +
+        ' 가는 중이다. 도착하거나 철수한 뒤 다시 보내자.',
     };
   }
   const initialPlan = marchPlan(state, data, faction, station, castleId, ref.troopType);
@@ -1443,9 +1449,10 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
     const originFortress = data.fortresses.find((f) => f.id === supplyPlan.origin);
     const arriveSeconds = supplyPlan.ticks * TICK_SECONDS;
     if (unit && current.castleId !== castleId) unit.station = castleId;
+    const originName = originFortress ? originFortress.name : '공급 거점';
     pushLog(state, events, ref.name + ' 증원 병력 ' + fmt(troops) + '명이 ' +
-      (originFortress ? originFortress.name : '공급 거점') + '을(를) 떠나 ' +
-      fortress.name + '으로 향한다. 약 ' + arriveSeconds +
+      originName + objectParticle(originName) + ' 떠나 ' +
+      fortress.name + directionParticle(fortress.name) + ' 향한다. 약 ' + arriveSeconds +
       '초 뒤 합류한다(지금 집결 ' + fmt(current.deployed) + '명 · 편성 목표 ' +
       fmt(targetSize) + '명).');
     return {
@@ -1540,11 +1547,16 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   state.war.marches.push(march);
   const stationFortress = data.fortresses.find((f) => f.id === station);
   const arriveSeconds = (march.arriveAtTick - tick) * TICK_SECONDS;
+  const stationName = stationFortress ? stationFortress.name : '';
   pushLog(state, events, mode === 'rally'
-    ? ref.name + ' 병력 ' + fmt(troops) + '명이 ' + (stationFortress ? stationFortress.name : '') +
-      '을(를) 떠나 ' + fortress.name + '으로 집결 진격을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.'
-    : ref.name + ' 병력 ' + fmt(troops) + '명이 ' + (stationFortress ? stationFortress.name : '') +
-      '을(를) 떠나 ' + fortress.name + '으로 급행 행군을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.');
+    ? ref.name + ' 병력 ' + fmt(troops) + '명이 ' +
+      (stationName ? stationName + objectParticle(stationName) + ' 떠나 ' : '') +
+      fortress.name + directionParticle(fortress.name) +
+      ' 집결 진격을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.'
+    : ref.name + ' 병력 ' + fmt(troops) + '명이 ' +
+      (stationName ? stationName + objectParticle(stationName) + ' 떠나 ' : '') +
+      fortress.name + directionParticle(fortress.name) +
+      ' 급행 행군을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.');
   return { ok: true, troops, grainCost, events, march, arriveTicks: march.arriveAtTick - tick };
 }
 
@@ -1610,7 +1622,8 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
         ? march.blockedReason + ' — 회군 먼저' : '행군 중 — 회군 먼저';
     } else if (reinforcementElsewhere) {
       const other = data.fortresses.find((f) => f.id === reinforcementElsewhere.to);
-      blocked = (other ? other.name : '다른 성') + '으로 충원 중 — 도착·철수 먼저';
+      const otherName = other ? other.name : '다른 성';
+      blocked = otherName + directionParticle(otherName) + ' 충원 중 — 도착·철수 먼저';
     }
     else if (at && at !== castleId) {
       const other = data.fortresses.find((f) => f.id === at);
@@ -1846,9 +1859,11 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
     const station = data.fortresses.find((f) => f.id === stationId);
     const target = data.fortresses.find((f) => f.id === march.to);
     const events = [];
-    pushLog(state, events, march.name + '이(가) ' + (target ? target.name : '목표 성') +
+    const stationName = station ? station.name : '아군 성';
+    pushLog(state, events, march.name + subjectParticle(march.name) + ' ' +
+      (target ? target.name : '목표 성') +
       ' 행군을 멈추고 회군했다. 병력 ' + fmt(march.troops + recalled) + '명이 ' +
-      (station ? station.name : '아군 성') + '으로 돌아와 영지 병력에 합쳐졌다.');
+      stationName + directionParticle(stationName) + ' 돌아와 영지 병력에 합쳐졌다.');
     return { ok: true, returned: march.troops + recalled, events, recalled: true };
   }
   const memberId = 'unit:' + unitId;
@@ -1961,7 +1976,8 @@ export function setFactionTarget(state, data, castleId) {
       ? ' 지금 세력원 ' + joined.memberCount + '명·병력 ' +
         fmt(joined.memberTroops) + '명이 집결해 있다.'
       : ''));
-  pushLog(state, events, '세력 타겟이 ' + fortress.name + '으로 정해졌다. 전령이 각 부대로 달려 나간다.', true);
+  pushLog(state, events, '세력 타겟이 ' + fortress.name +
+    directionParticle(fortress.name) + ' 정해졌다. 전령이 각 부대로 달려 나간다.', true);
   return { ok: true, events, participation: joined };
 }
 
@@ -2060,7 +2076,8 @@ function processSupportRequests(state, data, events, quiet, rng) {
   if (!fortress || !castle) { finish(null); return; }
   const joinedCount = req.joinedMemberIds.length;
   if (req.kind === 'attack' && castle.owner === state.playerFaction) {
-    finish('지원 요청한 ' + fortress.name + '을(를) 얻었다. 참여한 세력원 ' +
+    finish('지원 요청한 ' + fortress.name + objectParticle(fortress.name) +
+      ' 얻었다. 참여한 세력원 ' +
       joinedCount + '명, 명성 +' + req.fameEarned + '.');
     return;
   }
@@ -2104,9 +2121,10 @@ function processSupportRequests(state, data, events, quiet, rng) {
     }
     pushChat(state, events, member.name, req.kind === 'defense'
       ? fortress.name + ' 수비를 돕겠다. 지금 간다.'
-      : '지원 요청을 받았다. ' + fortress.name + '으로 간다.');
+      : '지원 요청을 받았다. ' + fortress.name + directionParticle(fortress.name) + ' 간다.');
     pushLog(state, events, '📣 ' + member.name + subjectParticle(member.name) +
-      ' 지원 요청에 응해 ' + fortress.name + '으로 병력 ' + fmt(troops) +
+      ' 지원 요청에 응해 ' + fortress.name + directionParticle(fortress.name) +
+      ' 병력 ' + fmt(troops) +
       '명을 보냈다. 약 ' + (dispatched.arriveTicks * TICK_SECONDS) +
       '초 뒤 도착한다. 명성 +' + gainedFame + '.', true);
     if (!quiet) {
@@ -2152,7 +2170,8 @@ export function promoteRank(state, data) {
   state.rank += 1;
   observeState(state);
   const events = [];
-  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')으로 올랐다. 깃발이 한 단계 높아졌다.', true);
+  pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')' +
+    directionParticle(next.name) + ' 올랐다. 깃발이 한 단계 높아졌다.', true);
   const leader = leaderOf(data, state.playerFaction);
   if (leader) {
     pushChat(state, events, leader.name, next.name + '의 자리에 오르다니, 기대가 크다.');
@@ -2201,10 +2220,13 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   const leader = leaderOf(data, faction);
   if (faction === state.playerFaction) {
     pushLog(state, events,
-      '세력 타겟이 ' + fortress.name + '으로 옮겨졌다. 북소리가 방향을 바꾼다.', true);
+      '세력 타겟이 ' + fortress.name + directionParticle(fortress.name) +
+      ' 옮겨졌다. 북소리가 방향을 바꾼다.', true);
     if (!quiet && leader) {
       pushChat(state, events, leader.name,
-        pickLine(CHAT_LINES.target).replace('{castle}', fortress.name));
+        pickLine(CHAT_LINES.target)
+          .replace('{castle}', fortress.name)
+          .replace('{obj}', objectParticle(fortress.name)));
     }
   }
 }
@@ -2274,7 +2296,7 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
     const origin = data.fortresses.find((f) => f.id === plan.origin);
     pushLog(state, events, member.name + subjectParticle(member.name) +
       ' 병력 ' + fmt(troops) + '명을 이끌고 ' +
-      (origin ? origin.name + '을(를) 떠나 ' : '') + fortress.name +
+      (origin ? origin.name + objectParticle(origin.name) + ' 떠나 ' : '') + fortress.name +
       (defending ? ' 수성으로 향한다. 약 ' : ' 공략으로 향한다. 약 ') +
       (plan.ticks * TICK_SECONDS) + '초 뒤 도착한다.');
   }
@@ -2436,7 +2458,8 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, winner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + '을(를) 얻었다. ' + pickLine(CHAT_LINES.capture));
+        fortress.name + objectParticle(fortress.name) + ' 얻었다. ' +
+        pickLine(CHAT_LINES.capture));
     }
     const cheer = randomAllyChat(state, data, CHAT_LINES.capture);
     if (cheer && Math.random() < 0.6) pushChat(state, events, cheer.who, cheer.text);
@@ -2445,7 +2468,8 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const leader = leaderOf(data, previousOwner);
     if (leader) {
       pushChat(state, events, leader.name,
-        fortress.name + '을(를) 내줬다. ' + pickLine(CHAT_LINES.loss));
+        fortress.name + objectParticle(fortress.name) + ' 내줬다. ' +
+        pickLine(CHAT_LINES.loss));
     }
   }
   if (winner === state.playerFaction) {
@@ -2514,19 +2538,23 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     state.winStreak = 0;
     state.record.losses = (state.record.losses || 0) + 1;
     recordMetaEvent(state, 'loss');
-    events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
+    events.push({
+      type: 'banner',
+      text: fortress.name + objectParticle(fortress.name) + ' 빼앗겼다…',
+    });
     events.push({ type: 'sound', name: 'defeat' });
     if (ownedCastleIds(state, data, state.playerFaction).length === 0) {
       addTroopsWithReserve(state, 800);
       const home = data.fortresses.find(
         (f) => f.id === FACTION_INFO[state.playerFaction].home);
+      const homeName = home ? home.name : '본거지';
       pushLog(state, events,
         '모든 성을 잃었다. 그러나 흩어졌던 병사 800명이 다시 모였다. ' +
-        (home ? home.name : '본거지') + '부터 되찾자.', true);
+        homeName + '부터 되찾자.', true);
       const leader = leaderOf(data, state.playerFaction);
       if (!quiet && leader) {
         pushChat(state, events, leader.name,
-          '아직 끝나지 않았다. ' + (home ? home.name : '본거지') + '으로 다시 간다.');
+          '아직 끝나지 않았다. ' + homeName + directionParticle(homeName) + ' 다시 간다.');
       }
     }
   }
@@ -2656,7 +2684,11 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name +
         ' 앞에서 무너졌다. 깃발이 진흙에 떨어진다.' + moraleNote, true);
-      events.push({ type: 'banner', text: fortress.name + '에서 ' + fallen.name + '이(가) 전멸했다.' });
+      events.push({
+        type: 'banner',
+        text: fortress.name + '에서 ' + fallen.name +
+          subjectParticle(fallen.name) + ' 전멸했다.',
+      });
     } else if (!quiet && watched) {
       pushLog(state, events,
         fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name + ' 앞에서 무너졌다.');
@@ -2818,7 +2850,8 @@ function processWeeklyEventBattle(state, data, events, quiet) {
           ' 전투에서 무너졌다.' + moraleNote, true);
         events.push({
           type: 'banner',
-          text: definition.name + '에서 ' + c.name + '이(가) 전멸했다.',
+          text: definition.name + '에서 ' + c.name +
+            subjectParticle(c.name) + ' 전멸했다.',
         });
       } else if (!quiet) {
         pushLog(state, events,
@@ -2883,7 +2916,8 @@ function briefingChat(state, data, events) {
   const target = targetId ? data.fortresses.find((f) => f.id === targetId) : null;
   let text = '전황 보고. 우리 성 ' + owned.length + '곳';
   if (threatened.length > 0) {
-    text += ', ' + threatened.map((f) => f.name).join('·') + '이(가) 공격받고 있다';
+    const names = threatened.map((f) => f.name).join('·');
+    text += ', ' + names + subjectParticle(names) + ' 공격받고 있다';
   }
   if (target) text += '. 타겟은 ' + target.name + '이다';
   text += '.';
@@ -2974,7 +3008,8 @@ function tryRerouteMarch(state, data, march, events, quiet) {
   march.blockedReason = '';
   if (!quiet) {
     const target = data.fortresses.find((f) => f.id === march.to);
-    pushLog(state, events, march.name + '이(가) 끊긴 길을 피해 ' +
+    pushLog(state, events, march.name + subjectParticle(march.name) +
+      ' 끊긴 길을 피해 ' +
       newPath.map((id) => {
         const f = data.fortresses.find((x) => x.id === id);
         return f ? f.name : id;
@@ -3009,7 +3044,8 @@ function processMarchList(state, data, events, quiet, listName) {
       march.arriveAtTick += 1;
       if (march.rallyDepartAtTick) march.rallyDepartAtTick += 1;
       if (!quiet && !wasBlocked) {
-        pushLog(state, events, march.name + '이(가) ' + march.blockedReason + '.', true);
+        pushLog(state, events, march.name + subjectParticle(march.name) +
+          ' ' + march.blockedReason + '.', true);
       }
       remaining.push(march);
       continue;
@@ -3018,7 +3054,8 @@ function processMarchList(state, data, events, quiet, listName) {
       march.phase = 'march';
       march.blockedReason = '';
       if (!quiet) {
-        pushLog(state, events, march.name + '이(가) 길이 열려 다시 행군한다.', true);
+        pushLog(state, events, march.name + subjectParticle(march.name) +
+          ' 길이 열려 다시 행군한다.', true);
       }
     }
     // 1구간(집결지까지) 도착 → 집결 대기
@@ -3028,7 +3065,7 @@ function processMarchList(state, data, events, quiet, listName) {
       setUnitStation(state, march.unitId, march.rally);
       const rallyFortress = fortressOf(march.rally);
       if (!quiet) {
-        pushLog(state, events, march.name + '이(가) ' +
+        pushLog(state, events, march.name + subjectParticle(march.name) + ' ' +
           (rallyFortress ? rallyFortress.name : '집결지') +
           '에 도착해 집결을 기다린다. 출발까지 ' +
           Math.max(0, (march.rallyDepartAtTick - tick) * TICK_SECONDS) + '초.');
@@ -3050,8 +3087,10 @@ function processMarchList(state, data, events, quiet, listName) {
         march.arriveAtTick = march.legEndTick;
         if (!quiet && leg2Steps > 0) {
           const target = fortressOf(march.to);
-          pushLog(state, events, march.name + '이(가) 집결을 마치고 ' +
-            (target ? target.name : '목표 성') + '으로 함께 출발했다.');
+          const targetName = target ? target.name : '목표 성';
+          pushLog(state, events, march.name + subjectParticle(march.name) +
+            ' 집결을 마치고 ' +
+            targetName + directionParticle(targetName) + ' 함께 출발했다.');
         }
       }
     }

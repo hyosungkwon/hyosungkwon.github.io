@@ -18,6 +18,7 @@ import {
   render, replaceState, showBanner, showFactionSelect, tickUi,
 } from './ui.js';
 import { playSound, setSoundEnabled } from './audio.js';
+import { directionParticle, topicParticle } from './text.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
 
@@ -41,7 +42,8 @@ function announceTraining(completed) {
     showBanner(who + STAT_NAMES[completed.stat] + ' +1! 이제 ' +
       completed.value + '이다.');
   } else if (completed.capped) {
-    showBanner(who + STAT_NAMES[completed.stat] + '은(는) 상한에 닿아 더 오르지 않는다.');
+    const statName = STAT_NAMES[completed.stat];
+    showBanner(who + statName + topicParticle(statName) + ' 상한에 닿아 더 오르지 않는다.');
   } else {
     showBanner(who + STAT_NAMES[completed.stat] + ' 숙련도가 올랐다.');
   }
@@ -65,8 +67,9 @@ function rollWeeklyEvent(now) {
   if (!result.changed) return false;
   const definition = weeklyEventDefinition(result.event.id);
   const fortress = data.fortresses.find((f) => f.id === result.event.castleId);
+  const destName = fortress ? fortress.name : '지도';
   showBanner(definition.icon + ' 주간 이벤트 ' + definition.name + ' 시작! ' +
-    (fortress ? fortress.name : '지도') + '으로 부대를 보내자.');
+    destName + directionParticle(destName) + ' 부대를 보내자.');
   return true;
 }
 
@@ -135,8 +138,7 @@ function pickFaction(factionId) {
   save();
   render();
   showBanner(FACTION_INFO[factionId].name + '군으로 시작했다. 지도를 보고 병력을 보내자.');
-  // 새 게임은 세력 선택 직후 군주 생성으로 유도한다(나중에 하기 가능).
-  maybePromptCharacterCreation(true);
+  // 첫 화면은 지도를 바로 보여주고, 첫 파견 뒤 군주 만들기를 권유한다.
 }
 
 async function boot() {
@@ -205,9 +207,11 @@ async function boot() {
       announceTraining(summary.trainingCompleted);
     }
     save();
-    // 군주 없는 기존 세이브는 접속 시 생성 화면으로 유도한다.
+    // 군주 없는 기존 세이브는 첫 파견을 마친 뒤 접속 시 한 번 생성 화면으로 유도한다.
     // '나중에 하기'를 고른 적이 있으면 다시 띄우지 않고 게임을 막지 않는다.
-    maybePromptCharacterCreation(false);
+    if (state.uxProgress && state.uxProgress.dispatched) {
+      maybePromptCharacterCreation(false);
+    }
   }
   lastTick = Date.now();
   setInterval(tick, 1000);

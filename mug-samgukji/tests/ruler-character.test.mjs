@@ -106,13 +106,22 @@ check('통솔이 병력 상한·징병 충원·도시 풀 회복을 높인다', 
   assert.equal(
     poolRegenPerMinute(home, rulerEffects(state).poolRegenMultiplier), 77);
 
+  // 거점(건업)은 대기열 충원 +25% 보너스가 붙는다: floor(28 * 1.25) = 35.
+  // 일반 아군 성(회계)은 보너스 없이 28/틱이다.
   state.troops = 0;
   state.war.castles.geoneop.recruitQueue = 100;
   state.war.castles.geoneop.recruitPool = 0;
   ticks(state, 1);
-  assert.equal(state.troops, 28);
-  assert.equal(state.war.castles.geoneop.recruitQueue, 72);
+  assert.equal(state.troops, 35);
+  assert.equal(state.war.castles.geoneop.recruitQueue, 65);
   assert.ok(state.war.castles.geoneop.recruitPool > 0);
+
+  state.troops = 0;
+  state.war.castles.geoneop.recruitQueue = 0;
+  state.war.castles.hoegye.recruitQueue = 100;
+  ticks(state, 1);
+  assert.equal(state.troops, 28);
+  assert.equal(state.war.castles.hoegye.recruitQueue, 72);
 });
 
 check('무력 전역 배율이 예상 전투력과 실제 피해 계산에 함께 쓰인다', () => {

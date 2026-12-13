@@ -6,6 +6,10 @@ import {
   playerTroopTotals, settleWar, unitCurrentTroops,
 } from '../src/war.js';
 import { settleReserveTroops, troopCap } from '../src/economy.js';
+import {
+  directionParticle, josa, objectParticle, subjectParticle, topicParticle,
+  withParticle,
+} from '../src/text.js';
 
 const load = (name) => JSON.parse(
   readFileSync(new URL('../data/' + name, import.meta.url)));
@@ -218,6 +222,119 @@ check('UI 진입점: 메뉴·빠른 징병·편성 슬라이더·장수 구역�
   assert.doesNotMatch(ui, /즉시 합류|바로 합류|이 성에 머무는 중/);
   assert.match(css, /map-focus/);
   assert.match(css, /minmax\(0, 1fr\)/);
+});
+
+check('장수단 카드: 텍스트 열 폭 보장 그리드와 한국어 줄바꿈', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  // 별 올리기 버튼이 텍스트 열을 한 글자 폭으로 눌러버리던 한 줄 flex를
+  // 초상화+텍스트 / 전체 폭 버튼 그리드로 바꿨는지 확인한다.
+  assert.match(css, /\.general-row:not\(\.stacked\) \{[^}]*display: grid/);
+  assert.match(css, /grid-template-columns: 58px minmax\(160px, 1fr\)/);
+  assert.match(css, /grid-template-areas: "portrait main" "actions actions"/);
+  assert.match(css, /body \{ word-break: keep-all; overflow-wrap: break-word; \}/);
+  assert.match(css, /\.equipment-row, \.gacha-result \{[^}]*display: grid/);
+  assert.match(css, /\.mission-row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/);
+  assert.match(css, /\.unit-chip \{[^}]*min-width: 168px/);
+  assert.match(sw, /mug-samgukji-v21/);
+  // 배포 후 옛 CSS가 남지 않게: 코드 파일 네트워크 우선, 설치 시 HTTP
+  // 캐시 우회, index 버전 쿼리, 새 워커 활성화 시 자동 새로고침.
+  assert.match(sw, /cache: 'reload'/);
+  assert.match(sw, /cache: 'no-cache'/);
+  assert.match(sw, /\.\/src\/text\.js/);
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /styles\.css\?v=21/);
+  assert.match(html, /src\/main\.js\?v=21/);
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /updateViaCache: 'none'/);
+  assert.match(main, /controllerchange/);
+});
+
+check('P1-1: 밝은 크림 배경 글자색 상속 제거 (어두운 테마 고대비)', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  // 기존에 #f3e9d7 글자와 겹쳐 안 보이던 크림색 배경 5곳이 제거됐는지 확인한다.
+  assert.doesNotMatch(css, /#fff8df|#fffaf0|#f4ead2|#f7ecd2|#ffe9ad/i);
+  assert.match(css, /\.next-goal \{[^}]*color: var\(--text\)/);
+  assert.match(css, /\.unit-size-controls \{[^}]*color: var\(--text\)/);
+  assert.match(css, /\.troop-status-grid span \{[^}]*color: var\(--muted\)/);
+  assert.match(css, /\.general-section-btn\.selected \{[^}]*color: #fff3c4/);
+});
+
+check('P1-2: 한국어 조사 유틸과 하드코딩·괄호 조사 전수 정리', () => {
+  assert.equal(directionParticle('성도'), '로');
+  assert.equal(directionParticle('신야'), '로');
+  assert.equal(directionParticle('건업'), '으로');
+  assert.equal(directionParticle('장안'), '으로');
+  assert.equal(directionParticle('서울'), '로');
+  assert.equal(directionParticle('도독(都督)'), '으로');
+  assert.equal(directionParticle('태수(太守)'), '로');
+  assert.equal(subjectParticle('관우'), '가');
+  assert.equal(subjectParticle('황충'), '이');
+  assert.equal(subjectParticle('1부대 (황충)'), '이');
+  assert.equal(topicParticle('무력'), '은');
+  assert.equal(topicParticle('지력'), '은');
+  assert.equal(objectParticle('성도'), '를');
+  assert.equal(objectParticle('허창'), '을');
+  assert.equal(objectParticle('1,000'), '을');
+  assert.equal(objectParticle('2'), '를');
+  assert.equal(withParticle('유비'), '와');
+  assert.equal(withParticle('조조'), '와');
+  assert.equal(withParticle('관우'), '와');
+  assert.equal(withParticle('장비'), '와');
+  assert.equal(withParticle('황충'), '과');
+  assert.equal(josa('성도', '로/으로'), '성도로');
+  assert.equal(josa('건업', '로/으로'), '건업으로');
+
+  for (const file of ['main.js', 'state.js', 'war.js', 'ui.js']) {
+    const src = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
+    const codeLines = src.split(/\r?\n/).filter((l) => !l.trim().startsWith('//'));
+    const joined = codeLines.join('\n');
+    assert.doesNotMatch(joined, /은\(는\)|을\(를\)|이\(가\)|과\(와\)|으로\(로\)|로\(으로\)/,
+      file + '에 괄호 표기 조사가 남아 있으면 안 된다');
+    assert.doesNotMatch(joined, /['"]으로\b/,
+      file + '에 하드코딩된 "으로" 연결이 남아 있으면 안 된다');
+  }
+});
+
+check('P1-3·P1-4·P2: 지도 기본 확대·행군 라벨 클램프·모달/토스트/탭/카드 정리', () => {
+  const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  // P1-3: 기본 150% 확대, 캔버스 최소 248px (map-mode 특이성 반영), 가장자리 클래스
+  assert.match(ui, /let mapZoomLevel = 1;/);
+  assert.match(css, /body\.map-mode \.map-wrap \{ min-height: 248px/);
+  assert.match(ui, /edge-left/);
+  assert.match(css, /\.map-head \{[^}]*flex-wrap: nowrap/);
+  // P1-4: 행군·집결 라벨 안쪽 정렬 및 스태거·말줄임
+  assert.match(ui, /align-left/);
+  assert.match(ui, /flip-down/);
+  assert.match(ui, /--stagger:/);
+  assert.match(css, /\.march-dot \{[^}]*max-width: 148px/);
+  assert.match(css, /\.rally-label \{[^}]*max-width: 196px/);
+  // P2-1: 모달 상단 고정 ✕ 닫기와 하단 여백, ESC 닫기
+  assert.match(ui, /class="modal-close"/);
+  assert.match(ui, /event\.key !== 'Escape'/);
+  assert.match(css, /\.modal \{[^}]*padding: 14px 16px 32px/);
+  // P2-2: 토스트 하단 1줄 말줄임 + pointer-events: none + 중복 방지
+  assert.match(css, /#banner \{[^}]*pointer-events: none/);
+  assert.match(css, /#banner \{[^}]*text-overflow: ellipsis/);
+  assert.match(ui, /onceKey/);
+  // P2-3: 세력 선택 직후 군주 모달 자동 팝업 제거
+  assert.doesNotMatch(main, /maybePromptCharacterCreation\(true\)/);
+  // P2-4: 안내 카드는 지도 카드 아래로 이동
+  assert.ok(ui.indexOf('</section>\' +\n    guideCardHtml()') !== -1 ||
+    ui.indexOf('</section>\' +\r\n    guideCardHtml()') !== -1,
+    '안내 카드는 지도 카드 아래에 있어야 한다');
+  // P2-6: 이벤트 띠 부제 줄바꿈 허용
+  assert.match(css, /\.event-strip-sub \{[^}]*white-space: normal/);
+  // P2-7: 하단 탭 배지 절대 배치
+  assert.match(css, /\.tab-badge \{[^}]*position: absolute/);
+  assert.match(ui, /class="tab-badge"/);
+  // P2-8, P2-9: 등용 카드 컴팩트/자세히 토글 및 징병 도움말 접기
+  assert.match(ui, /toggle-recruit-detail/);
+  assert.match(ui, /toggle-recruit-help/);
+  // P2-10: 세력 선택 카드 부제 행간
+  assert.match(css, /\.faction-card-sub \{[^}]*line-height: 1\.45/);
 });
 
 console.log(passed + ' ui/playtest fix checks passed');
