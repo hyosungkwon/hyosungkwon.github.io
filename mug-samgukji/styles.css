@@ -1925,3 +1925,95 @@ body.map-mode .offline-card .muted { display: block; }
   .map-wrap { min-height: 198px; }
   .map-focus .map-wrap { min-height: 298px; }
 }
+
+/* 장수단 카드 찌그러짐 근본 수정 (2026-12-13 실기기)
+   원인: 한 줄 flex에서 별 올리기 버튼의 긴 설명이 최대 너비를 요구하고,
+   텍스트 영역(.general-main)은 flex:1 + min-width:0 + overflow-wrap:anywhere라
+   한 글자 폭까지 줄어들 수 있었다. min-width:0은 찌그러짐을 막는 게 아니라
+   허용하는 설정이었다. 그래서 행 구조 자체를 그리드로 바꿔 텍스트 열 폭을
+   보장하고, 액션 버튼은 아래 줄 전체 폭으로 내린다. 같은 패턴인 장비·뽑기
+   결과·임무·기록 행도 같은 방식으로 고정한다. */
+body { word-break: keep-all; overflow-wrap: break-word; }
+.general-main, .equipment-main, .gacha-result-main, .mission-main,
+.general-row.stacked .general-main span,
+.general-actions button, .equipment-btns button, .gacha-result-btns button,
+.general-section-btn, .menu-main, .next-goal span,
+.unit-chip strong, .unit-chip .btn-sub, .unit-size-head .muted,
+.troop-status-grid strong, .resource-item {
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+
+/* 내 장수단: 초상화+텍스트 한 줄, 별 올리기 버튼은 아래 전체 폭 */
+.general-row:not(.stacked) {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-areas: "portrait main" "actions actions";
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 8px;
+}
+.general-row:not(.stacked) > .general-portrait,
+.general-row:not(.stacked) > .ruler-portrait { grid-area: portrait; }
+.general-row:not(.stacked) > .general-main { grid-area: main; min-width: 0; }
+.general-row:not(.stacked) > .general-actions { grid-area: actions; width: 100%; }
+.general-actions button { width: 100%; }
+.general-actions .star-max { display: block; text-align: center; padding: 6px 0; }
+
+/* 장비·뽑기 결과: 텍스트 전체 폭, 버튼은 아래 줄에서 나눠 갖는다 */
+.equipment-row, .gacha-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+.equipment-main, .gacha-result-main { min-width: 0; }
+.equipment-btns, .gacha-result-btns {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.equipment-btns button, .gacha-result-btns button {
+  flex: 1 1 30%;
+  white-space: normal;
+}
+.equipment-btns .breakthrough-btn { flex: 1 1 100%; }
+
+/* 임무·시즌·업적: 텍스트 열 + 고정 폭 받기 버튼 */
+.mission-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+}
+.mission-main { min-width: 0; }
+.mission-row .mission-claim { width: 64px; }
+
+/* 기록 행·순위표: 값 열이 라벨을 눌러 찌그러뜨리지 않게 */
+.record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.rank-table { table-layout: fixed; }
+.rank-table th, .rank-table td {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 영지 시설 셀·수련 장수 칩: 열 폭 안에서 단어 단위로 접힌다 */
+.facility-cell > span { width: 100%; word-break: keep-all; }
+.facility-cell button { white-space: normal; word-break: keep-all; }
+.general-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.general-chip { min-width: 0; word-break: keep-all; }
+
+/* 지도 부대 칩: 가로 스크롤 줄에서 최소 폭을 보장한다 (min-width:0 해제) */
+.unit-chip {
+  flex: 0 0 auto;
+  min-width: 168px;
+  max-width: 248px;
+}
