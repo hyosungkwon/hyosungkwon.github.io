@@ -42,6 +42,8 @@ let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크�
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
 let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | 'recruit' | 'castle' | null (하단 시트)
 let mapZoomed = false;
+let centerMapOnNextRender = false; // 확대를 켠 직후 한 번만 선택 성을 가운데로
+let lastOpenSheet = null;
 let trainGeneralKey = 'main'; // 수련할 장수
 // 행군 표시는 state.war.marches를 그대로 그린다 (연출용 별도 상태 없음)
 
@@ -1401,10 +1403,51 @@ function settingsHtml() {
 
 // ---------- 렌더·이벤트 ----------
 
+// 틱마다 innerHTML을 갈아끼우면 스크롤 위치가 0으로 돌아간다.
+// 같은 화면을 다시 그릴 때는 화면·지도(확대)·시트·부대 줄 스크롤을 보존한다.
+function captureScroll() {
+  const screen = el('screen');
+  const mapWrap = document.querySelector('.map-wrap');
+  const sheet = document.querySelector('.sheet');
+  const unitRow = document.querySelector('.unit-row');
+  return {
+    screenTop: screen ? screen.scrollTop : 0,
+    mapTop: mapWrap ? mapWrap.scrollTop : 0,
+    mapLeft: mapWrap ? mapWrap.scrollLeft : 0,
+    sheetTop: sheet && openSheet === lastOpenSheet ? sheet.scrollTop : 0,
+    unitLeft: unitRow ? unitRow.scrollLeft : 0,
+  };
+}
+
+function restoreScroll(saved) {
+  const screen = el('screen');
+  if (screen) screen.scrollTop = saved.screenTop;
+  const mapWrap = document.querySelector('.map-wrap');
+  if (mapWrap) {
+    if (centerMapOnNextRender) {
+      centerMapOnNextRender = false;
+      const node = mapWrap.querySelector('.castle-node.selected');
+      if (node) {
+        mapWrap.scrollLeft = node.offsetLeft - mapWrap.clientWidth / 2 + node.offsetWidth / 2;
+        mapWrap.scrollTop = node.offsetTop - mapWrap.clientHeight / 2 + node.offsetHeight / 2;
+      }
+    } else {
+      mapWrap.scrollTop = saved.mapTop;
+      mapWrap.scrollLeft = saved.mapLeft;
+    }
+  }
+  const sheet = document.querySelector('.sheet');
+  if (sheet) sheet.scrollTop = saved.sheetTop;
+  const unitRow = document.querySelector('.unit-row');
+  if (unitRow) unitRow.scrollLeft = saved.unitLeft;
+}
+
 export function render() {
   updateHeader();
   document.body.classList.toggle('map-mode', currentTab === 'map');
   const viewKey = 'tab:' + currentTab;
+  const sameView = viewKey === lastViewKey;
+  const savedScroll = sameView ? captureScroll() : null;
   for (const btn of document.querySelectorAll('#tabbar button')) {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
     if (btn.dataset.tab === 'map') {
@@ -1430,10 +1473,14 @@ export function render() {
     const targetEl = document.querySelector(pendingScrollSelector);
     pendingScrollSelector = null;
     if (targetEl) targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } else if (viewKey !== lastViewKey) {
+  } else if (!sameView) {
+    screen.scrollTop = 0;
     window.scrollTo(0, 0);
+  } else if (savedScroll) {
+    restoreScroll(savedScroll);
   }
   lastViewKey = viewKey;
+  lastOpenSheet = openSheet;
 }
 
 export function tickUi() {
@@ -1526,6 +1573,7 @@ function onAction(action, target) {
     render();
   } else if (action === 'toggle-zoom') {
     mapZoomed = !mapZoomed;
+    if (mapZoomed) centerMapOnNextRender = true;
     render();
   } else if (action === 'log-view') {
     logView = target.dataset.view;

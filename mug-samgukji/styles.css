@@ -871,23 +871,33 @@ body.map-mode #tabbar button { font-size: 13px; padding: 0 1px; }
 body.map-mode #screen {
   flex: 1;
   min-height: 0;
-  /* 다 들어가는 화면에서는 스크롤이 생기지 않고, 짧은 뷰포트에서만 살아난다 */
+  /* 다 들어가는 화면에서는 스크롤이 생기지 않고, 넘칠 때만 살아난다 */
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 6px 8px 8px;
 }
-/* 지도 카드만 남은 높이를 흡수하고, 나머지는 고정 높이로 한 화면에 맞춘다.
-   지도는 최소 150px를 보장해 먼 성을 눌러도 찌그러지지 않는다. */
+/* 카드가 내용보다 작게 줄어들면 안쪽 내용이 아래 카드 위로 겹쳐 보인다.
+   어떤 카드도 줄어들지 않게 하고, 넘치는 높이는 #screen 스크롤이 받는다. */
+body.map-mode #screen > * { flex-shrink: 0; }
+/* 지도 카드만 남은 높이를 흡수한다. 최소 높이는 머리글+범례+지도 150px+여백. */
 body.map-mode .map-card {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 246px;
   display: flex;
   flex-direction: column;
 }
-body.map-mode .map-wrap { flex: 1 1 auto; min-height: 150px; }
+body.map-mode .map-wrap { flex: 1 1 0; min-height: 150px; }
+body.map-mode .map-wrap.zoomed {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
 body.map-mode .map-wrap:not(.zoomed) .map-inner {
   height: 100%;
   aspect-ratio: auto;
