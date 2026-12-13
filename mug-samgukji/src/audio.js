@@ -67,6 +67,18 @@ export function playSound(name) {
       tone(392, 220, 'triangle', 0.09);
       tone(262, 360, 'triangle', 0.09, 200);
       break;
+    case 'fanfare':
+      tone(523, 180, 'square', 0.09);
+      tone(659, 180, 'square', 0.09, 160);
+      tone(784, 220, 'square', 0.1, 320);
+      tone(1047, 420, 'square', 0.1, 520);
+      tone(784, 300, 'triangle', 0.08, 520);
+      break;
+    case 'sparkle':
+      tone(1319, 90, 'sine', 0.07);
+      tone(1568, 90, 'sine', 0.07, 80);
+      tone(2093, 160, 'sine', 0.08, 160);
+      break;
     case 'coin':
       tone(988, 80, 'square', 0.05);
       tone(1319, 140, 'square', 0.05, 70);

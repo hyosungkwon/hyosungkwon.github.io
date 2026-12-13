@@ -1,6 +1,8 @@
-// 일일 임무: 날짜가 바뀌면 초기화, 행동 기록·보상 수령.
-// 접속하면 지도 탭 맨 위에 할 일이 보이게 한다.
+// 일일·주간 임무: 날짜/주가 바뀌면 초기화, 행동 기록·보상 수령.
+// 접속하면 지도 탭 맨 위에 할 일이 보이게 한다. 행동은 시즌·업적
+// 기록(meta.js)에도 함께 쌓인다.
 import { fameGain } from './hero.js';
+import { recordMetaEvent } from './meta.js';
 
 export function todayKey(now) {
   const d = new Date(now);
@@ -23,17 +25,61 @@ export const MISSIONS = [
 ];
 export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000 };
 
-export function ensureDaily(state, now) {
-  if (!state.daily || state.daily.date !== todayKey(now)) {
-    state.daily = emptyDaily(now);
+// 주간 임무는 월요일 자정에 초기화된다.
+export function weekKey(now) {
+  const d = new Date(now);
+  const monday = new Date(d.getFullYear(), d.getMonth(),
+    d.getDate() - ((d.getDay() + 6) % 7));
+  return todayKey(monday.getTime());
+}
+
+export function emptyWeekly(now) {
+  return { week: weekKey(now), progress: {}, claimed: {} };
+}
+
+export const WEEKLY_MISSIONS = [
+  { id: 'dispatch', name: '병력 파견 15회', goal: 15, reward: { gold: 6000, grain: 2000 } },
+  { id: 'capture', name: '아군 세력 성 점령 5회', goal: 5, reward: { gold: 8000, fame: 500 } },
+  { id: 'defend', name: '성 방어 성공 3회', goal: 3, reward: { gold: 6000, fame: 400, grain: 1500 } },
+  { id: 'train', name: '수련 완료 10회', goal: 10, reward: { gold: 5000 } },
+  { id: 'recruit', name: '징병 10회', goal: 10, reward: { gold: 4000, grain: 3000 } },
+  { id: 'upgrade', name: '시설 레벨업 3회', goal: 3, reward: { gold: 7000 } },
+];
+export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000 };
+
+export function ensureWeekly(state, now) {
+  if (!state.weekly || state.weekly.week !== weekKey(now)) {
+    state.weekly = emptyWeekly(now);
     return true;
   }
   return false;
 }
 
+export function ensureDaily(state, now) {
+  let changed = ensureWeekly(state, now);
+  if (!state.daily || state.daily.date !== todayKey(now)) {
+    state.daily = emptyDaily(now);
+    changed = true;
+  }
+  return changed;
+}
+
 export function recordMission(state, id, amount) {
   ensureDaily(state, Date.now());
-  state.daily.progress[id] = (state.daily.progress[id] || 0) + (amount || 1);
+  const delta = amount || 1;
+  state.daily.progress[id] = (state.daily.progress[id] || 0) + delta;
+  state.weekly.progress[id] = (state.weekly.progress[id] || 0) + delta;
+  recordMetaEvent(state, id, delta);
+}
+
+export function weeklyProgress(state, mission) {
+  ensureWeekly(state, Date.now());
+  return Math.min(mission.goal, state.weekly.progress[mission.id] || 0);
+}
+
+export function isWeeklyDone(state, mission) {
+  ensureWeekly(state, Date.now());
+  return (state.weekly.progress[mission.id] || 0) >= mission.goal;
 }
 
 export function missionProgress(state, mission) {
@@ -45,9 +91,16 @@ export function isMissionDone(state, mission) {
 }
 
 export function claimableCount(state) {
+  ensureDaily(state, Date.now());
   let count = MISSIONS.filter(
     (m) => isMissionDone(state, m) && !state.daily.claimed[m.id]).length;
   if (MISSIONS.every((m) => state.daily.claimed[m.id]) && !state.daily.claimed.all) {
+    count += 1;
+  }
+  count += WEEKLY_MISSIONS.filter(
+    (m) => isWeeklyDone(state, m) && !state.weekly.claimed[m.id]).length;
+  if (WEEKLY_MISSIONS.every((m) => state.weekly.claimed[m.id]) &&
+      !state.weekly.claimed.all) {
     count += 1;
   }
   return count;
@@ -60,6 +113,7 @@ function grantReward(state, reward) {
   if (actual.fame) {
     actual.fame = fameGain(state, actual.fame);
     state.fame += actual.fame;
+    recordMetaEvent(state, 'fame', actual.fame);
   }
   if (actual.troops) state.troops += actual.troops;
   return actual;
@@ -93,5 +147,24 @@ export function claimMission(state, id) {
   if (!isMissionDone(state, mission)) return { ok: false, error: '아직 끝나지 않았다.' };
   if (state.daily.claimed[id]) return { ok: false, error: '이미 받았다.' };
   state.daily.claimed[id] = true;
+  return { ok: true, reward: grantReward(state, mission.reward) };
+}
+
+// 주간 임무 보상 수령. id가 'all'이면 전부 완료 보너스.
+export function claimWeeklyMission(state, id) {
+  ensureWeekly(state, Date.now());
+  if (id === 'all') {
+    if (!WEEKLY_MISSIONS.every((m) => state.weekly.claimed[m.id])) {
+      return { ok: false, error: '주간 임무를 모두 마쳐야 한다.' };
+    }
+    if (state.weekly.claimed.all) return { ok: false, error: '이미 받았다.' };
+    state.weekly.claimed.all = true;
+    return { ok: true, reward: grantReward(state, WEEKLY_ALL_CLEAR_REWARD) };
+  }
+  const mission = WEEKLY_MISSIONS.find((m) => m.id === id);
+  if (!mission) return { ok: false, error: '없는 주간 임무다.' };
+  if (!isWeeklyDone(state, mission)) return { ok: false, error: '아직 끝나지 않았다.' };
+  if (state.weekly.claimed[id]) return { ok: false, error: '이미 받았다.' };
+  state.weekly.claimed[id] = true;
   return { ok: true, reward: grantReward(state, mission.reward) };
 }

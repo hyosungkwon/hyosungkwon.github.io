@@ -1483,3 +1483,52 @@ body.map-mode .zoom-btn { min-height: 36px; white-space: nowrap; }
   .portrait-recruit { width: 64px; height: 64px; }
   .gacha-result { align-items: stretch; }
 }
+
+/* 시즌·업적·기록·연출 (version 14) */
+.weekly-card { border-color: rgba(93, 169, 233, 0.55); }
+.season-card { border-color: var(--accent-2); }
+.record-row {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.record-row:last-child { border-bottom: none; }
+.rank-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rank-table th, .rank-table td {
+  padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left;
+  white-space: nowrap;
+}
+.rank-table th:last-child, .rank-table td:last-child { text-align: right; }
+.rank-table tr.me td { background: rgba(201, 164, 92, 0.18); font-weight: bold; }
+#celebration-root { pointer-events: none; }
+.celebration {
+  position: fixed; inset: 0; z-index: 60; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.celebration-text {
+  background: rgba(36, 26, 16, 0.88); color: #ffd977;
+  border: 2px solid var(--accent-2); border-radius: 16px;
+  padding: 16px 22px; font-size: 22px; font-weight: bold; text-align: center;
+  max-width: 88vw; animation: celebration-pop 0.5s ease both;
+}
+.confetti {
+  position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 2px;
+  animation: confetti-fall 1.5s ease-in both;
+}
+.confetti.c0 { background: #ffd977; }
+.confetti.c1 { background: #c0392b; }
+.confetti.c2 { background: #5da9e9; }
+.confetti.c3 { background: #7bc47f; }
+.confetti.c4 { background: #be78ff; }
+@keyframes celebration-pop {
+  0% { opacity: 0; transform: scale(0.7); }
+  60% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes confetti-fall {
+  from { transform: translateY(0) rotate(0deg); opacity: 1; }
+  to { transform: translateY(105vh) rotate(560deg); opacity: 0.2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .celebration-text { animation: none; }
+}

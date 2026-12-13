@@ -1,0 +1,16 @@
+{
+  "name": "성문 앞에서",
+  "short_name": "성문 앞에서",
+  "description": "전국 지도에서 병력을 보내 성을 점령하는 모바일 세로형 삼국지 웹 게임",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#241a10",
+  "theme_color": "#241a10",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

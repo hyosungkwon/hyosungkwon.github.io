@@ -10,9 +10,10 @@ import {
 import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
 import { FACTION_INFO, settleWar } from './war.js';
 import { ensureDaily, recordMission } from './missions.js';
+import { ensureSeason } from './meta.js';
 import {
-  isModalOpen, maybePromptCharacterCreation, mount, processEvents, render,
-  replaceState, showBanner, showFactionSelect, tickUi,
+  celebrate, isModalOpen, maybePromptCharacterCreation, mount, processEvents,
+  render, replaceState, showBanner, showFactionSelect, tickUi,
 } from './ui.js';
 import { playSound, setSoundEnabled } from './audio.js';
 
@@ -56,12 +57,28 @@ function attachWarSummary(events) {
   state.pendingOffline.warSummary = prev.concat(major).slice(-6);
 }
 
+// 시즌이 끝나면 정산 결과를 알리고 새 시즌을 연다.
+function rollSeason(now) {
+  const ended = ensureSeason(state, now);
+  if (ended.length === 0) return false;
+  const last = ended[ended.length - 1];
+  const reward = last.reward || {};
+  showBanner('🏆 시즌 ' + last.number + ' 종료! 목표 ' + last.goalsDone +
+    '개 달성' + (reward.gold ? ' · 정산 금 +' +
+      Math.floor(reward.gold).toLocaleString('ko-KR') : '') +
+    '. 시즌 ' + (last.number + 1) + ' 시작!');
+  celebrate('season', '🏆 시즌 ' + (last.number + 1) + ' 시작!');
+  playSound('fanfare');
+  return true;
+}
+
 function tick() {
   const now = Date.now();
   const elapsedSeconds = (now - lastTick) / 1000;
   lastTick = now;
   if (awaitingFaction) return;
   if (ensureDaily(state, now)) save();
+  if (rollSeason(now)) save();
   if (elapsedSeconds > 90) {
     // 오래 자리를 비웠으면 오프라인 정산으로 처리한다 (내정·전쟁 모두 상한 8시간).
     const summary = settleOffline(state, now);
@@ -124,8 +141,10 @@ async function boot() {
   awaitingFaction = loaded.isNew;
   let summary = null;
   let warEvents = [];
+  let seasonEnded = [];
   if (!awaitingFaction) {
     ensureDaily(state, Date.now());
+    seasonEnded = ensureSeason(state, Date.now());
     summary = settleOffline(state, Date.now());
     const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
     warEvents = war.events;
@@ -158,6 +177,11 @@ async function boot() {
     showFactionSelect(pickFaction);
   } else {
     processEvents(warEvents.filter((e) => e.type === 'equipment-drop'));
+    if (seasonEnded.length > 0) {
+      const last = seasonEnded[seasonEnded.length - 1];
+      showBanner('🏆 시즌 ' + last.number + ' 종료 정산 완료. 시즌 ' +
+        (last.number + 1) + ' 시작! 기록은 🏆 시즌·기록에서 볼 수 있다.');
+    }
     if (loaded.recovered) {
       showBanner('세이브가 손상되어 새 게임으로 복구했다. 원본은 백업해 뒀다.');
     } else if (summary && summary.trainingCompleted) {
@@ -177,3 +201,14 @@ async function boot() {
 }
 
 boot();
+
+// PWA: 홈 화면 설치·오프라인 실행. 서비스 워커는 같은 폴더 범위만 맡는다.
+if ('serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' ||
+     location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.error('서비스 워커 등록 실패', err);
+    });
+  });
+}

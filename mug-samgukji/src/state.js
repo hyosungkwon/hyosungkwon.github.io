@@ -1,5 +1,7 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 13부터 장수 별(stars)·
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 14부터 시즌·업적·기록
+// (meta)과 주간 임무(weekly), 진동 설정(settings.vibration)을 담는다.
+// version 13부터 장수 별(stars)·
 // 장비 돌파(breakthrough)와 장수 뽑기 천장(generalGacha)을 담는다.
 // version 12부터 장수·장비 중복을
 // copies로 쌓고 장비 뽑기 천장(gacha)과 전쟁 연승(winStreak)을 담는다.
@@ -20,7 +22,8 @@ import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
 import {
   createWarState, FACTION_INFO, nearestOwnedCastleId, normalizeWar, RANKS,
 } from './war.js';
-import { emptyDaily } from './missions.js';
+import { emptyDaily, emptyWeekly } from './missions.js';
+import { createMeta, normalizeMeta, recordMetaEvent } from './meta.js';
 import {
   buffWithCondition, CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord,
   newUnitCondition, normalizeCharacter, normalizeUnitCondition,
@@ -29,7 +32,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 13;
+export const STATE_VERSION = 14;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -140,9 +143,11 @@ export function createNewState(data, now, factionId) {
     generalGacha: { pityEpic: 0, totalDraws: 0 },
     winStreak: 0,
     pendingOffline: null,
-    settings: { sound: true },
+    settings: { sound: true, vibration: true },
     record: { captures: 0, losses: 0 },
     daily: emptyDaily(now),
+    weekly: emptyWeekly(now),
+    meta: createMeta(now),
     seenGuide: false,
     uxProgress: { recruited: false, dispatched: false, guideDismissed: false },
     units: [Object.assign({
@@ -296,7 +301,10 @@ export function normalizeState(raw, data, now) {
   delete s.battle;
   s.pendingOffline =
     raw.pendingOffline && typeof raw.pendingOffline === 'object' ? raw.pendingOffline : null;
-  s.settings = { sound: !raw.settings || raw.settings.sound !== false };
+  s.settings = {
+    sound: !raw.settings || raw.settings.sound !== false,
+    vibration: !raw.settings || raw.settings.vibration !== false,
+  };
   s.record = {
     captures: Math.floor(num(raw.record && raw.record.captures, 0)),
     losses: Math.floor(num(raw.record && raw.record.losses, 0)),
@@ -310,7 +318,28 @@ export function normalizeState(raw, data, now) {
           ? raw.daily.claimed : {},
       }
     : emptyDaily(now);
-  s.seenGuide = Boolean(raw.seenGuide);
+  s.weekly = raw.weekly && typeof raw.weekly === 'object' &&
+      typeof raw.weekly.week === 'string'
+    ? {
+        week: raw.weekly.week,
+        progress: raw.weekly.progress && typeof raw.weekly.progress === 'object'
+          ? raw.weekly.progress : {},
+        claimed: raw.weekly.claimed && typeof raw.weekly.claimed === 'object'
+          ? raw.weekly.claimed : {},
+      }
+    : emptyWeekly(now);
+  // 시즌·업적·기록. 옛 세이브는 기존 전적·뽑기 횟수·관직·연승으로
+  // 누적 기록을 이어받고, 시즌은 지금부터 새로 시작한다.
+  s.meta = normalizeMeta(raw.meta, now, {
+    captures: s.record.captures,
+    losses: s.record.losses,
+    gacha: s.gacha.totalDraws,
+    generalGacha: s.generalGacha.totalDraws,
+    peakRank: s.rank,
+    bestStreak: s.winStreak,
+    fameEarned: Math.floor(s.fame) +
+      RANKS.slice(1, s.rank + 1).reduce((sum, r) => sum + r.fameCost, 0),
+  });
   // 처음 플레이 안내 진행도. 옛 세이브는 병력·전적·파견 중 부대로 추정한다.
   const rawUx = raw.uxProgress && typeof raw.uxProgress === 'object' ? raw.uxProgress : {};
   const hasPlayerContingent = Object.values(s.war.castles).some((castle) =>
@@ -667,6 +696,7 @@ export function starUpGeneral(state, data, key) {
   }
   record.copies -= need;
   record.stars = generalStars(record) + 1;
+  recordMetaEvent(state, 'starUp');
   pushHomeLog(state, name + ' ★' + record.stars +
     ' 달성! 전 능력치 +' + STAR_STAT_BONUS + ', 특기도 강해졌다.');
   return { ok: true, record, stars: record.stars, copies: record.copies, spent: need };
@@ -689,6 +719,7 @@ export function recruitGeneral(state, data, generalId) {
   state.gold -= g.costGold;
   state.fame -= g.costFame || 0;
   const added = addGeneralCopy(state, g);
+  recordMetaEvent(state, 'recruitGeneral');
   pushHomeLog(state, added.duplicate
     ? g.name + ' 중복 등용! 보유 ×' + added.copies +
       ' — 별 올리기 재료로 쌓였다.'
@@ -743,6 +774,7 @@ export function breakthroughEquipment(state, itemId) {
   }
   item.copies -= need;
   item.breakthrough = (item.breakthrough || 0) + 1;
+  recordMetaEvent(state, 'breakthrough');
   pushHomeLog(state, item.name + ' 돌파 ' + item.breakthrough +
     '단계! 보너스가 +' + BREAKTHROUGH_BONUS_PCT + '% 더 강해졌다.');
   return {
@@ -988,6 +1020,7 @@ export function drawEquipmentGacha(state, count, rng) {
   const best = results.slice().sort((a, b) =>
     ['common', 'rare', 'epic', 'legend'].indexOf(b.item.rarity) -
     ['common', 'rare', 'epic', 'legend'].indexOf(a.item.rarity))[0];
+  recordMetaEvent(state, 'gacha', count);
   pushHomeLog(state, '장비 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.item.rarity] + ' ' + best.item.name + '이다.');
   return { ok: true, cost, results, gacha: state.gacha };
@@ -1076,6 +1109,7 @@ export function drawGeneralGacha(state, data, count, rng) {
   const best = results.slice().sort((a, b) =>
     ['common', 'rare', 'epic', 'legend'].indexOf(b.general.rarity) -
     ['common', 'rare', 'epic', 'legend'].indexOf(a.general.rarity))[0];
+  recordMetaEvent(state, 'generalGacha', count);
   pushHomeLog(state, '장수 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.general.rarity] + ' ' + best.general.name + '이다.');
   return { ok: true, cost, results, generalGacha: state.generalGacha };

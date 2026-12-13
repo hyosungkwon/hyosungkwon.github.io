@@ -44,9 +44,16 @@ import {
   WALL_FACTOR, withdrawPlayerUnit,
 } from './war.js';
 import {
-  ALL_CLEAR_REWARD, claimableCount, claimMission, isMissionDone, MISSIONS,
-  missionProgress, recordMission, rewardText,
+  ALL_CLEAR_REWARD, claimableCount, claimMission, claimWeeklyMission,
+  isMissionDone, isWeeklyDone, MISSIONS, missionProgress, recordMission,
+  rewardText, WEEKLY_ALL_CLEAR_REWARD, WEEKLY_MISSIONS, weeklyProgress,
 } from './missions.js';
+import {
+  ACHIEVEMENTS, achievementClaimableCount, achievementProgress,
+  claimAchievement, claimSeasonGoal, fameRanking, factionStandings,
+  isAchievementDone, isSeasonGoalDone, observeState, SEASON_GOALS,
+  seasonClaimableCount, seasonGoalProgress, seasonRemainingText,
+} from './meta.js';
 import { playSound } from './audio.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
@@ -63,7 +70,7 @@ let logView = 'war'; // 'war' | 'chat'
 let logExpanded = false; // 로그는 기본 접힘: 핵심 액션을 먼저 보여준다
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
-let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | 'recruit' | 'castle' | 'bulk' | null (하단 시트)
+let openSheet = null; // 'units' | 'missions' | 'records' | 'log' | 'info' | 'recruit' | 'castle' | 'bulk' | null (하단 시트)
 let bulkSelection = new Set(); // 일괄 파견 시트에서 체크한 부대 id
 let bulkCastleId = null; // 일괄 파견 시트가 열린 성 (성이 바뀌면 선택 초기화)
 let bulkMode = 'rally'; // 'rally' 집결 진격 | 'express' 즉시 급행
@@ -157,6 +164,32 @@ export function showBanner(text) {
   bannerTimer = setTimeout(() => { banner.hidden = true; }, 2600);
 }
 
+// 점령·방어·뽑기·별 올리기 성공 연출: 색종이 + 큰 문구 + 진동(옵션).
+let celebrateTimer = null;
+export function celebrate(kind, text) {
+  const root = el('celebration-root');
+  if (root) {
+    const pieces = Array.from({ length: 28 }, (_, i) =>
+      '<span class="confetti c' + (i % 5) + '" style="left:' +
+      ((i * 37) % 100) + '%;animation-delay:' + ((i % 7) * 0.06) +
+      's"></span>').join('');
+    root.innerHTML = '<div class="celebration celebrate-' + kind + '">' +
+      pieces + '<div class="celebration-text">' + escapeHtml(text) +
+      '</div></div>';
+    clearTimeout(celebrateTimer);
+    celebrateTimer = setTimeout(() => { root.innerHTML = ''; }, 1800);
+  }
+  if (state && state.settings.vibration && navigator.vibrate) {
+    navigator.vibrate(kind === 'capture' ? [60, 40, 90] : [40, 30, 60]);
+  }
+}
+
+// 받을 수 있는 보상 전체 수 (일일·주간 임무 + 시즌 목표 + 업적)
+function totalClaimable() {
+  return claimableCount(state) + seasonClaimableCount(state) +
+    achievementClaimableCount(state);
+}
+
 export function updateHeader() {
   el('res-gold').textContent = fmt(state.gold);
   el('res-grain').textContent = fmt(state.grain);
@@ -184,7 +217,7 @@ function updateMissionBadge() {
   if (!state) return;
   const badge = el('missions-badge');
   const btn = el('missions-btn');
-  const claimable = claimableCount(state);
+  const claimable = totalClaimable();
   if (badge) {
     badge.hidden = claimable <= 0;
     badge.textContent = claimable > 0 ? String(claimable) : '';
@@ -192,8 +225,8 @@ function updateMissionBadge() {
   if (btn) {
     btn.classList.toggle('has-reward', claimable > 0);
     btn.setAttribute('aria-label', claimable > 0
-      ? '오늘의 임무 — 받을 보상 ' + claimable + '개'
-      : '오늘의 임무');
+      ? '임무·시즌·업적 — 받을 보상 ' + claimable + '개'
+      : '임무·시즌·업적');
   }
 }
 
@@ -202,6 +235,10 @@ export function processEvents(events) {
   for (const event of events || []) {
     if (event.type === 'sound') playSound(event.name);
     if (event.type === 'banner') showBanner(event.text);
+    if (event.type === 'celebrate') {
+      celebrate(event.kind, event.text);
+      playSound('fanfare');
+    }
     if (event.type === 'equipment-drop') {
       const drop = rollEquipmentDrop(state);
       if (drop.item) {
@@ -1496,37 +1533,164 @@ function logPanelHtml() {
   );
 }
 
-function missionsCardHtml() {
-  const rows = MISSIONS.map((mission) => {
-    const progress = missionProgress(state, mission);
-    const done = isMissionDone(state, mission);
-    const claimed = Boolean(state.daily.claimed[mission.id]);
+function missionRowsHtml(missions, progressOf, doneOf, claimed, action) {
+  return missions.map((mission) => {
+    const progress = progressOf(mission);
+    const done = doneOf(mission);
+    const isClaimed = Boolean(claimed[mission.id]);
     const pct = Math.round((progress / mission.goal) * 100);
     return '<div class="mission-row">' +
-      '<div class="mission-main"><span>' + (claimed ? '✅ ' : done ? '🎁 ' : '▫️ ') +
-      mission.name + ' <span class="muted">' + progress + '/' + mission.goal + '</span></span>' +
+      '<div class="mission-main"><span>' + (isClaimed ? '✅ ' : done ? '🎁 ' : '▫️ ') +
+      mission.name + ' <span class="muted">' + fmt(progress) + '/' +
+      fmt(mission.goal) + '</span></span>' +
       '<span class="muted">' + rewardText(mission.reward, state) + '</span>' +
       '<div class="gauge slim"><div class="gauge-fill" style="width:' + pct + '%"></div></div></div>' +
+      (done && !isClaimed
+        ? '<button class="primary mission-claim" data-action="' + action +
+          '" data-id="' + mission.id + '">받기</button>'
+        : isClaimed ? '<span class="muted">완료</span>' : '') +
+      '</div>';
+  }).join('');
+}
+
+function allClearRowHtml(missions, claimed, reward, label, action) {
+  const allClaimed = missions.every((m) => claimed[m.id]);
+  return '<div class="mission-row"><div class="mission-main"><span>' +
+    (claimed.all ? '✅ ' : allClaimed ? '🎁 ' : '▫️ ') + label +
+    ' <span class="muted">' + rewardText(reward, state) + '</span></span></div>' +
+    (allClaimed && !claimed.all
+      ? '<button class="primary mission-claim" data-action="' + action +
+        '" data-id="all">받기</button>'
+      : claimed.all ? '<span class="muted">완료</span>' : '') +
+    '</div>';
+}
+
+function missionsCardHtml() {
+  const fameNote = state.character
+    ? ' · 명성 보상은 군주 지력 ' + pctText(rulerEffects(state).fameBonusPct)
+    : '';
+  return '<section class="card missions-card">' +
+    '<div class="card-head"><span class="card-icon">📜</span><h2>오늘의 임무</h2>' +
+    '<span class="muted">자정에 초기화' + fameNote + '</span></div>' +
+    missionRowsHtml(MISSIONS,
+      (m) => missionProgress(state, m), (m) => isMissionDone(state, m),
+      state.daily.claimed, 'claim-mission') +
+    allClearRowHtml(MISSIONS, state.daily.claimed, ALL_CLEAR_REWARD,
+      '오늘 임무 전부 완료', 'claim-mission') +
+    '</section>' +
+    '<section class="card missions-card weekly-card">' +
+    '<div class="card-head"><span class="card-icon">🗓</span><h2>주간 임무</h2>' +
+    '<span class="muted">월요일 자정에 초기화 · 보상 큼</span></div>' +
+    missionRowsHtml(WEEKLY_MISSIONS,
+      (m) => weeklyProgress(state, m), (m) => isWeeklyDone(state, m),
+      state.weekly.claimed, 'claim-weekly') +
+    allClearRowHtml(WEEKLY_MISSIONS, state.weekly.claimed,
+      WEEKLY_ALL_CLEAR_REWARD, '주간 임무 전부 완료', 'claim-weekly') +
+    '</section>' +
+    '<button class="sheet-link" data-action="open-sheet" data-sheet="records">' +
+    '🏆 시즌·업적·기록 보기</button>';
+}
+
+// 시즌 목표·업적·기록·순위 시트
+function recordsHtml() {
+  const meta = state.meta;
+  const season = meta.season;
+  const stats = meta.stats;
+  const goalRows = SEASON_GOALS.map((goal) => {
+    const progress = seasonGoalProgress(state, goal);
+    const done = isSeasonGoalDone(state, goal);
+    const claimed = Boolean(season.claimed[goal.id]);
+    const pct = Math.round((progress / goal.goal) * 100);
+    return '<div class="mission-row"><div class="mission-main"><span>' +
+      (claimed ? '✅ ' : done ? '🎁 ' : '▫️ ') + goal.name +
+      ' <span class="muted">' + fmt(progress) + '/' + fmt(goal.goal) +
+      '</span></span><span class="muted">' + rewardText(goal.reward, state) +
+      '</span><div class="gauge slim"><div class="gauge-fill fame" style="width:' +
+      pct + '%"></div></div></div>' +
       (done && !claimed
-        ? '<button class="primary mission-claim" data-action="claim-mission" data-id="' +
-          mission.id + '">받기</button>'
+        ? '<button class="primary mission-claim" data-action="claim-season" data-id="' +
+          goal.id + '">받기</button>'
         : claimed ? '<span class="muted">완료</span>' : '') +
       '</div>';
   }).join('');
-  const allClaimed = MISSIONS.every((m) => state.daily.claimed[m.id]);
-  const allRow = '<div class="mission-row"><div class="mission-main"><span>' +
-    (state.daily.claimed.all ? '✅ ' : allClaimed ? '🎁 ' : '▫️ ') +
-    '오늘 임무 전부 완료 <span class="muted">' + rewardText(ALL_CLEAR_REWARD, state) + '</span></span></div>' +
-    (allClaimed && !state.daily.claimed.all
-      ? '<button class="primary mission-claim" data-action="claim-mission" data-id="all">받기</button>'
-      : state.daily.claimed.all ? '<span class="muted">완료</span>' : '') +
-    '</div>';
-  return '<section class="card missions-card">' +
-    '<div class="card-head"><span class="card-icon">📜</span><h2>오늘의 임무</h2>' +
-    '<span class="muted">자정에 초기화' +
-    (state.character
-      ? ' · 명성 보상은 군주 지력 ' + pctText(rulerEffects(state).fameBonusPct)
-      : '') + '</span></div>' + rows + allRow + '</section>';
+  const achievementRows = ACHIEVEMENTS.map((a) => {
+    const progress = achievementProgress(state, a);
+    const done = isAchievementDone(state, a);
+    const claimed = Boolean(meta.achievementsClaimed[a.id]);
+    const pct = Math.round((progress / a.goal) * 100);
+    return '<div class="mission-row"><div class="mission-main"><span>' +
+      (claimed ? '🏅 ' : done ? '🎁 ' : '▫️ ') + '<strong>' + a.name +
+      '</strong> <span class="muted">' + a.desc + ' · ' + fmt(progress) + '/' +
+      fmt(a.goal) + '</span></span><span class="muted">' +
+      rewardText(a.reward, state) + '</span>' +
+      '<div class="gauge slim"><div class="gauge-fill" style="width:' + pct +
+      '%"></div></div></div>' +
+      (done && !claimed
+        ? '<button class="primary mission-claim" data-action="claim-achievement" data-id="' +
+          a.id + '">받기</button>'
+        : claimed ? '<span class="muted">달성</span>' : '') +
+      '</div>';
+  }).join('');
+  const recordRows = [
+    ['최대 보유 성', fmt(stats.peakCastles) + '곳'],
+    ['최고 관직', RANKS[stats.peakRank] ? RANKS[stats.peakRank].name : '-'],
+    ['누적 점령 / 방어 / 상실',
+      fmt(stats.captures) + ' / ' + fmt(stats.defenses) + ' / ' + fmt(stats.losses)],
+    ['누적 격파', fmt(stats.kills) + '명'],
+    ['최고 연승', fmt(stats.bestStreak) + '연승'],
+    ['누적 명성 획득', fmt(stats.fameEarned)],
+    ['뽑기 합계', fmt(stats.gacha + stats.generalGacha) + '회'],
+    ['별 올리기 / 돌파', fmt(stats.starUps) + ' / ' + fmt(stats.breakthroughs)],
+  ].map(([label, value]) =>
+    '<div class="record-row"><span>' + label + '</span><strong>' + value +
+    '</strong></div>').join('');
+  const factionRows = factionStandings(state, data, FACTIONS).map((row, i) => {
+    const info = FACTION_INFO[row.faction];
+    return '<tr' + (row.faction === state.playerFaction ? ' class="me"' : '') +
+      '><td>' + (i + 1) + '</td><td><span class="legend-dot" style="background:' +
+      info.color + '">' + info.flag + '</span> ' + info.name + '군</td><td>' +
+      row.castles + '성</td><td>' + fmt(row.troops) + '</td></tr>';
+  }).join('');
+  const playerName = state.character ? state.character.name : '나';
+  const ranking = fameRanking(state, data, RANKS, playerName);
+  const topRows = ranking.slice(0, 10);
+  const playerRow = ranking.find((r) => r.isPlayer);
+  const rankRowHtml = (row) =>
+    '<tr' + (row.isPlayer ? ' class="me"' : '') + '><td>' + row.place +
+    '</td><td>' + escapeHtml(row.name) + (row.isPlayer ? ' (나)' : '') +
+    '</td><td>' + FACTION_INFO[row.faction].name + '군 · ' +
+    RANKS[row.rank].name + '</td><td>' + fmt(row.fame) + '</td></tr>';
+  const historyRows = meta.seasonHistory.slice().reverse().map((h) =>
+    '<div class="record-row"><span>시즌 ' + h.number + ' · 목표 ' +
+    h.goalsDone + '/' + SEASON_GOALS.length + ' · 점령 ' + h.captures +
+    ' · 방어 ' + h.defenses + ' · 최대 ' + h.peakCastles + '성</span>' +
+    '<strong>금 +' + fmt(h.rewardGold) + '</strong></div>').join('');
+  return '<section class="card missions-card season-card">' +
+    '<div class="card-head"><span class="card-icon">🏆</span><h2>시즌 ' +
+    season.number + '</h2><span class="muted">7일 주기 · ' +
+    seasonRemainingText(state, Date.now()) +
+    ' · 못 받은 완료 보상은 시즌 종료 때 자동 정산</span></div>' +
+    goalRows + '</section>' +
+    '<section class="card missions-card"><div class="card-head">' +
+    '<span class="card-icon">🏅</span><h2>업적</h2><span class="muted">평생 누적</span></div>' +
+    achievementRows + '</section>' +
+    '<section class="card"><div class="card-head"><span class="card-icon">📖</span>' +
+    '<h2>내 기록</h2></div>' + recordRows + '</section>' +
+    '<section class="card"><div class="card-head"><span class="card-icon">🗺</span>' +
+    '<h2>세력 현황</h2></div><table class="rank-table"><thead><tr><th>순위</th>' +
+    '<th>세력</th><th>보유 성</th><th>총병력</th></tr></thead><tbody>' +
+    factionRows + '</tbody></table></section>' +
+    '<section class="card"><div class="card-head"><span class="card-icon">🎖</span>' +
+    '<h2>누적 명성 순위</h2><span class="muted">세력원은 관직 기준 추정</span></div>' +
+    '<table class="rank-table"><thead><tr><th>순위</th><th>이름</th><th>소속·관직</th>' +
+    '<th>누적 명성</th></tr></thead><tbody>' +
+    topRows.map(rankRowHtml).join('') +
+    (playerRow && playerRow.place > 10 ? rankRowHtml(playerRow) : '') +
+    '</tbody></table></section>' +
+    (historyRows
+      ? '<section class="card"><div class="card-head"><span class="card-icon">🗄</span>' +
+        '<h2>지난 시즌</h2></div>' + historyRows + '</section>'
+      : '');
 }
 
 function guideCardHtml() {
@@ -1674,6 +1838,7 @@ function sheetHtml() {
   if (openSheet === 'units') content = unitSheetHtml();
   else if (openSheet === 'locations') content = unitLocationsHtml();
   else if (openSheet === 'missions') content = missionsCardHtml();
+  else if (openSheet === 'records') content = recordsHtml();
   else if (openSheet === 'log') content = logPanelHtml();
   else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml();
   else if (openSheet === 'recruit') content = recruitSheetHtml();
@@ -1727,10 +1892,11 @@ function recruitSheetHtml() {
 }
 
 function drawerButtonsHtml() {
-  const claimable = claimableCount(state);
+  const claimable = totalClaimable();
   return '<div class="drawer-row">' +
     '<button data-action="open-sheet" data-sheet="log">⚔ 로그·채팅</button>' +
     '<button data-action="open-sheet" data-sheet="info">🎖 내 정보·관직</button>' +
+    '<button data-action="open-sheet" data-sheet="records">🏆 시즌·기록</button>' +
     (state.character ? ''
       : '<button class="drawer-character" data-action="open-character-create">' +
         '👑 군주 만들기</button>') +
@@ -2425,6 +2591,10 @@ function settingsHtml() {
     '<h2>설정</h2>' +
     '<button class="primary" data-action="toggle-sound">효과음 ' +
     (state.settings.sound ? '켜짐' : '꺼짐') + '</button>' +
+    '<button class="primary" data-action="toggle-vibration">진동 피드백 ' +
+    (state.settings.vibration ? '켜짐' : '꺼짐') + '</button>' +
+    '<p class="muted">홈 화면에 추가하면 앱처럼 전체 화면으로 실행되고, ' +
+    '오프라인에서도 열립니다.</p>' +
     '<h3>세이브 내보내기</h3>' +
     '<textarea id="export-code" readonly rows="3" placeholder="내보내기 코드를 만들면 여기에 표시된다"></textarea>' +
     '<button data-action="export-save">코드 만들기·복사</button>' +
@@ -2541,6 +2711,7 @@ function renderAlert() {
 }
 
 export function render() {
+  observeState(state, ownedCastleIds(state, data, state.playerFaction).length);
   updateHeader();
   renderAlert();
   document.body.classList.toggle('map-mode', currentTab === 'map');
@@ -2550,7 +2721,7 @@ export function render() {
   for (const btn of document.querySelectorAll('#tabbar button')) {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
     if (btn.dataset.tab === 'map') {
-      const count = claimableCount(state);
+      const count = totalClaimable();
       btn.textContent = count > 0 ? '지도 🎁' + count : '지도';
     } else if (btn.dataset.tab === 'general') {
       const count = affordableGenerals().length;
@@ -2817,6 +2988,39 @@ function onAction(action, target) {
     }
     hooks.save();
     render();
+  } else if (action === 'claim-weekly') {
+    const result = claimWeeklyMission(state, target.dataset.id);
+    if (result.ok) {
+      showBanner('주간 임무 보상: ' + rewardText(result.reward));
+      playSound('coin');
+    } else if (result.error) {
+      showBanner(result.error);
+    }
+    hooks.save();
+    render();
+  } else if (action === 'claim-season') {
+    const result = claimSeasonGoal(state, target.dataset.id);
+    if (result.ok) {
+      showBanner('시즌 목표 보상: ' + rewardText(result.reward));
+      celebrate('season', '🏆 시즌 목표 달성!');
+      playSound('fanfare');
+    } else if (result.error) {
+      showBanner(result.error);
+    }
+    hooks.save();
+    render();
+  } else if (action === 'claim-achievement') {
+    const result = claimAchievement(state, target.dataset.id);
+    if (result.ok) {
+      showBanner('업적 달성: ' + result.achievement.name + ' · ' +
+        rewardText(result.reward));
+      celebrate('achievement', '🏅 ' + result.achievement.name);
+      playSound('sparkle');
+    } else if (result.error) {
+      showBanner(result.error);
+    }
+    hooks.save();
+    render();
   } else if (action === 'dismiss-guide') {
     state.seenGuide = true;
     if (state.uxProgress) state.uxProgress.guideDismissed = true;
@@ -2846,7 +3050,13 @@ function onAction(action, target) {
     hooks.save();
     render();
     openModal(equipmentGachaResultHtml(result));
-    playSound('coin');
+    if (result.results.some((r) => r.item.rarity === 'epic' ||
+        r.item.rarity === 'legend')) {
+      celebrate('gacha', '✨ 높은 등급 장비 획득!');
+      playSound('sparkle');
+    } else {
+      playSound('coin');
+    }
   } else if (action === 'draw-general-gacha') {
     const result = drawGeneralGacha(state, data, Number(target.dataset.count) || 1);
     if (!result.ok) {
@@ -2856,7 +3066,13 @@ function onAction(action, target) {
     hooks.save();
     render();
     openModal(generalGachaResultHtml(result));
-    playSound('coin');
+    if (result.results.some((r) => r.general.rarity === 'epic' ||
+        r.general.rarity === 'legend')) {
+      celebrate('gacha', '✨ 영웅 장수 등장!');
+      playSound('sparkle');
+    } else {
+      playSound('coin');
+    }
   } else if (action === 'star-up' || action === 'gacha-star-up') {
     const result = starUpGeneral(state, data, target.dataset.key);
     if (!result.ok) {
@@ -2872,7 +3088,8 @@ function onAction(action, target) {
     showBanner((g ? g.name : record.id) + ' ★' + result.stars +
       ' 달성! 전 능력치 +2, 특기도 강해졌다. (복사본 ' + result.spent +
       '개 소모, 보유 ×' + result.copies + ')');
-    playSound('victory');
+    celebrate('star', '★' + result.stars + ' ' + (g ? g.name : record.id));
+    playSound('sparkle');
   } else if (action === 'breakthrough') {
     const result = breakthroughEquipment(state, target.dataset.id);
     if (!result.ok) {
@@ -2884,7 +3101,9 @@ function onAction(action, target) {
     showBanner(result.item.name + ' 돌파 ' + result.breakthrough +
       '단계! 보너스 +10% (복사본 ' + result.spent + '개 소모, 보유 ×' +
       result.copies + ')');
-    playSound('victory');
+    celebrate('star', '⚔ ' + result.item.name + ' 돌파 ' +
+      result.breakthrough + '단계');
+    playSound('sparkle');
   } else if (action === 'gacha-equip') {
     const item = state.equipment.find((e) => e.id === target.dataset.id);
     if (!item) return;
@@ -3083,6 +3302,11 @@ function onAction(action, target) {
   } else if (action === 'toggle-sound') {
     state.settings.sound = !state.settings.sound;
     hooks.onSoundChange(state.settings.sound);
+    hooks.save();
+    openModal(settingsHtml());
+  } else if (action === 'toggle-vibration') {
+    state.settings.vibration = !state.settings.vibration;
+    if (state.settings.vibration && navigator.vibrate) navigator.vibrate(40);
     hooks.save();
     openModal(settingsHtml());
   } else if (action === 'export-save') {

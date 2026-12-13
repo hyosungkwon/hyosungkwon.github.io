@@ -10,6 +10,7 @@ import {
   troopCap,
 } from './economy.js';
 import { recordMission } from './missions.js';
+import { observeState, recordMetaEvent } from './meta.js';
 import {
   applyBattleFatigue, applyConditionRecovery, applyMarchFatigue, applyUnitDefeat,
   applyUnitVictory, awardMerit, buffWithCondition, CAPTURE_MERIT_BY_TIER,
@@ -1493,6 +1494,7 @@ function processSupportRequests(state, data, events, quiet, rng) {
     const gainedFame = fameGain(state, SUPPORT_FAME_PER_MEMBER);
     req.fameEarned += gainedFame;
     state.fame += gainedFame;
+    recordMetaEvent(state, 'fame', gainedFame);
     const saved = state.war.members[member.id];
     if (saved) {
       saved.nextDecisionTick = Math.max(saved.nextDecisionTick, tick + 30);
@@ -1544,6 +1546,7 @@ export function promoteRank(state, data) {
   }
   state.fame -= next.fameCost;
   state.rank += 1;
+  observeState(state);
   const events = [];
   pushLog(state, events, '관직이 ' + next.name + '(' + next.hanja + ')으로 올랐다. 깃발이 한 단계 높아졌다.', true);
   const leader = leaderOf(data, state.playerFaction);
@@ -1778,6 +1781,9 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     state.fame += fame;
     state.record.captures = (state.record.captures || 0) + 1;
     recordMission(state, 'capture');
+    recordMetaEvent(state, 'fame', fame, {
+      castles: ownedCastleIds(state, data, state.playerFaction).length,
+    });
     pushLog(state, events, fortress.name + ' 점령 약탈: 금 +' + fmt(gold) +
       ' · 군량 +' + fmt(grain) + ' · 명성 +' + fmt(fame) +
       (playerPresent ? ' · ' + state.winStreak + '연승 보상 ×' +
@@ -1790,12 +1796,18 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
         fmt(grain) + ' · 명성 +' + fmt(fame),
     });
     events.push({ type: 'sound', name: 'victory' });
-    if (playerPresent) events.push({ type: 'equipment-drop', fortressId: fortress.id });
+    if (playerPresent) {
+      events.push({ type: 'celebrate', kind: 'capture', text: '🏯 ' + fortress.name + ' 점령!' });
+      events.push({ type: 'equipment-drop', fortressId: fortress.id });
+    }
     if (ownedCastleIds(state, data, state.playerFaction).length === data.fortresses.length &&
         !state.war.unified) {
       state.war.unified = true;
       const unifiedFame = fameGain(state, 5000);
       state.fame += unifiedFame;
+      recordMetaEvent(state, 'fame', unifiedFame, {
+        castles: data.fortresses.length,
+      });
       pushLog(state, events,
         '마흔세 성이 모두 ' + factionName(state.playerFaction) +
         '군 깃발 아래 섰다. 천하통일의 함성이 지도 끝까지 번진다.', true);
@@ -1807,6 +1819,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   } else if (previousOwner === state.playerFaction) {
     state.winStreak = 0;
     state.record.losses = (state.record.losses || 0) + 1;
+    recordMetaEvent(state, 'loss');
     events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
     events.push({ type: 'sound', name: 'defeat' });
     if (ownedCastleIds(state, data, state.playerFaction).length === 0) {
@@ -1978,6 +1991,8 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     ledger.pendingKills += Math.round(playerKills);
     state.gold += goldGain;
     state.fame += fameGainActual;
+    recordMetaEvent(state, 'kills', Math.round(playerKills));
+    if (fameGainActual > 0) recordMetaEvent(state, 'fame', fameGainActual);
     flushKillRewardLog(state, events, false);
   }
   if (after.defense <= 0 && after.attack > 0) {
@@ -2011,6 +2026,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       state.gold += defenseGold;
       state.grain += defenseGrain;
       state.fame += defenseFame;
+      recordMetaEvent(state, 'fame', defenseFame);
       pushLog(state, events, fortress.name + ' 방어 보상: 금 +' +
         fmt(defenseGold) + ' · 군량 +' + fmt(defenseGrain) + ' · 명성 +' +
         fmt(defenseFame) + ' · ' + state.winStreak + '연승 보상 ×' +
@@ -2023,6 +2039,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
           ' · 군량 +' + fmt(defenseGrain) + ' · 명성 +' + defenseFame,
       });
       events.push({ type: 'sound', name: 'victory' });
+      events.push({ type: 'celebrate', kind: 'defense', text: '🛡 ' + fortress.name + ' 방어 성공!' });
       events.push({ type: 'defense-success', fortressId: fortress.id });
       recordMission(state, 'defend');
       if (!quiet) {
