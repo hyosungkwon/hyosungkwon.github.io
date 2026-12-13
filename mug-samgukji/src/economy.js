@@ -50,11 +50,18 @@ export function reserveTroopsOf(state) {
   return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
 }
 
-// 대기 병력이 상한 아래로 내려가면 예비 병력에서 채운다. 옮긴 수를 돌려준다.
+// 대기 병력과 예비 병력을 상한에 맞게 정리한다. 장비 해제 등으로 상한 자체가
+// 낮아져 대기 병력이 상한을 넘으면 초과분을 예비 병력으로 분리하고, 반대로
+// 대기 병력이 상한 아래면 예비 병력에서 채운다. 총병력은 변하지 않는다.
 export function settleReserveTroops(state) {
-  const reserve = reserveTroopsOf(state);
-  if (reserve <= 0) { state.reserveTroops = 0; return 0; }
-  const room = Math.max(0, troopCap(state) - state.troops);
+  const cap = troopCap(state);
+  let reserve = reserveTroopsOf(state);
+  state.troops = Math.max(0, Math.floor(state.troops || 0));
+  if (state.troops > cap) {
+    reserve += state.troops - cap;
+    state.troops = cap;
+  }
+  const room = Math.max(0, cap - state.troops);
   const moved = Math.min(reserve, room);
   state.troops += moved;
   state.reserveTroops = reserve - moved;
@@ -63,6 +70,7 @@ export function settleReserveTroops(state) {
 
 // 병력을 받을 때 상한까지는 대기 병력에, 넘치는 만큼은 예비 병력에 넣는다.
 export function addTroopsWithReserve(state, amount) {
+  settleReserveTroops(state);
   const added = Math.max(0, Math.floor(amount || 0));
   if (added <= 0) return { waiting: 0, reserve: 0 };
   const room = Math.max(0, troopCap(state) - state.troops);

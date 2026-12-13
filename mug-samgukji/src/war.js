@@ -305,6 +305,7 @@ export function createWarState(data, now) {
     castles,
     members,
     marches: [],
+    aiMarches: [],
     factionTargets,
     playerSetTarget: false,
     supportRequest: null,
@@ -384,10 +385,13 @@ export function normalizeWar(raw, data, now) {
       };
     }
   }
-  // 행군 중인 내 부대. 형식이 깨진 항목은 버리고, 남은 틱은 그대로 이어받는다.
+  // 행군 중인 내 부대와 AI 세력원. 형식이 깨진 항목은 버리고, 남은 틱은
+  // 그대로 이어받는다. AI 행군은 내 병력 검산과 섞이지 않게 따로 둔다.
   const castleIds = new Set(data.fortresses.map((f) => f.id));
-  war.marches = (Array.isArray(raw.marches) ? raw.marches : [])
-    .filter((m) => m && typeof m === 'object' && m.unitId &&
+  const normalizeMarches = (rawList, requireUnit) =>
+    (Array.isArray(rawList) ? rawList : [])
+    .filter((m) => m && typeof m === 'object' &&
+      (requireUnit ? m.unitId : m.memberId) &&
       castleIds.has(m.from) && castleIds.has(m.to) &&
       typeof m.troops === 'number' && m.troops > 0)
     .map((m, i) => {
@@ -401,7 +405,8 @@ export function normalizeWar(raw, data, now) {
         id: typeof m.id === 'string' && m.id ? m.id : 'march-' + (i + 1),
         // kind: 'march' 본대 행군 | 'reinforce' 이미 집결한 부대로 가는 충원 행군
         kind: m.kind === 'reinforce' ? 'reinforce' : 'march',
-        unitId: String(m.unitId),
+        ai: !requireUnit,
+        unitId: requireUnit ? String(m.unitId) : null,
         memberId: String(m.memberId || ('unit:' + m.unitId)),
         name: String(m.name || '내 부대'),
         faction: FACTIONS.includes(m.faction) ? m.faction : 'wu',
@@ -418,6 +423,9 @@ export function normalizeWar(raw, data, now) {
           typeof m.stars === 'number' && Number.isFinite(m.stars) ? m.stars : 1))),
         leadership: typeof m.leadership === 'number' &&
           Number.isFinite(m.leadership) ? m.leadership : null,
+        targetSize: typeof m.targetSize === 'number' &&
+          Number.isFinite(m.targetSize) && m.targetSize > 0
+          ? Math.floor(m.targetSize) : null,
         from: m.from,
         rally: castleIds.has(m.rally) ? m.rally : null,
         to: m.to,
@@ -440,6 +448,8 @@ export function normalizeWar(raw, data, now) {
           ? Math.max(1, Math.floor(m.rallyWaitTicks)) : RALLY_WAIT_TICKS,
       };
     });
+  war.marches = normalizeMarches(raw.marches, true);
+  war.aiMarches = normalizeMarches(raw.aiMarches, false);
   // 같은 부대 본대 행군이 중복 저장됐으면 병력을 합쳐 사라지지 않게 한다.
   // 충원 행군은 여러 건이 동시에 갈 수 있어 그대로 둔다.
   war.marches = war.marches.reduce((merged, march) => {
@@ -584,8 +594,8 @@ export function unitReinforcements(state, unitId) {
     .filter((m) => m.unitId === unitId && m.kind === 'reinforce');
 }
 
-// 부대가 지금 맡고 있는 병력: 집결 중인 실제 병력 + 오고 있는 충원 병력.
-// 부대 상한 판정은 이 합계로 한다.
+// 부대가 지금 맡고 있는 병력: 집결 중인 실제 병력 + 본대 행군 + 오고 있는
+// 충원 병력. 편성 목표와 부대 상한 판정은 이 합계로 한다.
 export function unitCurrentTroops(state, data, unitId) {
   let deployed = 0;
   let castleId = null;
@@ -597,9 +607,11 @@ export function unitCurrentTroops(state, data, unitId) {
   }
   const reinforcements = unitReinforcements(state, unitId);
   const reinforcing = reinforcements.reduce((sum, m) => sum + m.troops, 0);
+  const march = unitMarch(state, unitId);
+  const marching = march ? march.troops : 0;
   return {
-    deployed, reinforcing, reinforcements, castleId,
-    total: deployed + reinforcing,
+    deployed, reinforcing, reinforcements, marching, march, castleId,
+    total: deployed + reinforcing + marching,
   };
 }
 
@@ -716,6 +728,7 @@ export function unitDeployment(state, data, unitId) {
 
 // 화면 숫자 검산용: 영지 대기 + 예비 + 행군(충원 포함) + 집결 = 내 전체 병력.
 export function playerTroopTotals(state, data) {
+  settleReserveTroops(state);
   const marching = (state.war.marches || [])
     .reduce((sum, m) => sum + m.troops, 0);
   const reinforcing = (state.war.marches || [])
@@ -802,7 +815,8 @@ export function marchPlan(state, data, faction, fromId, toId, troopType) {
   const path = findMarchPath(state, data, faction, fromId, toId);
   if (!path) return null;
   const steps = path.length - 1;
-  const ticksPerStep = marchTicksPerStep(troopType, state);
+  const ticksPerStep = faction === state.playerFaction
+    ? marchTicksPerStep(troopType, state) : marchTicksPerStep(troopType, null);
   const rallyWaitTicks = rulerEffects(state).rallyWaitTicks;
   const rally = steps === 0 ? toId
     : state.war.castles[toId].owner === faction ? toId : path[path.length - 2];
@@ -834,7 +848,8 @@ export function reinforcementPlan(state, data, faction, toId, troopType) {
   const fortressOf = (id) => data.fortresses.find((f) => f.id === id);
   const target = fortressOf(toId);
   if (!target) return null;
-  const ticksPerStep = marchTicksPerStep(troopType, state);
+  const ticksPerStep = faction === state.playerFaction
+    ? marchTicksPerStep(troopType, state) : marchTicksPerStep(troopType, null);
   // 공급 거점 후보: 목표에 인접한 아군 성 중 행군 경로가 가장 짧은 곳.
   let best = null;
   for (const neighborId of target.neighbors) {
@@ -1171,10 +1186,11 @@ export function restUnit(state, data, unitId) {
 // options.mode: 'express'(즉시 급행, 기본) | 'rally'(집결 진격: 집결지에서
 // 기본 3틱 대기 후 같은 집결지의 내 부대와 함께 출발). 병력은 station에서
 // 아군 성 길을 따라 행군해 도착 틱에 attackers/defenders에 합류한다.
-// 부대가 아직 출정 전이고 목표가 머문 성이면(0칸) 그 자리에서 바로 합류하지만,
-// 이미 목표 성에 집결한 부대로 보내는 충원은 공급 거점에서 출발하는 충원
-// 행군으로 처리돼 이동 시간이 걸리고 도착 전에는 전투력에 들어가지 않는다.
-// 편성·파견·충원 합계는 부대 상한(unitTroopCap)을 넘지 않는다.
+// 목표가 머문 성이어도 즉시 합류하지 않는다. 이미 집결한 부대, 머문 성에
+// 새로 배치하는 부대 모두 공급 거점에서 출발하는 충원 행군으로 처리돼 이동
+// 시간이 걸리고 도착 전에는 전투력에 들어가지 않는다.
+// unit.size는 이번에 보낼 양이 아니라 부대 편성 목표 총원이다. 집결·본대
+// 행군·충원 행군 합계가 편성 목표와 부대 상한을 넘지 않는다.
 export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, options) {
   const faction = state.playerFaction;
   const fortress = data.fortresses.find((f) => f.id === castleId);
@@ -1205,12 +1221,25 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
         '에 배치돼 있다. 먼저 철수시키자.',
     };
   }
-  // 이미 목표 성에 집결한 부대면 충원 행군, 아니면 station에서 출발하는 본대 행군.
+  // 이미 목표 성에 집결했거나 목표가 머문 성이면 충원 행군, 아니면
+  // station에서 출발하는 본대 행군이다. 어느 경로도 즉시 합류하지 않는다.
   const current = unit ? unitCurrentTroops(state, data, unit.id)
-    : { deployed: 0, reinforcing: 0, total: 0, castleId: null };
-  const reinforcing = current.castleId === castleId && current.deployed > 0;
-  const plan = reinforcing
-    ? null : marchPlan(state, data, faction, station, castleId, ref.troopType);
+    : { deployed: 0, reinforcing: 0, marching: 0, total: 0, castleId: null, reinforcements: [] };
+  const reinforcementElsewhere = (current.reinforcements || [])
+    .find((m) => m.to !== castleId);
+  if (reinforcementElsewhere) {
+    const other = data.fortresses.find((f) => f.id === reinforcementElsewhere.to);
+    return {
+      ok: false,
+      error: ref.name + ' 충원 병력이 ' + (other ? other.name : '다른 성') +
+        '으로 가는 중이다. 도착하거나 철수한 뒤 다시 보내자.',
+    };
+  }
+  const initialPlan = marchPlan(state, data, faction, station, castleId, ref.troopType);
+  const reinforcing = current.castleId === castleId ||
+    (current.reinforcements || []).some((m) => m.to === castleId) ||
+    Boolean(initialPlan && initialPlan.steps === 0);
+  const plan = reinforcing ? null : initialPlan;
   const supplyPlan = reinforcing
     ? reinforcementPlan(state, data, faction, castleId, ref.troopType) : null;
   if (!reinforcing && !plan) {
@@ -1237,24 +1266,35 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   }
   const cap = rank.dispatchCap;
   const room = cap - alreadyMine - marchingMine;
-  // 부대 상한: 집결 병력 + 오고 있는 충원까지 합쳐 상한을 넘기지 않는다.
+  // 편성 목표와 부대 상한: 집결 + 본대 행군 + 충원 행군까지 합쳐 넘기지 않는다.
   const unitCap = unit ? unitTroopCap(state, ref.leadership) : Infinity;
+  const targetSize = unit
+    ? Math.max(100, Math.min(unitCap, Math.floor(
+      options && typeof options.targetSize === 'number'
+        ? options.targetSize : unit.size || 300)))
+    : Infinity;
   const unitRoom = unit ? unitCap - current.total : Infinity;
+  const targetRoom = unit ? targetSize - current.total : Infinity;
   settleReserveTroops(state);
   const available = state.troops + reserveTroopsOf(state);
-  const troops = Math.min(Math.floor(amount), available, room, unitRoom);
+  const troops = Math.min(
+    Math.floor(amount), available, room, unitRoom, targetRoom);
   if (troops < 1) {
     return {
       ok: false,
-      error: unitRoom < 1
-        ? ref.name + ' 부대 상한 ' + fmt(unitCap) + '명에 닿았다. 지금 ' +
+      error: targetRoom < 1
+        ? ref.name + ' 편성 목표 ' + fmt(targetSize) + '명에 이미 닿았다. 지금 ' +
           fmt(current.total) + '명(집결 ' + fmt(current.deployed) +
+          (current.marching > 0 ? ' + 행군 ' + fmt(current.marching) : '') +
           (current.reinforcing > 0
             ? ' + 충원 중 ' + fmt(current.reinforcing) : '') +
-          ')이라 더 보낼 수 없다. 관직·장수 통솔을 올리자.'
-        : room < 1
-          ? rank.name + ' 관직으로는 이 성에 ' + fmt(cap) + '명까지만 보낼 수 있다.'
-          : '보낼 병력이 없다. 지도 위 징병 버튼으로 먼저 모으자.',
+          ')이라 더 보낼 수 없다. 편성 인원을 늘리자.'
+        : unitRoom < 1
+          ? ref.name + ' 부대 상한 ' + fmt(unitCap) + '명에 닿았다. 지금 ' +
+            fmt(current.total) + '명이라 더 보낼 수 없다. 관직·장수 통솔을 올리자.'
+          : room < 1
+            ? rank.name + ' 관직으로는 이 성에 ' + fmt(cap) + '명까지만 보낼 수 있다.'
+            : '보낼 병력이 없다. 지도에서 먼저 징병하자.',
     };
   }
   const grainCost = Math.ceil(
@@ -1303,6 +1343,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
       leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
+      targetSize: unit ? targetSize : null,
       from: supplyPlan.origin,
       rally: null,
       to: castleId,
@@ -1322,35 +1363,16 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
     state.war.marches.push(march);
     const originFortress = data.fortresses.find((f) => f.id === supplyPlan.origin);
     const arriveSeconds = supplyPlan.ticks * TICK_SECONDS;
-    pushLog(state, events, ref.name + ' 충원 병력 ' + fmt(troops) + '명이 ' +
+    if (unit && current.castleId !== castleId) unit.station = castleId;
+    pushLog(state, events, ref.name + ' 증원 병력 ' + fmt(troops) + '명이 ' +
       (originFortress ? originFortress.name : '공급 거점') + '을(를) 떠나 ' +
       fortress.name + '으로 향한다. 약 ' + arriveSeconds +
-      '초 뒤 합류한다(지금 집결 ' + fmt(current.deployed) + '명 · 부대 상한 ' +
-      fmt(unitCap) + '명).');
+      '초 뒤 합류한다(지금 집결 ' + fmt(current.deployed) + '명 · 편성 목표 ' +
+      fmt(targetSize) + '명).');
     return {
       ok: true, troops, grainCost, events, march,
-      arriveTicks: supplyPlan.ticks, reinforce: true, unitCap,
+      arriveTicks: supplyPlan.ticks, reinforce: true, unitCap, targetSize,
     };
-  }
-  // 출정 전 부대가 머문 성에 바로 합류하는 경우만 행군 없이 배치된다.
-  if (plan.steps === 0) {
-    addContingent(defending ? castle.defenders : castle.attackers, {
-      memberId: ref.memberId,
-      name: ref.name,
-      faction,
-      troops,
-      troopType: ref.troopType,
-      buff: finalBuff,
-      baseBuff,
-      conditionFactor,
-      skill: ref.skill || null,
-      stars: Math.min(5, Math.max(1, ref.stars || 1)),
-    });
-    if (unit) unit.station = castleId;
-    pushLog(state, events, defending
-      ? ref.name + ' 병력 ' + fmt(troops) + '명이 ' + fortress.name + ' 성벽 위에 올랐다. 성을 지키는 눈빛이 단단해진다.'
-      : ref.name + ' 병력 ' + fmt(troops) + '명이 ' + fortress.name + ' 성문 앞에 진을 쳤다. 북소리가 낮게 울린다.');
-    return { ok: true, troops, grainCost, events, march: null, arriveTicks: 0 };
   }
   const rallyIndex = plan.path.indexOf(plan.rally);
   let march;
@@ -1384,6 +1406,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
+      leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
+      targetSize: unit ? targetSize : null,
       from: station,
       rally: plan.rally,
       to: castleId,
@@ -1415,6 +1439,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
+      leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
+      targetSize: unit ? targetSize : null,
       from: station,
       rally: null,
       to: castleId,
@@ -1481,24 +1507,38 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     const station = unit ? effectiveStation(state, data, unit)
       : entry.station || FACTION_INFO[faction].home;
     const current = unitCurrentTroops(state, data, entry.unitId);
-    const reinforcing = current.castleId === castleId && current.deployed > 0;
+    const initialPlan = marchPlan(
+      state, data, faction, station, castleId, entry.troopType);
+    const reinforcing = current.castleId === castleId ||
+      (current.reinforcements || []).some((m) => m.to === castleId) ||
+      Boolean(initialPlan && initialPlan.steps === 0);
     const supplyPlan = reinforcing
       ? reinforcementPlan(state, data, faction, castleId, entry.troopType) : null;
-    const plan = reinforcing ? null
-      : marchPlan(state, data, faction, station, castleId, entry.troopType);
+    const plan = reinforcing ? null : initialPlan;
     const at = unitCastleId(state, data, entry.unitId);
     const unitCap = unitTroopCap(state, entry.leadership);
+    const targetSize = Math.max(100, Math.min(unitCap,
+      Math.floor(entry.size || (unit ? unit.size : 300) || 300)));
     const unitRoom = unitCap - current.total;
+    const targetRoom = targetSize - current.total;
+    const reinforcementElsewhere = (current.reinforcements || [])
+      .find((m) => m.to !== castleId);
     let blocked = '';
     if (!reinforcing && !plan) blocked = fortress.name + '까지 아군 성 길 없음';
     else if (unitMarch(state, entry.unitId)) {
       const march = unitMarch(state, entry.unitId);
       blocked = march.phase === 'blocked'
         ? march.blockedReason + ' — 회군 먼저' : '행군 중 — 회군 먼저';
+    } else if (reinforcementElsewhere) {
+      const other = data.fortresses.find((f) => f.id === reinforcementElsewhere.to);
+      blocked = (other ? other.name : '다른 성') + '으로 충원 중 — 도착·철수 먼저';
     }
     else if (at && at !== castleId) {
       const other = data.fortresses.find((f) => f.id === at);
       blocked = (other ? other.name : '다른 성') + ' 집결 중 — 철수 먼저';
+    } else if (targetRoom < 1) {
+      blocked = '편성 목표 ' + fmt(targetSize) + '명 도달 (지금 ' +
+        fmt(current.total) + '명)';
     } else if (unitRoom < 1) {
       blocked = '부대 상한 ' + fmt(unitCap) + '명 도달 (지금 ' +
         fmt(current.total) + '명)';
@@ -1514,11 +1554,13 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
       skill: entry.skill || null,
       stars: Math.min(5, Math.max(1, entry.stars || 1)),
       station,
-      size: entry.size,
+      size: targetSize,
+      targetSize,
       leadership: entry.leadership,
       unitCap,
       currentTroops: current.total,
       deployedTroops: current.deployed,
+      marchingTroops: current.marching,
       reinforcingTroops: current.reinforcing,
       reinforce: reinforcing,
       supplyPlan,
@@ -1547,7 +1589,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     }
     const rate = dispatchGrainRate(state, entry.skill, entry.stars);
     const affordable = Math.floor(grainLeft / rate);
-    const wanted = Math.min(entry.size, unitRoom);
+    const wanted = Math.min(targetRoom, unitRoom);
     const troops = Math.min(wanted, troopsLeft, roomLeft, affordable);
     if (troops < 1) {
       row.reason = troopsLeft < 1 ? '병력 부족 — 앞 부대에 배정됨'
@@ -1557,10 +1599,8 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     }
     row.ok = true;
     row.reason = troops < wanted
-      ? '편성 ' + fmt(entry.size) + '명 중 일부만'
-      : wanted < entry.size
-        ? '부대 상한까지 ' + fmt(wanted) + '명만'
-        : reinforcing ? '충원 행군' : '';
+      ? '편성 목표까지 ' + fmt(wanted) + '명 중 일부만'
+      : reinforcing ? '증원 행군' : '';
     row.troops = troops;
     row.grainCost = Math.ceil(troops * rate);
     troopsLeft -= troops;
@@ -1574,10 +1614,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     const tick = state.war.tickCount;
     const groups = new Map();
     for (const row of rows) {
-      if (!row.ok || !row.plan || row.plan.steps === 0) {
-        if (row.ok && row.plan && row.plan.steps === 0) row.arriveTicks = 0;
-        continue;
-      }
+      if (!row.ok || !row.plan) continue;
       const key = row.plan.rally;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
@@ -1639,7 +1676,7 @@ export function dispatchBulk(state, data, castleId, entries, mode) {
       skill: row.skill,
       stars: row.stars,
       leadership: row.leadership,
-    }, { mode: plan.mode });
+    }, { mode: plan.mode, targetSize: row.targetSize });
     if (result.ok) {
       successes.push({
         unitId: row.unitId, name: row.name, troops: result.troops,
@@ -1765,7 +1802,10 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
 export function targetParticipation(state, data, castleId) {
   const castle = state.war.castles[castleId];
   if (!castle) {
-    return { memberCount: 0, memberTroops: 0, myTroops: 0, marchingTroops: 0, totalTroops: 0 };
+    return {
+      memberCount: 0, memberTroops: 0, myTroops: 0, marchingTroops: 0,
+      allyMarchingCount: 0, allyMarchingTroops: 0, totalTroops: 0,
+    };
   }
   const side = castle.owner === state.playerFaction
     ? castle.defenders : castle.attackers;
@@ -1777,12 +1817,18 @@ export function targetParticipation(state, data, castleId) {
   const marchingTroops = (state.war.marches || [])
     .filter((m) => m.to === castleId)
     .reduce((sum, m) => sum + m.troops, 0);
+  const allyMarches = (state.war.aiMarches || [])
+    .filter((m) => m.to === castleId && m.faction === state.playerFaction);
+  const allyMarchingTroops = allyMarches
+    .reduce((sum, m) => sum + m.troops, 0);
   return {
     memberCount: allies.length,
     memberTroops,
     myTroops,
     marchingTroops,
-    totalTroops: memberTroops + myTroops + marchingTroops,
+    allyMarchingCount: allyMarches.length,
+    allyMarchingTroops,
+    totalTroops: memberTroops + myTroops + marchingTroops + allyMarchingTroops,
   };
 }
 
@@ -1934,8 +1980,9 @@ function processSupportRequests(state, data, events, quiet, rng) {
     if (req.joinedMemberIds.includes(member.id)) continue;
     if ((rng || Math.random)() >= SUPPORT_RESPONSE_CHANCE) continue;
     // aiDispatch의 자체 로그·채팅은 끄고 지원 참여 소식으로 대신한다.
-    const troops = aiDispatch(state, data, member, req.castleId, 0.4, events, true);
-    if (!troops) continue;
+    const dispatched = aiDispatch(state, data, member, req.castleId, 0.4, events, true);
+    if (!dispatched) continue;
+    const troops = dispatched.troops;
     req.joinedMemberIds.push(member.id);
     const gainedFame = fameGain(state, SUPPORT_FAME_PER_MEMBER);
     req.fameEarned += gainedFame;
@@ -1949,8 +1996,9 @@ function processSupportRequests(state, data, events, quiet, rng) {
       ? fortress.name + ' 수비를 돕겠다. 지금 간다.'
       : '지원 요청을 받았다. ' + fortress.name + '으로 간다.');
     pushLog(state, events, '📣 ' + member.name + subjectParticle(member.name) +
-      ' 지원 요청에 응해 ' + fortress.name + '에 병력 ' + fmt(troops) +
-      '명을 보냈다. 명성 +' + gainedFame + '.', true);
+      ' 지원 요청에 응해 ' + fortress.name + '으로 병력 ' + fmt(troops) +
+      '명을 보냈다. 약 ' + (dispatched.arriveTicks * TICK_SECONDS) +
+      '초 뒤 도착한다. 명성 +' + gainedFame + '.', true);
     if (!quiet) {
       events.push({
         type: 'banner',
@@ -2051,39 +2099,76 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   }
 }
 
-function aiDispatch(state, data, member, castleId, fraction, events, quiet) {
+// AI 세력원도 즉시 합류하지 않는다. 가장 가까운 아군 공급 거점에서 출발해
+// 병종별 행군 시간 뒤에 도착하고, 도착 전에는 집결 병력·전투력에 들어가지 않는다.
+export function aiDispatch(state, data, member, castleId, fraction, events, quiet) {
   const saved = state.war.members[member.id];
   const castle = state.war.castles[castleId];
   const fortress = data.fortresses.find((f) => f.id === castleId);
+  if (!saved || !castle || !fortress) return null;
   const troops = Math.floor(saved.pool * fraction);
-  if (troops < 100) return 0;
+  if (troops < 100) return null;
+  const plan = reinforcementPlan(
+    state, data, member.faction, castleId, member.troopType);
+  if (!plan || plan.ticks < 1) return null;
   saved.pool -= troops;
   const defending = castle.owner === member.faction;
-  addContingent(defending ? castle.defenders : castle.attackers, {
+  const buff = RANKS[member.rank].buff + 0.05 +
+    (member.faction === state.playerFaction && state.rank >= 6 ? 0.05 : 0) +
+    (member.faction === state.playerFaction
+      ? 0 : difficultyProfile(state).aiPowerMultiplier - 1);
+  if (!Array.isArray(state.war.aiMarches)) state.war.aiMarches = [];
+  const tick = state.war.tickCount;
+  const march = {
+    id: 'ai-march-' + tick + '-' + member.id + '-' + state.war.aiMarches.length,
+    kind: 'march',
+    ai: true,
+    unitId: null,
     memberId: member.id,
     name: member.name + ' 부대',
     faction: member.faction,
     troops,
     troopType: member.troopType,
-    buff: RANKS[member.rank].buff + 0.05 +
-      (member.faction === state.playerFaction && state.rank >= 6 ? 0.05 : 0) +
-      (member.faction === state.playerFaction
-        ? 0 : difficultyProfile(state).aiPowerMultiplier - 1),
-  });
+    buff,
+    baseBuff: buff,
+    conditionFactor: 0,
+    skill: null,
+    stars: 1,
+    leadership: null,
+    targetSize: null,
+    from: plan.origin,
+    rally: null,
+    to: castleId,
+    path: plan.path,
+    mode: 'express',
+    phase: 'march',
+    leg: 2,
+    legPath: plan.path,
+    legStartTick: tick,
+    legEndTick: tick + plan.ticks,
+    departAtTick: tick,
+    rallyDepartAtTick: 0,
+    arriveAtTick: tick + plan.ticks,
+    ticksPerStep: plan.ticksPerStep,
+    rallyWaitTicks: RALLY_WAIT_TICKS,
+  };
+  state.war.aiMarches.push(march);
   if (!quiet && member.faction === state.playerFaction && !member.leader &&
       castleId === state.war.factionTargets[state.playerFaction] &&
       Math.random() < 0.35) {
     pushChat(state, events, member.name, pickLine(CHAT_LINES.dispatch));
   }
   if (!quiet && (member.faction === state.playerFaction ||
-      castleId === state.war.factionTargets[state.playerFaction])) {
-    pushLog(state, events, defending
-      ? member.name + subjectParticle(member.name) + ' 병력 ' + fmt(troops) + '명을 이끌고 ' +
-        fortress.name + ' 수성에 합류했다.'
-      : member.name + '의 병력 ' + fmt(troops) + '명이 ' + fortress.name +
-        ' 성문 앞에 모습을 드러냈다. 먼지가 하늘을 가린다.');
+      castleId === state.war.factionTargets[state.playerFaction] ||
+      castle.owner === state.playerFaction)) {
+    const origin = data.fortresses.find((f) => f.id === plan.origin);
+    pushLog(state, events, member.name + subjectParticle(member.name) +
+      ' 병력 ' + fmt(troops) + '명을 이끌고 ' +
+      (origin ? origin.name + '을(를) 떠나 ' : '') + fortress.name +
+      (defending ? ' 수성으로 향한다. 약 ' : ' 공략으로 향한다. 약 ') +
+      (plan.ticks * TICK_SECONDS) + '초 뒤 도착한다.');
   }
-  return troops;
+  return { troops, march, arriveTicks: plan.ticks, origin: plan.origin };
 }
 
 function aiTick(state, data, events, quiet, rng) {
@@ -2740,11 +2825,11 @@ function tryRerouteMarch(state, data, march, events, quiet) {
 
 // 행군 도착 처리: 집결지 도착 → 대기 → 함께 출발 → 목표 합류.
 // battleTick보다 먼저 돌려 도착한 부대가 그 틱 전투부터 충원되게 한다.
-function processMarches(state, data, events, quiet) {
-  if (!Array.isArray(state.war.marches) || state.war.marches.length === 0) return;
+function processMarchList(state, data, events, quiet, listName) {
+  if (!Array.isArray(state.war[listName]) || state.war[listName].length === 0) return;
   const tick = state.war.tickCount;
   const remaining = [];
-  for (const march of state.war.marches) {
+  for (const march of state.war[listName]) {
     const fortressOf = (id) => data.fortresses.find((f) => f.id === id);
     const blockerId = marchBlocker(state, data, march);
     if (blockerId) {
@@ -2756,7 +2841,7 @@ function processMarches(state, data, events, quiet) {
       const wasBlocked = march.phase === 'blocked';
       march.phase = 'blocked';
       march.blockedReason = (blocker ? blocker.name : '중간 성') +
-        ' 길이 끊겨 대기 중 — 길을 되찾거나 회군하자';
+        (march.ai ? ' 길이 끊겨 대기 중' : ' 길이 끊겨 대기 중 — 길을 되찾거나 회군하자');
       // 대기한 만큼 도착 시각을 밀어 위치 보간이 앞으로 튀지 않게 한다.
       march.legStartTick += 1;
       march.legEndTick += 1;
@@ -2815,16 +2900,20 @@ function processMarches(state, data, events, quiet) {
       const fortress = fortressOf(march.to);
       const defending = castle.owner === march.faction;
       const isReinforce = march.kind === 'reinforce';
-      // 충원 도착 시 부대 상한을 넘는 만큼은 합류하지 않고 예비 병력으로
-      // 돌아간다(상한이 줄었거나 옛 세이브 병력이 많을 때의 안전장치).
+      // 도착 시 편성 목표·부대 상한을 넘는 만큼은 합류하지 않고 예비 병력으로
+      // 돌아간다(행군 중 편성을 낮췄거나 옛 세이브 병력이 많을 때의 안전장치).
       let joinedTroops = march.troops;
       let overflow = 0;
-      if (isReinforce && march.unitId) {
+      if (march.unitId) {
         const cap = unitTroopCap(state,
           typeof march.leadership === 'number' ? march.leadership : undefined);
+        const unit = unitById(state, march.unitId);
+        const targetSize = typeof march.targetSize === 'number'
+          ? march.targetSize : unit ? unit.size : cap;
+        const limit = Math.min(cap, Math.max(100, targetSize || cap));
         const existing = castle.attackers.concat(castle.defenders)
           .find((c) => c.memberId === march.memberId);
-        const room = Math.max(0, cap - (existing ? existing.troops : 0));
+        const room = Math.max(0, limit - (existing ? existing.troops : 0));
         joinedTroops = Math.min(march.troops, room);
         overflow = march.troops - joinedTroops;
         if (overflow > 0) returnTroops(state, overflow);
@@ -2850,25 +2939,33 @@ function processMarches(state, data, events, quiet) {
       if (fatigue > 0) march.fatigueNote = ' 긴 행군으로 사기 -' + fatigue + '.';
       if (!isReinforce) setUnitStation(state, march.unitId, march.to);
       if (isReinforce) {
-        pushLog(state, events, march.name + ' 충원 병력 ' + fmt(joinedTroops) +
+        pushLog(state, events, march.name + ' 증원 병력 ' + fmt(joinedTroops) +
           '명이 ' + (fortress ? fortress.name : '목표 성') + '에 도착해 합류했다.' +
           (overflow > 0
-            ? ' 부대 상한을 넘은 ' + fmt(overflow) + '명은 예비 병력으로 돌아갔다.'
+            ? ' 편성 목표를 넘은 ' + fmt(overflow) + '명은 예비 병력으로 돌아갔다.'
             : ''), !quiet);
       } else {
-        pushLog(state, events, defending
-          ? march.name + ' 병력 ' + fmt(march.troops) + '명이 ' +
+        pushLog(state, events, (defending
+          ? march.name + ' 병력 ' + fmt(joinedTroops) + '명이 ' +
             (fortress ? fortress.name : '목표 성') + ' 수성에 합류했다.'
-          : march.name + ' 병력 ' + fmt(march.troops) + '명이 ' +
+          : march.name + ' 병력 ' + fmt(joinedTroops) + '명이 ' +
             (fortress ? fortress.name : '목표 성') + ' 성문 앞에 도착했다. 함성이 터진다.' +
-            (march.fatigueNote || ''),
+            (march.fatigueNote || '')) +
+          (overflow > 0
+            ? ' 편성 목표를 넘은 ' + fmt(overflow) + '명은 예비 병력으로 돌아갔다.'
+            : ''),
           !quiet);
       }
       continue;
     }
     remaining.push(march);
   }
-  state.war.marches = remaining;
+  state.war[listName] = remaining;
+}
+
+function processMarches(state, data, events, quiet) {
+  processMarchList(state, data, events, quiet, 'marches');
+  processMarchList(state, data, events, quiet, 'aiMarches');
 }
 
 function tickOnce(state, data, events, quiet, rng) {

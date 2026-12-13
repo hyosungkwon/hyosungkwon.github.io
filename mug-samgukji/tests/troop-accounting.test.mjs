@@ -45,7 +45,7 @@ function freshState() {
 }
 
 function playerTotal(state) {
-  let total = state.troops;
+  let total = state.troops + (state.reserveTroops || 0);
   total += (state.war.marches || []).reduce((sum, m) => sum + m.troops, 0);
   for (const castle of Object.values(state.war.castles)) {
     total += castle.attackers.concat(castle.defenders)
@@ -143,7 +143,7 @@ check('일괄 파견 왕복 후 총병력 불변', () => {
   assert.equal(state.troops, before);
 });
 
-check('보유 상한을 넘겨 돌아와도 병력이 사라지지 않음', () => {
+check('보유 상한을 넘겨 돌아오면 예비 병력으로 분리되고 사라지지 않음', () => {
   const state = freshState();
   const unit = state.units[0];
   assert.equal(dispatch(state, unit, 'hapbi', 300).ok, true);
@@ -152,10 +152,20 @@ check('보유 상한을 넘겨 돌아와도 병력이 사라지지 않음', () =
   const beforeReturn = playerTotal(state);
   assert.ok(beforeReturn > 1000);
   assert.equal(withdrawPlayerUnit(state, data, 'hapbi', unit.id).ok, true);
-  assert.equal(state.troops, beforeReturn);
+  assert.equal(state.troops, 1000, '대기 병력은 상한까지만 담긴다');
+  assert.equal(state.reserveTroops, beforeReturn - 1000);
   assert.equal(playerTotal(state), beforeReturn);
   const loaded = normalizeState(JSON.parse(JSON.stringify(state)), data, NOW);
-  assert.equal(loaded.troops, beforeReturn, '세이브를 다시 읽어도 상한 초과분이 유지돼야 한다');
+  assert.equal(loaded.troops, 1000);
+  assert.equal(loaded.reserveTroops, beforeReturn - 1000,
+    '세이브를 다시 읽어도 예비 병력이 유지돼야 한다');
+  // 옛 세이브처럼 대기 병력이 상한을 넘겨 저장돼 있어도 예비로 정리된다.
+  const legacy = JSON.parse(JSON.stringify(state));
+  legacy.troops = beforeReturn;
+  legacy.reserveTroops = 0;
+  const migrated = normalizeState(legacy, data, NOW);
+  assert.equal(migrated.troops, 1000);
+  assert.equal(migrated.reserveTroops, beforeReturn - 1000);
 });
 
 check('적 성 철수 후 station이 아군 성으로 복구돼 다음 이동 가능', () => {
