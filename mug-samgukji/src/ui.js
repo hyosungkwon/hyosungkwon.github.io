@@ -235,25 +235,25 @@ function generalRecruitEntryHtml() {
   if (candidates.length === 0) return '';
   const affordable = candidates.filter(canAffordGeneral);
   const cheapest = candidates[0];
+  const usable = candidates.filter(canAffordGeneral);
+  const cheapest = candidates[0];
   let sub;
-  if (affordable.length > 0) {
-    sub = '지금 등용 가능 ' + affordable.length + '명 · ' + affordable[0].name +
-      ' 금 ' + fmt(affordable[0].costGold) +
-      ((affordable[0].costFame || 0) > 0 ? ' · 명성 ' + fmt(affordable[0].costFame) : '');
+  if (usable.length > 0) {
+    sub = usable[0].name + ' 금 ' + fmt(usable[0].costGold) +
+      ((usable[0].costFame || 0) > 0 ? ' · 명성 ' + fmt(usable[0].costFame) : '');
   } else {
     const lacks = [];
     if (state.gold < cheapest.costGold) {
-      lacks.push('금 ' + fmt(Math.ceil(cheapest.costGold - state.gold)) + ' 부족');
+      lacks.push('금 ' + fmt(Math.ceil(cheapest.costGold - state.gold)));
     }
     if (state.fame < (cheapest.costFame || 0)) {
-      lacks.push('명성 ' + fmt(Math.ceil(cheapest.costFame - state.fame)) + ' 부족');
+      lacks.push('명성 ' + fmt(Math.ceil(cheapest.costFame - state.fame)));
     }
-    sub = '가장 싼 ' + cheapest.name + ' 등용까지 ' + lacks.join(' · ');
+    sub = cheapest.name + ' · ' + lacks.join(' · ') + ' 부족';
   }
-  return '<button class="general-entry' + (affordable.length > 0 ? ' ready' : '') +
-    '" data-action="go-general">🎖 장수 등용하기' +
-    (affordable.length > 0 ? ' <span class="ready-badge">가능 ' + affordable.length + '명</span>' : '') +
-    '<span class="btn-sub">' + sub + '</span></button>';
+  return '<button class="general-entry' + (usable.length > 0 ? ' ready' : '') +
+    '" data-action="go-general">🎖 장수 등용' +
+    '<span class="btn-sub">' + usable.length + '명 가능 · ' + sub + '</span></button>';
 }
 
 function recommendedTargetId() {
