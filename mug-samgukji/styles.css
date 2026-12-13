@@ -864,6 +864,11 @@ body.map-mode #screen {
   gap: 6px;
   padding: 6px 8px 8px;
 }
+body.map-mode #tabbar {
+  position: static;
+  transform: none;
+  left: auto;
+}
 body.map-mode .card { margin-bottom: 0; padding: 6px 8px; }
 body.map-mode .guide-card {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px;
@@ -896,7 +901,7 @@ body.map-mode .quick-row .general-entry { min-height: 52px; }
 body.map-mode .map-wrap.zoomed { max-height: 34dvh; }
 body.map-mode .castle-panel {
   flex: 1 1 auto;
-  min-height: 200px;
+  min-height: 120px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
