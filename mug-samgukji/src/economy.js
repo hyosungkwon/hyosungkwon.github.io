@@ -5,7 +5,19 @@ export const TRAIN_COST_GOLD = 150;
 export const TRAIN_SECONDS = 30;
 export const TRAIN_PROFICIENCY_GAIN = 25;
 export const RECRUIT_AMOUNT = 100;
-export const RECRUIT_COST_GOLD = 300;
+export const RECRUIT_COST_GOLD = 300; // 보병 100명 기준 단가
+
+// 병종별 징병 단가 배율 (보병 1.0 기준). 비싼 병종은 병력 슬롯당 전투력과
+// 행군 속도(기병)로 값을 한다. troopTypes.json의 costFactor와 같은 값이다.
+export const RECRUIT_COST_BY_TROOP = {
+  infantry: 1.0, archer: 1.2, strategist: 1.4, cavalry: 1.6,
+};
+
+// amount명 징병 비용(금, 관직 할인 전). 병종을 안 주면 보병 단가.
+export function recruitCostGold(amount, troopType) {
+  const factor = RECRUIT_COST_BY_TROOP[troopType] || 1;
+  return Math.ceil((RECRUIT_COST_GOLD * amount * factor) / RECRUIT_AMOUNT);
+}
 
 // 현령 관직부터 내정 수급 +10% (관직 특전)
 export function incomeMultiplier(state) {
@@ -51,10 +63,13 @@ export function accrualFor(state, elapsedSeconds, capSeconds) {
   };
 }
 
-// ---------- 징병 제한: 틱 상한 + 도시별 인구 풀 ----------
-// 돈만으로 무한 징병이 되지 않게, 한 틱(5초)에 모을 수 있는 수와
-// 도시마다 시간이 지나 차오르는 징병 풀을 함께 둔다.
+// ---------- 징병 제한: 틱 상한 + 도시별 인구 풀 + 대기열 ----------
+// 돈만으로 무한 징병이 되지 않게, 한 틱(5초)에 대기열에 넣을 수 있는 수와
+// 도시마다 시간이 지나 차오르는 징병 풀을 함께 둔다. 누르면 금·풀은 즉시
+// 빠지고 병력은 성 대기열에서 10명당 2초(틱마다 25명) 속도로 충원된다.
 export const RECRUIT_PER_TICK_CAP = 300;
+export const RECRUIT_QUEUE_PER_TICK = 25; // 틱(5초)마다 대기열에서 도착하는 병력
+export const RECRUIT_PER_SECOND = 5; // 10명당 2초
 export const BORROW_GRAIN_PER_TROOP = 0.1; // 옆 도시에서 데려올 때 1명당 군량
 export const POOL_MAX_BY_TIER = { small: 600, medium: 1000, large: 1600, capital: 2400 };
 export const POOL_REGEN_RATE = 0.0035; // 틱당 풀 최대치 대비 회복 비율

@@ -1,6 +1,7 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 6부터 부대 편성(units)과
-// 틱당 징병 기록(recruitTick)도 담는다. version 5의 안내 진행도(uxProgress),
+// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 7부터 부대 station(머문 성)과
+// 성 징병 대기열(recruitQueue)·행군(war.marches)을 담는다. version 6의 부대
+// 편성(units)과 틱당 징병 기록(recruitTick), version 5의 안내 진행도(uxProgress),
 // version 4의 장수단(roster)·장비 강화
 // (level/proficiency)·일일 임무(daily)는 그대로 이어받는다. 옛 세이브는
 // 자원·장수·장비를 이어받고 새 필드는 기본값으로 채운다.
@@ -10,7 +11,7 @@ import { emptyDaily } from './missions.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 6;
+export const STATE_VERSION = 7;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -88,7 +89,10 @@ export function createNewState(data, now, factionId) {
     daily: emptyDaily(now),
     seenGuide: false,
     uxProgress: { recruited: false, dispatched: false, guideDismissed: false },
-    units: [{ id: 'unit-1', generalKey: 'main', troopType: g.troopType, size: 300 }],
+    units: [{
+      id: 'unit-1', generalKey: 'main', troopType: g.troopType, size: 300,
+      station: FACTION_INFO[playerFaction].home,
+    }],
     recruitTick: { tick: -1, amount: 0 },
     homeLog: [(home ? home.name : '본거지') + '에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],
     lastSeen: now,
@@ -208,8 +212,21 @@ export function normalizeState(raw, data, now) {
   s.homeLog = Array.isArray(raw.homeLog) ? raw.homeLog.slice(-20).map(String) : base.homeLog;
   s.lastSeen = num(raw.lastSeen, now);
   // 부대 편성: 최대 5개, 장수는 한 부대에만. 없으면 주장수 1부대를 만든다.
+  // station(마지막으로 머문 성)은 행군 출발점이다. 옛 세이브는 집결 중인 성,
+  // 없으면 세력 본거지로 채운다.
   const validKeys = new Set(allGenerals(s).map(({ key }) => key));
   const usedGenerals = new Set();
+  const homeId = FACTION_INFO[factionId].home;
+  const stationOf = (u) => {
+    if (typeof u.station === 'string' && s.war.castles[u.station]) return u.station;
+    const memberId = 'unit:' + u.id;
+    const deployed = data.fortresses.find((f) => {
+      const castle = s.war.castles[f.id];
+      return castle.attackers.concat(castle.defenders)
+        .some((c) => c.memberId === memberId);
+    });
+    return deployed ? deployed.id : homeId;
+  };
   s.units = (Array.isArray(raw.units) ? raw.units : [])
     .filter((u) => u && typeof u === 'object' && validKeys.has(u.generalKey) &&
       !usedGenerals.has(u.generalKey))
@@ -217,7 +234,7 @@ export function normalizeState(raw, data, now) {
     .map((u, i) => {
       usedGenerals.add(u.generalKey);
       const record = findGeneralRecord(s, u.generalKey);
-      return {
+      const unit = {
         id: typeof u.id === 'string' && u.id ? u.id : 'unit-' + (i + 1),
         generalKey: u.generalKey,
         troopType: typeof u.troopType === 'string' ? u.troopType
@@ -225,9 +242,14 @@ export function normalizeState(raw, data, now) {
         size: Math.max(100, Math.min(4500,
           Math.round(num(u.size, 300) / 100) * 100 || 300)),
       };
+      unit.station = stationOf(Object.assign({}, u, { id: unit.id }));
+      return unit;
     });
   if (s.units.length === 0) {
-    s.units = [{ id: 'unit-1', generalKey: 'main', troopType: s.general.troopType, size: 300 }];
+    s.units = [{
+      id: 'unit-1', generalKey: 'main', troopType: s.general.troopType, size: 300,
+      station: homeId,
+    }];
   }
   s.recruitTick = raw.recruitTick && typeof raw.recruitTick === 'object'
     ? {

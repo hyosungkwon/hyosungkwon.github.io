@@ -871,20 +871,23 @@ body.map-mode #tabbar button { font-size: 13px; padding: 0 1px; }
 body.map-mode #screen {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  /* 다 들어가는 화면에서는 스크롤이 생기지 않고, 짧은 뷰포트에서만 살아난다 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 6px 8px 8px;
 }
-/* 지도 카드만 남은 높이를 흡수하고, 나머지는 고정 높이로 한 화면에 맞춘다 */
+/* 지도 카드만 남은 높이를 흡수하고, 나머지는 고정 높이로 한 화면에 맞춘다.
+   지도는 최소 150px를 보장해 먼 성을 눌러도 찌그러지지 않는다. */
 body.map-mode .map-card {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-body.map-mode .map-wrap { flex: 1 1 auto; min-height: 0; }
+body.map-mode .map-wrap { flex: 1 1 auto; min-height: 150px; }
 body.map-mode .map-wrap:not(.zoomed) .map-inner {
   height: 100%;
   aspect-ratio: auto;
@@ -958,7 +961,22 @@ body.map-mode .castle-panel .card-head h2 { font-size: 15px; }
 .quick-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .pool-line { font-size: 12px; color: var(--accent-2); margin: 2px 0 0; }
 .action-alert-inline { color: #ff9d85; font-weight: bold; font-size: 13px; }
-.quick-row { display: flex; gap: 8px; align-items: stretch; }
+.quick-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.quick-row .recruit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.quick-row .general-entry { width: auto; min-width: 0; }
+body.map-mode .btn-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pool-chip {
   font-size: 11px;
   color: var(--accent-2);
@@ -1037,3 +1055,66 @@ body.map-mode .recruit-row .recruit-btn { min-height: 48px; font-size: 15px; }
 .dispatch-unit-btn { min-height: 58px; font-size: 16px; }
 
 body.map-mode .dispatch-unit-btn { min-height: 54px; }
+
+/* 행군 경로와 집결 표시 */
+.march-paths {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+.march-paths polyline {
+  fill: none;
+  stroke: rgba(255, 217, 119, 0.85);
+  stroke-width: 0.7;
+  stroke-dasharray: 2.2 1.6;
+}
+.march-dot {
+  position: absolute;
+  transform: translate(-50%, -130%);
+  z-index: 5;
+  pointer-events: none;
+  font-size: 15px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+.march-dot small {
+  font-size: 10px;
+  font-weight: bold;
+  color: #ffd977;
+  text-shadow: 0 1px 3px #000;
+}
+.rally-label {
+  position: absolute;
+  transform: translate(-50%, -170%);
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: bold;
+  color: #241a10;
+  background: rgba(255, 217, 119, 0.92);
+  border-radius: 999px;
+  padding: 2px 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* 출정 방식 2종 버튼 */
+.dispatch-mode-row { display: flex; gap: 8px; }
+.dispatch-mode-row .dispatch-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 54px;
+  font-size: 15px;
+  padding: 6px 4px;
+}
+.dispatch-mode-row .dispatch-btn.express {
+  background: linear-gradient(180deg, #b8862e, #8a6420);
+}
+.queue-chip { color: #ffd977; border-color: rgba(255, 217, 119, 0.7); }
+.troop-spec { margin: 4px 0; font-size: 14px; }
