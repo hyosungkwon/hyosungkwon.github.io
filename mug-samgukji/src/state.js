@@ -1,5 +1,7 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 11부터 플레이어 캐릭터는
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 12부터 장수·장비 중복을
+// copies로 쌓고 장비 뽑기 천장(gacha)과 전쟁 연승(winStreak)을 담는다.
+// version 11부터 플레이어 캐릭터는
 // 부대에 출정하지 않는 군주이며, 옛 세이브의 캐릭터 부대는 장수로 교체하거나
 // 병력을 영지로 돌려 정리한다. version 10은 병력 상한 초과분을
 // 보존하고 잘못 남은 부대 station을 아군 성으로 복구한다. version 9부터 플레이어 오리지널
@@ -25,7 +27,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 11;
+export const STATE_VERSION = 12;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -60,6 +62,15 @@ export const EQUIPMENT_POOL = [
 const RARITY_WEIGHT = { common: 50, rare: 30, epic: 15, legend: 5 };
 export const EQUIPMENT_MAX_LEVEL = 10;
 
+// 장비 뽑기: 금으로만 돌리고 등급 확률·천장을 화면에 공개한다.
+export const EQUIPMENT_GACHA_COST = 800;
+export const EQUIPMENT_GACHA_TEN_COST = 7200;
+export const EQUIPMENT_GACHA_RATES = {
+  common: 55, rare: 30, epic: 12, legend: 3,
+};
+export const EQUIPMENT_GACHA_EPIC_PITY = 30;
+export const EQUIPMENT_GACHA_LEGEND_PITY = 80;
+
 function startGeneral(data, faction) {
   return data.generals.find((g) => g.unlock === 'start' && g.faction === faction) ||
     data.generals.find((g) => g.unlock === 'start') || data.generals[0];
@@ -71,6 +82,7 @@ function generalRecord(g) {
     stats: { force: g.stats.force, wits: g.stats.wits, leadership: g.stats.leadership },
     proficiency: { force: 0, wits: 0, leadership: 0 },
     troopType: g.troopType,
+    copies: 1, // 중복 등용은 사라지지 않고 별·돌파 재료로 쌓인다
   };
 }
 
@@ -81,8 +93,8 @@ export function createNewState(data, now, factionId) {
   return {
     version: STATE_VERSION,
     playerFaction,
-    gold: 2000,
-    grain: 1200,
+    gold: 6000,
+    grain: 1800,
     fame: 0,
     troops: 700,
     rank: 0,
@@ -95,10 +107,12 @@ export function createNewState(data, now, factionId) {
     equipment: [
       {
         id: 'eq-iron-sword', name: '철검', slot: '무기', rarity: 'common',
-        bonus: { force: 3 }, equipped: true, level: 0, proficiency: 0,
+        bonus: { force: 3 }, equipped: true, level: 0, proficiency: 0, copies: 1,
       },
     ],
     war: createWarState(data, now),
+    gacha: { pityEpic: 0, pityLegend: 0, totalDraws: 0 },
+    winStreak: 0,
     pendingOffline: null,
     settings: { sound: true },
     record: { captures: 0, losses: 0 },
@@ -140,6 +154,7 @@ function normalizeGeneralRecord(raw, data, fallback) {
       leadership: Math.min(99, num(rg.proficiency && rg.proficiency.leadership, 0)),
     },
     troopType: typeof rg.troopType === 'string' ? rg.troopType : base.troopType,
+    copies: Math.max(1, Math.floor(num(rg.copies, base.copies || 1, 1))),
   };
 }
 
@@ -167,15 +182,28 @@ export function normalizeState(raw, data, now) {
   // 접속 시 생성 화면으로 유도한다(게임을 막지 않는다).
   s.character = normalizeCharacter(raw.character);
   s.characterDeferred = Boolean(raw.characterDeferred);
-  // 장수단: 아는 장수만, 중복·주장수 제외
-  const seen = new Set([s.general.id]);
-  s.roster = (Array.isArray(raw.roster) ? raw.roster : [])
-    .map((r) => normalizeGeneralRecord(r, data, null))
-    .filter((r) => {
-      if (!r || seen.has(r.id)) return false;
-      seen.add(r.id);
-      return true;
-    });
+  // 장수단: 아는 장수만 남기고, 중복 기록은 copies로 합쳐 쌓는다.
+  // 주장수와 같은 장수가 장수단에 있으면 주장수 copies에 더한다.
+  const rosterById = new Map();
+  for (const record of (Array.isArray(raw.roster) ? raw.roster : [])
+    .map((r) => normalizeGeneralRecord(r, data, null)).filter(Boolean)) {
+    if (record.id === s.general.id) {
+      s.general.copies += record.copies;
+      continue;
+    }
+    const existing = rosterById.get(record.id);
+    if (!existing) {
+      rosterById.set(record.id, record);
+    } else {
+      existing.copies += record.copies;
+      for (const stat of ['force', 'wits', 'leadership']) {
+        existing.stats[stat] = Math.max(existing.stats[stat], record.stats[stat]);
+        existing.proficiency[stat] = Math.max(
+          existing.proficiency[stat], record.proficiency[stat]);
+      }
+    }
+  }
+  s.roster = Array.from(rosterById.values());
   s.training =
     raw.training && typeof raw.training === 'object' && raw.training.stat && raw.training.endsAt
       ? {
@@ -184,7 +212,7 @@ export function normalizeState(raw, data, now) {
           generalId: typeof raw.training.generalId === 'string' ? raw.training.generalId : 'main',
         }
       : null;
-  s.equipment = Array.isArray(raw.equipment)
+  const normalizedEquipment = Array.isArray(raw.equipment)
     ? raw.equipment.filter((e) => e && e.id && e.name).map((e) => ({
         id: String(e.id),
         name: String(e.name),
@@ -194,8 +222,33 @@ export function normalizeState(raw, data, now) {
         equipped: Boolean(e.equipped),
         level: Math.min(EQUIPMENT_MAX_LEVEL, Math.floor(num(e.level, 0))),
         proficiency: Math.min(99, num(e.proficiency, 0)),
+        copies: Math.max(1, Math.floor(num(e.copies, 1, 1))),
       }))
     : base.equipment;
+  // 같은 장비가 여러 줄로 저장돼 있으면 한 줄로 합치고 copies를 더한다.
+  // 강화 단계·숙련도는 가장 높은 값을, 장착 여부는 하나라도 켜졌으면 유지한다.
+  const equipmentById = new Map();
+  for (const item of normalizedEquipment) {
+    const existing = equipmentById.get(item.id);
+    if (!existing) {
+      equipmentById.set(item.id, item);
+    } else {
+      existing.copies += item.copies;
+      existing.level = Math.max(existing.level, item.level);
+      existing.proficiency = Math.max(existing.proficiency, item.proficiency);
+      existing.equipped = existing.equipped || item.equipped;
+    }
+  }
+  s.equipment = Array.from(equipmentById.values());
+  const rawGacha = raw.gacha && typeof raw.gacha === 'object' ? raw.gacha : {};
+  s.gacha = {
+    pityEpic: Math.min(EQUIPMENT_GACHA_EPIC_PITY - 1,
+      Math.floor(num(rawGacha.pityEpic, 0))),
+    pityLegend: Math.min(EQUIPMENT_GACHA_LEGEND_PITY - 1,
+      Math.floor(num(rawGacha.pityLegend, 0))),
+    totalDraws: Math.floor(num(rawGacha.totalDraws, 0)),
+  };
+  s.winStreak = Math.min(99, Math.floor(num(raw.winStreak, 0)));
   // 옛 세이브에는 war가 없거나 성 구성이 다르다. 자원·장수·장비는 이어받고
   // 지도는 id가 맞는 성만 이어받는다.
   s.war = normalizeWar(raw.war, data, now);
@@ -522,11 +575,17 @@ export function ownsGeneral(state, generalId) {
   return state.general.id === generalId || state.roster.some((r) => r.id === generalId);
 }
 
-// 등용: 금·명성을 내고 장수단에 넣는다.
+export function generalCopies(state, generalId) {
+  if (state.general.id === generalId) return state.general.copies || 1;
+  const record = state.roster.find((r) => r.id === generalId);
+  return record ? (record.copies || 1) : 0;
+}
+
+// 등용: 금·명성을 내고 장수단에 넣는다. 이미 있는 장수도 다시 등용할 수
+// 있고, 중복은 copies로 쌓여 나중에 별·돌파 재료로 쓴다.
 export function recruitGeneral(state, data, generalId) {
   const g = data.generals.find((x) => x.id === generalId);
   if (!g || g.unlock !== 'recruit') return { ok: false, error: '등용할 수 없는 장수다.' };
-  if (ownsGeneral(state, generalId)) return { ok: false, error: '이미 우리 장수다.' };
   if (g.faction !== state.playerFaction) {
     return { ok: false, error: '다른 세력 장수는 등용할 수 없다.' };
   }
@@ -538,9 +597,19 @@ export function recruitGeneral(state, data, generalId) {
   }
   state.gold -= g.costGold;
   state.fame -= g.costFame || 0;
-  state.roster.push(generalRecord(g));
-  pushHomeLog(state, g.name + subjectOf(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
-  return { ok: true, general: g };
+  const duplicate = ownsGeneral(state, generalId);
+  let record = state.general.id === generalId
+    ? state.general : state.roster.find((r) => r.id === generalId);
+  if (record) record.copies = (record.copies || 1) + 1;
+  else {
+    record = generalRecord(g);
+    state.roster.push(record);
+  }
+  pushHomeLog(state, duplicate
+    ? g.name + ' 중복 등용! 보유 ×' + record.copies +
+      ' — 별·돌파 재료로 쌓아 둔다.'
+    : g.name + subjectOf(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
+  return { ok: true, general: g, duplicate, copies: record.copies };
 }
 
 function subjectOf(name) {
@@ -696,23 +765,96 @@ export function completeTraining(state) {
   return { stat, value: null, generalId: generalId || 'main' };
 }
 
-// 점령·방어 보상 장비 드롭. 이미 가진 장비는 제외하고 등급 가중 무작위 1개.
-// 풀을 다 모았으면 금으로 바꿔 준다. 반환 { item } 또는 { gold }.
-export function rollEquipmentDrop(state) {
-  const owned = new Set(state.equipment.map((e) => e.id));
-  const candidates = EQUIPMENT_POOL.filter((e) => !owned.has(e.id));
-  if (candidates.length === 0) {
-    state.gold += 800;
-    return { item: null, gold: 800 };
+// 장비 획득 공통 처리. 이미 있으면 새 줄을 만들지 않고 copies만 쌓는다.
+export function addEquipment(state, picked) {
+  let item = state.equipment.find((e) => e.id === picked.id);
+  const duplicate = Boolean(item);
+  if (item) {
+    item.copies = (item.copies || 1) + 1;
+  } else {
+    item = Object.assign({}, picked, {
+      equipped: false, level: 0, proficiency: 0, copies: 1,
+    });
+    state.equipment.push(item);
   }
-  const totalWeight = candidates.reduce((sum, e) => sum + RARITY_WEIGHT[e.rarity], 0);
-  let roll = Math.random() * totalWeight;
-  let picked = candidates[0];
+  return { item, duplicate, copies: item.copies };
+}
+
+function pickWeightedEquipment(candidates, rng, weightOf) {
+  const totalWeight = candidates.reduce((sum, e) => sum + weightOf(e), 0);
+  let roll = (rng || Math.random)() * totalWeight;
   for (const candidate of candidates) {
-    roll -= RARITY_WEIGHT[candidate.rarity];
-    if (roll <= 0) { picked = candidate; break; }
+    roll -= weightOf(candidate);
+    if (roll < 0) return candidate;
   }
-  const item = Object.assign({}, picked, { equipped: false, level: 0, proficiency: 0 });
-  state.equipment.push(item);
-  return { item, gold: 0 };
+  return candidates[candidates.length - 1];
+}
+
+// 점령·방어 보상 장비 드롭. 보유 장비도 다시 나와 중복으로 쌓인다.
+export function rollEquipmentDrop(state, rng) {
+  const picked = pickWeightedEquipment(
+    EQUIPMENT_POOL, rng, (e) => RARITY_WEIGHT[e.rarity]);
+  const added = addEquipment(state, picked);
+  return { item: added.item, duplicate: added.duplicate, copies: added.copies, gold: 0 };
+}
+
+function rollGachaRarity(rng) {
+  let roll = (rng || Math.random)() * 100;
+  for (const rarity of ['common', 'rare', 'epic', 'legend']) {
+    roll -= EQUIPMENT_GACHA_RATES[rarity];
+    if (roll < 0) return rarity;
+  }
+  return 'legend';
+}
+
+// 장비 뽑기. 1회 800금, 10회 7,200금(10% 할인). 영웅 이상은 30회,
+// 전설은 80회 안에 확정이고 10회 뽑기는 희귀 이상 1개를 보장한다.
+export function drawEquipmentGacha(state, count, rng) {
+  if (![1, 10].includes(count)) return { ok: false, error: '뽑기 횟수가 잘못됐다.' };
+  const cost = count === 10 ? EQUIPMENT_GACHA_TEN_COST : EQUIPMENT_GACHA_COST;
+  if (state.gold < cost) {
+    return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+  }
+  if (!state.gacha) state.gacha = { pityEpic: 0, pityLegend: 0, totalDraws: 0 };
+  state.gold -= cost;
+  const results = [];
+  for (let i = 0; i < count; i += 1) {
+    let rarity = rollGachaRarity(rng);
+    let pity = null;
+    if (state.gacha.pityLegend >= EQUIPMENT_GACHA_LEGEND_PITY - 1) {
+      rarity = 'legend';
+      pity = 'legend';
+    } else if (state.gacha.pityEpic >= EQUIPMENT_GACHA_EPIC_PITY - 1 &&
+        (rarity === 'common' || rarity === 'rare')) {
+      rarity = 'epic';
+      pity = 'epic';
+    } else if (count === 10 && i === count - 1 &&
+        results.every((r) => r.item.rarity === 'common') && rarity === 'common') {
+      rarity = 'rare';
+      pity = 'rare';
+    }
+    const candidates = EQUIPMENT_POOL.filter((e) => e.rarity === rarity);
+    const picked = candidates[Math.floor((rng || Math.random)() * candidates.length)];
+    const added = addEquipment(state, picked);
+    if (rarity === 'legend') {
+      state.gacha.pityLegend = 0;
+      state.gacha.pityEpic = 0;
+    } else if (rarity === 'epic') {
+      state.gacha.pityEpic = 0;
+      state.gacha.pityLegend += 1;
+    } else {
+      state.gacha.pityEpic += 1;
+      state.gacha.pityLegend += 1;
+    }
+    state.gacha.totalDraws += 1;
+    results.push({
+      item: added.item, duplicate: added.duplicate, copies: added.copies, pity,
+    });
+  }
+  const best = results.slice().sort((a, b) =>
+    ['common', 'rare', 'epic', 'legend'].indexOf(b.item.rarity) -
+    ['common', 'rare', 'epic', 'legend'].indexOf(a.item.rarity))[0];
+  pushHomeLog(state, '장비 뽑기 ' + count + '회 완료. 최고 등급은 ' +
+    RARITY_NAMES[best.item.rarity] + ' ' + best.item.name + '이다.');
+  return { ok: true, cost, results, gacha: state.gacha };
 }

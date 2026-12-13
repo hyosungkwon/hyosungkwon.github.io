@@ -131,6 +131,9 @@ export function createWarState(data, now) {
     playerSetTarget: false,
     supportRequest: null,
     supportCooldownUntilTick: 0,
+    rewardLedger: {
+      goldCarry: 0, fameCarry: 0, pendingGold: 0, pendingFame: 0, pendingKills: 0,
+    },
     lastTickAt: now,
     tickCount: 0,
     warLog: ['천하가 여덟 세력으로 갈라져 있다. 지도를 보고 병력을 보낼 성을 정하자.'],
@@ -280,6 +283,17 @@ export function normalizeWar(raw, data, now) {
       : null;
   war.supportCooldownUntilTick = Math.max(0,
     Math.floor(raw.supportCooldownUntilTick || 0));
+  const rawLedger = raw.rewardLedger && typeof raw.rewardLedger === 'object'
+    ? raw.rewardLedger : {};
+  const ledgerNum = (v) => typeof v === 'number' && Number.isFinite(v)
+    ? Math.max(0, v) : 0;
+  war.rewardLedger = {
+    goldCarry: Math.min(0.999, ledgerNum(rawLedger.goldCarry)),
+    fameCarry: Math.min(0.999, ledgerNum(rawLedger.fameCarry)),
+    pendingGold: Math.floor(ledgerNum(rawLedger.pendingGold)),
+    pendingFame: Math.floor(ledgerNum(rawLedger.pendingFame)),
+    pendingKills: Math.floor(ledgerNum(rawLedger.pendingKills)),
+  };
   war.lastTickAt = typeof raw.lastTickAt === 'number' && Number.isFinite(raw.lastTickAt)
     ? raw.lastTickAt : now;
   war.tickCount = Math.max(0, Math.floor(raw.tickCount || 0));
@@ -681,6 +695,47 @@ function applyVictoryToContingents(state, contingents) {
     seen.add(unit.id);
     applyUnitVictory(unit);
   }
+}
+
+// 전쟁 보상 배율: 연승 1회당 +5%(최대 +50%), 참여한 내 부대 평균
+// 사기가 기본 60보다 높으면 최대 +4%, 낮으면 최대 -3%까지 반영한다.
+export function warRewardMultiplier(state, contingents) {
+  const units = [];
+  const seen = new Set();
+  for (const c of contingents || []) {
+    const unit = unitOfContingent(state, c);
+    if (unit && !seen.has(unit.id)) {
+      seen.add(unit.id);
+      units.push(unit);
+    }
+  }
+  const avgMorale = units.length > 0
+    ? units.reduce((sum, unit) => sum + unitMorale(unit), 0) / units.length : 60;
+  const moraleBonus = Math.max(-0.03, Math.min(0.04, (avgMorale - 60) / 1000));
+  return 1 + Math.min(0.5, Math.max(0, state.winStreak || 0) * 0.05) + moraleBonus;
+}
+
+function isBonusCastle(state, fortressId) {
+  return state.war.factionTargets[state.playerFaction] === fortressId ||
+    Boolean(state.war.supportRequest &&
+      state.war.supportRequest.castleId === fortressId);
+}
+
+function supportJoinedCount(state, fortressId) {
+  const req = state.war.supportRequest;
+  return req && req.castleId === fortressId ? req.joinedMemberIds.length : 0;
+}
+
+function flushKillRewardLog(state, events, force) {
+  const ledger = state.war.rewardLedger;
+  if (!ledger || (ledger.pendingGold <= 0 && ledger.pendingFame <= 0)) return;
+  if (!force && state.war.tickCount % 12 !== 0) return;
+  pushLog(state, events, '전공 보상 누적: 적 ' + fmt(ledger.pendingKills) +
+    '명 격파 · 금 +' + fmt(ledger.pendingGold) + ' · 명성 +' +
+    fmt(ledger.pendingFame) + '.', true);
+  ledger.pendingGold = 0;
+  ledger.pendingFame = 0;
+  ledger.pendingKills = 0;
 }
 
 const MERIT_STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
@@ -1686,17 +1741,38 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     applyVictoryToContingents(state, castle.defenders);
     awardCharacterMerit(state, events, castle.defenders,
       CAPTURE_MERIT_BY_TIER[fortress.tier] || 40, fortress.name + ' 점령', quiet);
-    const gold = playerPresent ? fortress.reward.gold : Math.floor(fortress.reward.gold / 4);
-    let fame = playerPresent ? fortress.reward.fame : Math.floor(fortress.reward.fame / 10);
+    if (playerPresent) state.winStreak = Math.min(99, (state.winStreak || 0) + 1);
+    const lootGrainByTier = { small: 500, medium: 800, large: 1200, capital: 2000 };
+    const bonusCastle = playerPresent && isBonusCastle(state, fortress.id);
+    const joined = playerPresent ? supportJoinedCount(state, fortress.id) : 0;
+    // 직접 참여하지 않은 세력 점령은 작은 몫만 받는다. AI끼리 성이
+    // 오가는 것만으로 금이 무한히 쌓이지 않게 하기 위해서다.
+    const rewardFactor = playerPresent
+      ? warRewardMultiplier(state, castle.defenders) * (bonusCastle ? 1.25 : 1)
+      : 0.005;
+    const gold = Math.floor(fortress.reward.gold * rewardFactor) + joined * 100;
+    const grain = Math.floor((lootGrainByTier[fortress.tier] || 500) *
+      rewardFactor);
+    let fame = playerPresent
+      ? Math.floor(fortress.reward.fame * rewardFactor) + joined * 10
+      : Math.floor(fortress.reward.fame * 0.005);
     if (state.rank >= RANKS.length - 1) fame = Math.floor(fame * 1.2); // 주군 특전
     fame = fameGain(state, fame); // 군주 지력 보정
     state.gold += gold;
+    state.grain += grain;
     state.fame += fame;
     state.record.captures = (state.record.captures || 0) + 1;
     recordMission(state, 'capture');
+    pushLog(state, events, fortress.name + ' 점령 약탈: 금 +' + fmt(gold) +
+      ' · 군량 +' + fmt(grain) + ' · 명성 +' + fmt(fame) +
+      (playerPresent ? ' · ' + state.winStreak + '연승 보상 ×' +
+        rewardFactor.toFixed(2) : ' · 세력 점령 몫') +
+      (bonusCastle ? ' · 타겟/지원 보너스 포함' : '') + '.', true);
+    flushKillRewardLog(state, events, true);
     events.push({
       type: 'banner',
-      text: fortress.name + ' 점령! 금 +' + fmt(gold) + ' · 명성 +' + fmt(fame),
+      text: fortress.name + ' 점령! 금 +' + fmt(gold) + ' · 군량 +' +
+        fmt(grain) + ' · 명성 +' + fmt(fame),
     });
     events.push({ type: 'sound', name: 'victory' });
     if (playerPresent) events.push({ type: 'equipment-drop', fortressId: fortress.id });
@@ -1714,6 +1790,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
       });
     }
   } else if (previousOwner === state.playerFaction) {
+    state.winStreak = 0;
     state.record.losses = (state.record.losses || 0) + 1;
     events.push({ type: 'banner', text: fortress.name + '을(를) 빼앗겼다…' });
     events.push({ type: 'sound', name: 'defeat' });
@@ -1788,19 +1865,27 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   // 병종 전투력 배율(powerFactor)을 상성·버프와 함께 곱한다.
   // 비싼 병종일수록 같은 병력으로 세게 치고, 상성 폭(1.3/0.7)이 그 위를 덮는다.
   let atkDamage = 0;
+  let playerAtkDamage = 0;
   for (const c of castle.attackers) {
-    atkDamage += c.troops * DAMAGE_RATE * (1 + c.buff) *
+    const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterFor(c, defMain) * powerFactor(c.troopType) *
       rulerPowerMultiplierFor(state, c);
+    atkDamage += damage;
+    if (isPlayerContingent(c)) playerAtkDamage += damage;
   }
   let defDamage = castle.garrison * GARRISON_DAMAGE_RATE *
     counterMultiplier(fortress.garrisonType, atkMain) *
     powerFactor(fortress.garrisonType);
+  let playerDefDamage = 0;
   for (const c of castle.defenders) {
-    defDamage += c.troops * DAMAGE_RATE * (1 + c.buff) *
+    const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterFor(c, atkMain) * powerFactor(c.troopType) *
       rulerPowerMultiplierFor(state, c);
+    defDamage += damage;
+    if (isPlayerContingent(c)) playerDefDamage += damage;
   }
+  const rawAtkDamage = atkDamage;
+  const rawDefDamage = defDamage;
   atkDamage = Math.max(1, Math.round(atkDamage * WALL_FACTOR));
   defDamage = Math.max(1, Math.round(defDamage));
 
@@ -1828,6 +1913,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   }
   for (const fallen of fallenAttackers.concat(fallenDefenders)) {
     if (isPlayerContingent(fallen)) {
+      state.winStreak = 0;
       // 전멸한 부대는 연패가 쌓이고 사기가 크게 떨어진다.
       const fallenUnit = unitOfContingent(state, fallen);
       if (fallenUnit) resetUnitStation(state, data, fallenUnit.id, fortress.id);
@@ -1847,6 +1933,38 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   }
 
   const after = castleTotals(castle);
+  // 전공 보상: 실제 적 손실 중 내 부대 피해 기여분만큼 금·명성을 준다.
+  // 소수점은 rewardLedger에 이월해 작은 전투에서도 보상이 사라지지 않는다.
+  const defenseLoss = Math.max(0, totals.defense - after.defense);
+  const attackLoss = Math.max(0, totals.attack - after.attack);
+  const playerKills =
+    (rawAtkDamage > 0 ? defenseLoss * (playerAtkDamage / rawAtkDamage) : 0) +
+    (rawDefDamage > 0 ? attackLoss * (playerDefDamage / rawDefDamage) : 0);
+  if (playerKills > 0) {
+    if (!state.war.rewardLedger) {
+      state.war.rewardLedger = {
+        goldCarry: 0, fameCarry: 0, pendingGold: 0, pendingFame: 0, pendingKills: 0,
+      };
+    }
+    const ledger = state.war.rewardLedger;
+    const participating = castle.attackers.concat(castle.defenders)
+      .filter(isPlayerContingent);
+    const factor = warRewardMultiplier(state, participating) *
+      (isBonusCastle(state, fortress.id) ? 1.25 : 1);
+    const goldExact = ledger.goldCarry + playerKills * 0.8 * factor;
+    const fameExact = ledger.fameCarry + playerKills * 0.02 * factor;
+    const goldGain = Math.floor(goldExact);
+    const fameBaseGain = Math.floor(fameExact);
+    const fameGainActual = fameGain(state, fameBaseGain);
+    ledger.goldCarry = goldExact - goldGain;
+    ledger.fameCarry = fameExact - fameBaseGain;
+    ledger.pendingGold += goldGain;
+    ledger.pendingFame += fameGainActual;
+    ledger.pendingKills += Math.round(playerKills);
+    state.gold += goldGain;
+    state.fame += fameGainActual;
+    flushKillRewardLog(state, events, false);
+  }
   if (after.defense <= 0 && after.attack > 0) {
     captureCastle(state, data, fortress, castle, events, quiet);
   } else if (after.attack <= 0) {
@@ -1860,11 +1978,34 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       applyVictoryToContingents(state, castle.defenders);
       awardCharacterMerit(state, events, castle.defenders, DEFENSE_MERIT,
         fortress.name + ' 방어 성공', quiet);
-      const defenseFame = fameGain(state, 30);
+      state.winStreak = Math.min(99, (state.winStreak || 0) + 1);
+      const defenseBase = {
+        small: { gold: 400, grain: 250, fame: 40 },
+        medium: { gold: 650, grain: 400, fame: 60 },
+        large: { gold: 900, grain: 600, fame: 80 },
+        capital: { gold: 1400, grain: 900, fame: 120 },
+      }[fortress.tier] || { gold: 400, grain: 250, fame: 40 };
+      const bonusCastle = isBonusCastle(state, fortress.id);
+      const joined = supportJoinedCount(state, fortress.id);
+      const rewardFactor = warRewardMultiplier(state, castle.defenders) *
+        (bonusCastle ? 1.25 : 1);
+      const defenseGold = Math.floor(defenseBase.gold * rewardFactor) + joined * 100;
+      const defenseGrain = Math.floor(defenseBase.grain * rewardFactor);
+      const defenseFame = fameGain(state,
+        Math.floor(defenseBase.fame * rewardFactor) + joined * 10);
+      state.gold += defenseGold;
+      state.grain += defenseGrain;
       state.fame += defenseFame;
+      pushLog(state, events, fortress.name + ' 방어 보상: 금 +' +
+        fmt(defenseGold) + ' · 군량 +' + fmt(defenseGrain) + ' · 명성 +' +
+        fmt(defenseFame) + ' · ' + state.winStreak + '연승 보상 ×' +
+        rewardFactor.toFixed(2) +
+        (bonusCastle ? ' · 타겟/지원 보너스 포함' : '') + '.', true);
+      flushKillRewardLog(state, events, true);
       events.push({
         type: 'banner',
-        text: fortress.name + ' 방어 성공! 명성 +' + defenseFame,
+        text: fortress.name + ' 방어 성공! 금 +' + fmt(defenseGold) +
+          ' · 군량 +' + fmt(defenseGrain) + ' · 명성 +' + defenseFame,
       });
       events.push({ type: 'sound', name: 'victory' });
       events.push({ type: 'defense-success', fortressId: fortress.id });

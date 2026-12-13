@@ -14,14 +14,14 @@ export function emptyDaily(now) {
 }
 
 export const MISSIONS = [
-  { id: 'dispatch', name: '병력 파견 3회', goal: 3, reward: { gold: 600 } },
-  { id: 'capture', name: '아군 세력 성 점령 1회', goal: 1, reward: { gold: 500, fame: 100 } },
-  { id: 'train', name: '수련 완료 2회', goal: 2, reward: { gold: 400 } },
-  { id: 'recruit', name: '징병 2회', goal: 2, reward: { grain: 400 } },
-  { id: 'upgrade', name: '시설 레벨업 1회', goal: 1, reward: { gold: 500 } },
-  { id: 'defend', name: '성 방어 성공 1회', goal: 1, reward: { fame: 80, grain: 300 } },
+  { id: 'dispatch', name: '병력 파견 3회', goal: 3, reward: { gold: 1200 } },
+  { id: 'capture', name: '아군 세력 성 점령 1회', goal: 1, reward: { gold: 1000, fame: 100 } },
+  { id: 'train', name: '수련 완료 2회', goal: 2, reward: { gold: 800 } },
+  { id: 'recruit', name: '징병 2회', goal: 2, reward: { gold: 600, grain: 400 } },
+  { id: 'upgrade', name: '시설 레벨업 1회', goal: 1, reward: { gold: 1000 } },
+  { id: 'defend', name: '성 방어 성공 1회', goal: 1, reward: { gold: 800, fame: 80, grain: 300 } },
 ];
-export const ALL_CLEAR_REWARD = { fame: 150, gold: 1000 };
+export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000 };
 
 export function ensureDaily(state, now) {
   if (!state.daily || state.daily.date !== todayKey(now)) {

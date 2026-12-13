@@ -28,11 +28,11 @@ export function incomeMultiplier(state) {
 export const FACILITY_MAX_LEVEL = 15;
 
 export function marketRatePerHour(state) {
-  return Math.round(60 * Math.pow(1.35, state.facilities.market - 1) * incomeMultiplier(state));
+  return Math.round(150 * Math.pow(1.35, state.facilities.market - 1) * incomeMultiplier(state));
 }
 
 export function farmRatePerHour(state) {
-  return Math.round(40 * Math.pow(1.35, state.facilities.farm - 1) * incomeMultiplier(state));
+  return Math.round(60 * Math.pow(1.35, state.facilities.farm - 1) * incomeMultiplier(state));
 }
 
 export function troopCap(state) {
@@ -49,8 +49,8 @@ export function facilityUpgradeCost(kind, currentLevel) {
 }
 
 export function facilityRateAt(kind, level, state) {
-  if (kind === 'market') return Math.round(60 * Math.pow(1.35, level - 1));
-  if (kind === 'farm') return Math.round(40 * Math.pow(1.35, level - 1));
+  if (kind === 'market') return Math.round(150 * Math.pow(1.35, level - 1));
+  if (kind === 'farm') return Math.round(60 * Math.pow(1.35, level - 1));
   if (kind === 'barracks') {
     return 1000 + 500 * (level - 1) +
       (state ? rulerEffects(state).troopCapBonus : 0);
