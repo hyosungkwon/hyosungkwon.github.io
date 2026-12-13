@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070b14">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="효성님이 만들어 온 웹앱을 한 곳에서 여는 통합 런처">
+<meta name="description" content="효성님이 만들어 온 웹앱 7개를 한 곳에서 — 검색·분류·즐겨찾기로 바로 여는 통합 런처">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="효성님의 앱">
@@ -16,11 +16,12 @@
   :root{
     --bg:#070b14;
     --text:#e9eef8;
-    --muted:#8c9ab1;
-    --faint:#64718a;
+    --muted:#93a1b8;
+    --faint:#67748c;
     --line:rgba(255,255,255,.085);
     --panel:rgba(255,255,255,.045);
     --panel-hover:rgba(255,255,255,.075);
+    --gold:#fbbf24;
     --radius:18px;
   }
   html{-webkit-text-size-adjust:100%}
@@ -37,46 +38,106 @@
     line-height:1.5;
     letter-spacing:-.01em;
     padding:
-      calc(env(safe-area-inset-top) + 28px)
+      calc(env(safe-area-inset-top) + 26px)
       calc(env(safe-area-inset-right) + 18px)
       calc(env(safe-area-inset-bottom) + 26px)
       calc(env(safe-area-inset-left) + 18px);
+    -webkit-tap-highlight-color:transparent;
   }
-  .wrap{max-width:960px;margin:0 auto}
+  .wrap{max-width:1000px;margin:0 auto}
+  .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
   /* ── 헤더 ── */
-  header{display:flex;align-items:center;gap:14px}
+  header.hero{display:flex;align-items:center;gap:14px}
   .mark{
-    flex:0 0 auto;width:54px;height:54px;border-radius:16px;
+    flex:0 0 auto;width:56px;height:56px;border-radius:17px;
     display:grid;place-items:center;
     background:linear-gradient(145deg,#38bdf8,#a78bfa);
-    color:#0a1020;font-size:22px;font-weight:800;line-height:1;
+    color:#0a1020;font-size:23px;font-weight:800;line-height:1;
     box-shadow:0 10px 30px -12px rgba(56,189,248,.7), inset 0 1px 0 rgba(255,255,255,.45);
   }
   .mark span{display:block;transform:translateY(-1px)}
   h1{font-size:clamp(1.42rem,5.6vw,1.9rem);margin:0;font-weight:750;letter-spacing:-.035em}
-  .sub{margin:3px 0 0;color:var(--muted);font-size:.845rem;word-break:keep-all}
+  .sub{margin:4px 0 0;color:var(--muted);font-size:.845rem;word-break:keep-all}
+  .sub b{color:var(--text);font-weight:700}
+  .sub .dot{opacity:.45;margin:0 5px}
 
-  /* ── 필터 ── */
-  .filters{
-    position:sticky;top:0;z-index:5;
-    display:flex;gap:8px;overflow-x:auto;
-    margin:22px -18px 16px;padding:12px 18px;
-    background:linear-gradient(to bottom,rgba(7,11,20,.9),rgba(7,11,20,.55) 70%,transparent);
-    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-    scrollbar-width:none;
+  /* ── 도구 모음(검색 + 칩) ── */
+  .toolbar{
+    position:sticky;top:0;z-index:20;
+    margin:14px -18px 12px;
+    padding:calc(env(safe-area-inset-top) + 8px) 18px 10px;
+    background:transparent;border-bottom:1px solid transparent;
+    transition:background .2s,border-color .2s,box-shadow .2s;
   }
-  .filters::-webkit-scrollbar{display:none}
+  .toolbar.is-stuck{
+    background:rgba(7,11,20,.84);
+    border-bottom-color:rgba(255,255,255,.07);
+    box-shadow:0 14px 26px -22px #000;
+    backdrop-filter:blur(16px) saturate(130%);-webkit-backdrop-filter:blur(16px) saturate(130%);
+  }
+  .searchrow{display:flex;align-items:center;gap:8px}
+  .search{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0}
+  .search-ico{position:absolute;left:13px;font-size:14px;opacity:.75;pointer-events:none}
+  .search input{
+    width:100%;height:44px;
+    border:1px solid var(--line);border-radius:13px;
+    background:rgba(255,255,255,.05);color:var(--text);
+    font:inherit;font-size:16px;font-weight:500;
+    padding:0 44px 0 40px;
+    transition:border-color .18s,background .18s,box-shadow .18s;
+    -webkit-appearance:none;appearance:none;
+  }
+  .search input::placeholder{color:var(--faint);font-weight:500}
+  .search input::-webkit-search-cancel-button{display:none}
+  .search input:focus{
+    outline:none;border-color:rgba(125,211,252,.55);background:rgba(255,255,255,.075);
+    box-shadow:0 0 0 3px rgba(56,189,248,.13);
+  }
+  .clear{
+    position:absolute;right:9px;width:28px;height:28px;
+    display:grid;place-items:center;
+    border:0;border-radius:50%;background:rgba(255,255,255,.09);
+    color:var(--muted);font-size:12px;line-height:1;cursor:pointer;
+  }
+  .clear:hover{background:rgba(255,255,255,.16);color:var(--text)}
+
+  .pinbtn{
+    flex:0 0 auto;
+    display:inline-flex;align-items:center;justify-content:center;gap:4px;
+    height:44px;padding:0 12px;
+    border:1px solid var(--line);border-radius:13px;
+    background:rgba(255,255,255,.05);color:var(--faint);
+    font:inherit;font-size:15px;line-height:1;cursor:pointer;
+    transition:background .16s,border-color .16s,color .16s,transform .12s;
+  }
+  .pinbtn b{font-size:.74rem;font-weight:700;font-variant-numeric:tabular-nums;opacity:.9}
+  .pinbtn:hover{background:rgba(255,255,255,.09);color:var(--gold)}
+  .pinbtn:active{transform:scale(.96)}
+  .pinbtn.is-on{color:var(--gold);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.12)}
+  .pinbtn:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+
+  .chips{
+    display:flex;gap:7px;overflow-x:auto;
+    margin:8px -18px 0;padding:2px 18px 0;
+    scrollbar-width:none;-ms-overflow-style:none;
+    scroll-behavior:smooth;
+  }
+  .chips.is-scroll{
+    mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent 100%);
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent 100%);
+  }
+  .chips::-webkit-scrollbar{display:none}
   .chip{
     flex:0 0 auto;
     appearance:none;border:1px solid var(--line);
     background:var(--panel);color:var(--muted);
-    font:inherit;font-size:.82rem;font-weight:600;
-    padding:8px 14px;border-radius:999px;cursor:pointer;
+    font:inherit;font-size:.81rem;font-weight:600;
+    padding:7px 12px;border-radius:999px;cursor:pointer;
     transition:background .18s,border-color .18s,color .18s,transform .12s;
     white-space:nowrap;
   }
-  .chip b{font-weight:700;opacity:.65;margin-left:5px;font-size:.75rem}
+  .chip b{font-weight:700;opacity:.6;margin-left:5px;font-size:.75rem;font-variant-numeric:tabular-nums}
   .chip:hover{background:var(--panel-hover);color:var(--text)}
   .chip:active{transform:scale(.97)}
   .chip.is-on{
@@ -84,75 +145,127 @@
     border-color:rgba(120,180,255,.45);color:#fff;
   }
   .chip.is-on b{opacity:.85}
-  .chip:focus-visible,.card:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+  .chip:focus-visible,.card .hit:focus-visible,.star:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+
+  /* ── 결과 요약 ── */
+  .result{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin:0 0 10px 2px;color:var(--faint);font-size:.75rem;letter-spacing:.02em;
+  }
+  .result #count{color:var(--muted);font-weight:600}
+  .result .hint{font-size:.72rem;opacity:.85}
 
   /* ── 카드 그리드 ── */
-  .count{color:var(--faint);font-size:.75rem;margin:0 0 10px 2px;letter-spacing:.02em}
   .grid{display:grid;grid-template-columns:1fr;gap:11px}
-  @media (min-width:600px){.grid{grid-template-columns:repeat(2,1fr);gap:13px}}
-  @media (min-width:920px){.grid{grid-template-columns:repeat(3,1fr)}}
+  @media (min-width:640px){.grid{grid-template-columns:repeat(2,1fr);gap:13px}}
+  @media (min-width:980px){.grid{grid-template-columns:repeat(3,1fr)}}
 
   .card{
     --a:#38bdf8;
     --a-soft:rgba(56,189,248,.14);
-    position:relative;
+    position:relative;isolation:isolate;
     display:flex;align-items:flex-start;gap:13px;
-    padding:16px 15px;
-    text-decoration:none;color:inherit;
+    padding:15px 15px 13px;
     background:var(--panel);
     border:1px solid var(--line);
     border-radius:var(--radius);
     overflow:hidden;
     transition:transform .18s ease,background .18s,border-color .18s,box-shadow .18s;
-    -webkit-tap-highlight-color:transparent;
   }
-  .card::after{
-    content:"";position:absolute;inset:0;
-    background:radial-gradient(240px 120px at 12% 0%,var(--a-soft),transparent 70%);
-    opacity:.75;pointer-events:none;
+  .card::before{
+    content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(240px 130px at 10% 0%,var(--a-soft),transparent 72%);
+    opacity:.8;
   }
-  .card:hover{
+  .card:hover,.card:focus-within{
     background:var(--panel-hover);
     border-color:rgba(255,255,255,.16);
     transform:translateY(-2px);
     box-shadow:0 18px 34px -22px rgba(0,0,0,.9);
   }
-  .card:active{transform:translateY(0) scale(.994)}
+  .card.is-pin{
+    border-color:rgba(251,191,36,.28);
+    background:linear-gradient(180deg,rgba(251,191,36,.055),rgba(255,255,255,.045));
+  }
+  .card.is-pin:hover,.card.is-pin:focus-within{border-color:rgba(251,191,36,.42)}
+
+  /* 카드 전체를 덮는 링크 */
+  .hit{position:absolute;inset:0;z-index:1;border-radius:inherit;text-decoration:none;color:inherit}
+  .hit:active{opacity:.001}
+
   .icon{
-    position:relative;z-index:1;
+    position:relative;z-index:2;pointer-events:none;
     flex:0 0 auto;width:46px;height:46px;border-radius:13px;
     display:grid;place-items:center;font-size:22px;line-height:1;
     background:var(--a-soft);
     border:1px solid rgba(255,255,255,.08);
   }
-  .body{position:relative;z-index:1;min-width:0;flex:1 1 auto}
-  .title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .title{font-size:1rem;font-weight:700;letter-spacing:-.02em}
-  .tag{
+  .body{position:relative;z-index:2;pointer-events:none;min-width:0;flex:1 1 auto}
+  .title-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-right:26px}
+  .title{font-size:1rem;margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.35}
+  .badge{
+    font-size:.62rem;font-weight:800;letter-spacing:.04em;
+    padding:2px 6px;border-radius:5px;white-space:nowrap;line-height:1.5;
+  }
+  .badge-new{
+    color:#0b1220;background:linear-gradient(145deg,#fde68a,#fbbf24);
+    box-shadow:0 4px 12px -6px rgba(251,191,36,.9);
+  }
+  .badge-old{
+    color:var(--muted);background:rgba(255,255,255,.07);border:1px solid var(--line);
+  }
+  .desc{
+    display:-webkit-box;margin:5px 0 0;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    color:var(--muted);font-size:.83rem;line-height:1.5;
+    word-break:keep-all;overflow-wrap:anywhere;
+  }
+  .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px}
+  .cat{
     font-size:.66rem;font-weight:700;letter-spacing:.02em;
-    color:var(--a);
-    background:var(--a-soft);
+    color:var(--a);background:var(--a-soft);
     border:1px solid rgba(255,255,255,.07);
     padding:2px 7px;border-radius:6px;white-space:nowrap;
   }
-  .desc{
-    display:block;margin-top:5px;overflow-wrap:anywhere;
-    color:var(--muted);font-size:.82rem;line-height:1.45;word-break:keep-all;
+  .open{display:inline-flex;align-items:center;gap:3px;font-size:.72rem;color:var(--faint);white-space:nowrap}
+  .card:hover .open,.card:focus-within .open{color:var(--a)}
+
+  .star{
+    position:absolute;top:7px;right:7px;z-index:3;
+    width:34px;height:34px;display:grid;place-items:center;
+    border:1px solid transparent;border-radius:10px;
+    background:transparent;color:var(--faint);
+    font-size:16px;line-height:1;cursor:pointer;
+    transition:background .16s,color .16s,border-color .16s,transform .12s;
   }
-  .go{
-    position:relative;z-index:1;
-    flex:0 0 auto;align-self:center;
-    color:var(--faint);font-size:1rem;
-    transition:transform .18s,color .18s;
-  }
-  .card:hover .go{color:var(--a);transform:translate(2px,-2px)}
+  .star:hover{background:rgba(255,255,255,.09);color:var(--gold)}
+  .star:active{transform:scale(.92)}
+  .star[aria-pressed="true"]{color:var(--gold);border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.1)}
 
   .card.is-hide{display:none}
   .grid.reveal .card:not(.is-hide){animation:pop .28s ease both}
   @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
+  /* ── 빈 결과 ── */
+  .empty{
+    display:flex;flex-direction:column;align-items:center;gap:6px;
+    padding:38px 16px 34px;text-align:center;
+    border:1px dashed rgba(255,255,255,.13);border-radius:var(--radius);
+    background:rgba(255,255,255,.025);color:var(--muted);
+  }
+  .empty[hidden]{display:none}
+  .empty .big{font-size:26px;line-height:1}
+  .empty p{margin:2px 0 0;font-size:.87rem;word-break:keep-all}
+  .empty button{
+    margin-top:8px;appearance:none;cursor:pointer;
+    border:1px solid var(--line);border-radius:999px;
+    background:var(--panel-hover);color:var(--text);
+    font:inherit;font-size:.8rem;font-weight:600;padding:7px 15px;
+  }
+  .empty button:hover{background:rgba(255,255,255,.12)}
+
   /* ── 푸터 ── */
-  footer{margin-top:30px;padding-top:18px;border-top:1px solid var(--line)}
+  footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line)}
   .tip{
     display:flex;gap:9px;align-items:flex-start;
     color:var(--muted);font-size:.78rem;line-height:1.5;word-break:keep-all;
@@ -169,83 +282,148 @@
 
   @media (prefers-reduced-motion:reduce){
     *{animation:none!important;transition:none!important}
-    .card:hover{transform:none}
+    .card:hover,.card:focus-within{transform:none}
+    .chips{scroll-behavior:auto}
   }
 </style>
 </head>
 <body>
 <div class="wrap">
 
-  <header>
+  <header class="hero">
     <div class="mark" aria-hidden="true"><span>권</span></div>
     <div>
       <h1>효성님의 앱</h1>
-      <p class="sub">하나씩 만들어 온 앱을 한 곳에서</p>
+      <p class="sub"><b>7개</b>의 앱을 한 곳에서 · 검색하고 바로 열기</p>
     </div>
   </header>
 
-  <nav class="filters" aria-label="앱 분류">
-    <button class="chip is-on" data-filter="all" aria-pressed="true">전체<b>5</b></button>
-    <button class="chip" data-filter="invest" aria-pressed="false">투자·자산<b>2</b></button>
-    <button class="chip" data-filter="game" aria-pressed="false">게임<b>2</b></button>
-    <button class="chip" data-filter="kids" aria-pressed="false">우리 아이<b>1</b></button>
-  </nav>
+  <div class="toolbar" id="toolbar">
+    <div class="searchrow">
+      <div class="search">
+        <span class="search-ico" aria-hidden="true">🔍</span>
+        <input id="q" type="search" placeholder="앱 이름·기능으로 찾기" aria-label="앱 검색"
+               autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <button id="clear" class="clear" type="button" aria-label="검색어 지우기" hidden>✕</button>
+      </div>
+      <button id="pinToggle" class="pinbtn" type="button" data-filter="pin"
+              aria-pressed="false" aria-label="즐겨찾기만 보기" title="즐겨찾기만 보기">
+        <span aria-hidden="true">★</span><b>0</b>
+      </button>
+    </div>
+    <nav class="chips" id="chips" aria-label="앱 분류">
+      <button class="chip is-on" type="button" data-filter="all" aria-pressed="true">전체<b>7</b></button>
+      <button class="chip" type="button" data-filter="invest" aria-pressed="false">투자·자산<b>2</b></button>
+      <button class="chip" type="button" data-filter="game" aria-pressed="false">게임<b>4</b></button>
+      <button class="chip" type="button" data-filter="kids" aria-pressed="false">우리 아이<b>1</b></button>
+    </nav>
+  </div>
 
-  <p class="count" id="count">5개</p>
+  <div class="result">
+    <span id="count" aria-live="polite">전체 7개</span>
+    <span class="hint">⭐ 누르면 위로 고정</span>
+  </div>
 
-  <section class="grid" id="grid">
+  <section class="grid" id="grid" aria-label="앱 목록">
 
-    <a class="card" href="https://hyosungkwon.github.io/sweethome/" target="_blank" rel="noopener"
-       data-cat="invest" style="--a:#38bdf8;--a-soft:rgba(56,189,248,.15)">
+    <article class="card" data-cat="invest" data-key="sweethome"
+             data-search="sweethome 스위트홈 부동산 아파트 실거래가 시세 예측 ltv 대출 계산기 성남 용인 투자 자산"
+             style="--a:#38bdf8;--a-soft:rgba(56,189,248,.15)">
       <span class="icon" aria-hidden="true">🏠</span>
-      <span class="body">
-        <span class="title-row"><span class="title">SweetHome</span><span class="tag">투자·자산</span></span>
-        <span class="desc">성남·용인 아파트 실거래가 분석 · 시세 예측 · LTV 계산기</span>
-      </span>
-      <span class="go" aria-hidden="true">↗</span>
-    </a>
+      <div class="body">
+        <div class="title-row"><h2 class="title">SweetHome</h2></div>
+        <p class="desc">성남·용인 아파트 실거래가 분석 · 시세 예측 · LTV 계산기</p>
+        <div class="foot"><span class="cat">투자·자산</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="sweethome" aria-pressed="false" aria-label="SweetHome 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/sweethome/" target="_blank" rel="noopener"><span class="sr">SweetHome 열기</span></a>
+    </article>
 
-    <a class="card" href="https://hyosungkwon.github.io/stock-platform/" target="_blank" rel="noopener"
-       data-cat="invest" style="--a:#34d399;--a-soft:rgba(52,211,153,.15)">
+    <article class="card" data-cat="invest" data-key="stock-platform"
+             data-search="stock platform 스톡 주식 대시보드 시장 신호 차트 watchlist 모의투자 ai 매매 한국 미국 투자 자산"
+             style="--a:#34d399;--a-soft:rgba(52,211,153,.15)">
       <span class="icon" aria-hidden="true">📈</span>
-      <span class="body">
-        <span class="title-row"><span class="title">Stock Platform</span><span class="tag">투자·자산</span></span>
-        <span class="desc">한국·미국 주식 분석 · 포트폴리오 · AI 자율 매매</span>
-      </span>
-      <span class="go" aria-hidden="true">↗</span>
-    </a>
+      <div class="body">
+        <div class="title-row"><h2 class="title">Stock Platform</h2></div>
+        <p class="desc">한국·미국 주식 신호·차트 · 모의투자 · AI 자율 매매</p>
+        <div class="foot"><span class="cat">투자·자산</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="stock-platform" aria-pressed="false" aria-label="Stock Platform 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/stock-platform/" target="_blank" rel="noopener"><span class="sr">Stock Platform 열기</span></a>
+    </article>
 
-    <a class="card" href="https://hyosungkwon.github.io/mind-arena/" target="_blank" rel="noopener"
-       data-cat="game" style="--a:#a78bfa;--a-soft:rgba(167,139,250,.16)">
+    <article class="card" data-cat="game" data-key="mug-samgukji"
+             data-search="성문 앞에서 성문앞에서 삼국지 머그 삼국 공성전 방치형 관직 승급 장수 등용 43성 8세력 mug samgukji 게임"
+             style="--a:#f97316;--a-soft:rgba(249,115,22,.16)">
+      <span class="icon" aria-hidden="true">🏯</span>
+      <div class="body">
+        <div class="title-row"><h2 class="title">성문 앞에서</h2><span class="badge badge-new">NEW</span></div>
+        <p class="desc">43성·8세력 방치형 공성전 · 관직 승급 · 장수 등용</p>
+        <div class="foot"><span class="cat">게임</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="mug-samgukji" aria-pressed="false" aria-label="성문 앞에서 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/mug-samgukji/" target="_blank" rel="noopener"><span class="sr">성문 앞에서 열기</span></a>
+    </article>
+
+    <article class="card" data-cat="game" data-key="mind-arena"
+             data-search="mind arena 마인드 아레나 두뇌 심리전 게임 지니어스 데블스플랜 ai 대전 온라인 66종 게임"
+             style="--a:#a78bfa;--a-soft:rgba(167,139,250,.16)">
       <span class="icon" aria-hidden="true">🧠</span>
-      <span class="body">
-        <span class="title-row"><span class="title">Mind Arena</span><span class="tag">게임</span></span>
-        <span class="desc">더 지니어스·데블스플랜류 두뇌 심리전 · AI 대전 · 돌려쓰기</span>
-      </span>
-      <span class="go" aria-hidden="true">↗</span>
-    </a>
+      <div class="body">
+        <div class="title-row"><h2 class="title">Mind Arena</h2></div>
+        <p class="desc">두뇌·심리전 66종 · AI 대전 · 최대 8인 온라인</p>
+        <div class="foot"><span class="cat">게임</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="mind-arena" aria-pressed="false" aria-label="Mind Arena 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/mind-arena/" target="_blank" rel="noopener"><span class="sr">Mind Arena 열기</span></a>
+    </article>
 
-    <a class="card" href="https://hyosungkwon.github.io/land-rpg/" target="_blank" rel="noopener"
-       data-cat="game" style="--a:#fbbf24;--a-soft:rgba(251,191,36,.15)">
+    <article class="card" data-cat="game" data-key="land-rpg"
+             data-search="land rpg 랜드 영지 방치형 부동산 골드 사냥 장비 게임"
+             style="--a:#fbbf24;--a-soft:rgba(251,191,36,.15)">
       <span class="icon" aria-hidden="true">🗺️</span>
-      <span class="body">
-        <span class="title-row"><span class="title">Land RPG</span><span class="tag">게임</span></span>
-        <span class="desc">부동산 거래소와 이어진 모바일 방치형 RPG</span>
-      </span>
-      <span class="go" aria-hidden="true">↗</span>
-    </a>
+      <div class="body">
+        <div class="title-row"><h2 class="title">Land RPG</h2></div>
+        <p class="desc">부동산과 골드 하나로 이어지는 모바일 방치형 RPG</p>
+        <div class="foot"><span class="cat">게임</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="land-rpg" aria-pressed="false" aria-label="Land RPG 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/land-rpg/" target="_blank" rel="noopener"><span class="sr">Land RPG 열기</span></a>
+    </article>
 
-    <a class="card" href="https://hyosungkwon.github.io/land-rpg/kids-app/" target="_blank" rel="noopener"
-       data-cat="kids" style="--a:#fb7185;--a-soft:rgba(251,113,133,.16)">
+    <article class="card" data-cat="game" data-key="survival-in-korea"
+             data-search="baram web rpg 바람 바람의나라 서바이벌 코리아 2d 웹 rpg 사냥 강화 상점 survival korea 게임"
+             style="--a:#2dd4bf;--a-soft:rgba(45,212,191,.15)">
+      <span class="icon" aria-hidden="true">🗡️</span>
+      <div class="body">
+        <div class="title-row"><h2 class="title">Baram Web RPG</h2><span class="badge badge-old">초기작</span></div>
+        <p class="desc">바람의나라풍 2D 웹 RPG · 사냥·강화·상점</p>
+        <div class="foot"><span class="cat">게임</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="survival-in-korea" aria-pressed="false" aria-label="Baram Web RPG 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/survival-in-korea/" target="_blank" rel="noopener"><span class="sr">Baram Web RPG 열기</span></a>
+    </article>
+
+    <article class="card" data-cat="kids" data-key="kids-app"
+             data-search="유아의 놀이터 유아 놀이터 그림놀이 퍼즐 낚시 학습 한글 수학 색칠 kids 앱 우리 아이"
+             style="--a:#fb7185;--a-soft:rgba(251,113,133,.16)">
       <span class="icon" aria-hidden="true">🌟</span>
-      <span class="body">
-        <span class="title-row"><span class="title">유아의 놀이터</span><span class="tag">우리 아이</span></span>
-        <span class="desc">그림 놀이 · 미니게임 · 예비 초1 학습</span>
-      </span>
-      <span class="go" aria-hidden="true">↗</span>
-    </a>
+      <div class="body">
+        <div class="title-row"><h2 class="title">유아의 놀이터</h2></div>
+        <p class="desc">그림 놀이·퍼즐·낚시와 한글·수학 학습 놀이</p>
+        <div class="foot"><span class="cat">우리 아이</span><span class="open">열기 <span aria-hidden="true">↗</span></span></div>
+      </div>
+      <button class="star" type="button" data-pin="kids-app" aria-pressed="false" aria-label="유아의 놀이터 즐겨찾기">☆</button>
+      <a class="hit" href="https://hyosungkwon.github.io/land-rpg/kids-app/" target="_blank" rel="noopener"><span class="sr">유아의 놀이터 열기</span></a>
+    </article>
 
   </section>
+
+  <div class="empty" id="empty" hidden>
+    <span class="big" aria-hidden="true">🔍</span>
+    <p>조건에 맞는 앱이 없습니다.<br>검색어를 줄이거나 다른 분류를 골라 보세요.</p>
+    <button type="button" id="reset">전체 보기</button>
+  </div>
 
   <footer>
     <p class="tip"><span aria-hidden="true">📲</span><span><b>폰 홈 화면에 추가</b>하면 앱처럼 바로 열립니다. 브라우저 메뉴에서 ‘홈 화면에 추가’를 눌러 주세요.</span></p>
@@ -259,33 +437,161 @@
 
 <script>
 (function () {
-  var chips = Array.prototype.slice.call(document.querySelectorAll('.chip'));
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));
+  var PIN_KEY = 'portal.pins.v2';
   var grid = document.getElementById('grid');
-  var count = document.getElementById('count');
+  var countEl = document.getElementById('count');
+  var emptyEl = document.getElementById('empty');
+  var input = document.getElementById('q');
+  var clearBtn = document.getElementById('clear');
+  var resetBtn = document.getElementById('reset');
+  var toolbar = document.getElementById('toolbar');
+  var chipsEl = document.getElementById('chips');
+  var filterBtns = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));
+  var filter = 'all';
+  var LABEL = { all: '전체', invest: '투자·자산', game: '게임', kids: '우리 아이', pin: '즐겨찾기' };
 
-  chips.forEach(function (chip) {
-    chip.addEventListener('click', function () {
-      chips.forEach(function (c) {
-        var on = c === chip;
-        c.classList.toggle('is-on', on);
-        c.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      var f = chip.dataset.filter;
-      var n = 0;
-      cards.forEach(function (card) {
-        var show = (f === 'all') || (card.dataset.cat === f);
-        card.classList.toggle('is-hide', !show);
-        if (show) n++;
-      });
-      count.textContent = n + '개';
+  cards.forEach(function (card) {
+    var hay = card.getAttribute('data-search') || card.textContent || '';
+    card._hay = hay.toLowerCase().replace(/\s+/g, ' ');
+  });
+
+  /* ── 즐겨찾기 저장/복원 ── */
+  function readPins() {
+    try {
+      var v = JSON.parse(localStorage.getItem(PIN_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch (e) { return []; }
+  }
+  function writePins() {
+    var keys = cards.filter(function (c) { return c.classList.contains('is-pin'); })
+                    .map(function (c) { return c.getAttribute('data-key'); });
+    try { localStorage.setItem(PIN_KEY, JSON.stringify(keys)); } catch (e) {}
+  }
+  function applyPin(card, on) {
+    var star = card.querySelector('.star');
+    card.classList.toggle('is-pin', on);
+    card.style.order = on ? '-1' : '';
+    if (star) {
+      star.setAttribute('aria-pressed', on ? 'true' : 'false');
+      star.textContent = on ? '★' : '☆';
+      var name = card.querySelector('.title').textContent;
+      star.setAttribute('aria-label', name + (on ? ' 즐겨찾기 해제' : ' 즐겨찾기'));
+    }
+  }
+
+  var saved = readPins();
+  cards.forEach(function (card) {
+    if (saved.indexOf(card.getAttribute('data-key')) > -1) applyPin(card, true);
+  });
+
+  /* ── 필터·검색 ── */
+  function catMatch(card, f) {
+    if (f === 'all') return true;
+    if (f === 'pin') return card.classList.contains('is-pin');
+    return card.getAttribute('data-cat') === f;
+  }
+  function tokens() {
+    var q = (input.value || '').toLowerCase().trim();
+    return q ? q.replace(/\s+/g, ' ').split(' ') : [];
+  }
+  function hit(card, toks) {
+    for (var i = 0; i < toks.length; i++) {
+      if (card._hay.indexOf(toks[i]) === -1) return false;
+    }
+    return true;
+  }
+  function setActive(btn) {
+    filterBtns.forEach(function (b) {
+      var on = b === btn;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function countOverflow() {
+    chipsEl.classList.toggle('is-scroll', chipsEl.scrollWidth > chipsEl.clientWidth + 2);
+  }
+  function render(animate) {
+    var toks = tokens();
+    var shown = 0;
+    cards.forEach(function (card) {
+      var ok = catMatch(card, filter) && hit(card, toks);
+      card.classList.toggle('is-hide', !ok);
+      if (ok) shown++;
+    });
+    filterBtns.forEach(function (btn) {
+      var f = btn.getAttribute('data-filter');
+      var n = cards.filter(function (c) { return catMatch(c, f) && hit(c, toks); }).length;
+      btn.querySelector('b').textContent = n;
+    });
+    countEl.textContent = LABEL[filter] + ' ' + shown + '개';
+    emptyEl.hidden = shown !== 0;
+    grid.style.display = shown === 0 ? 'none' : '';
+    clearBtn.hidden = input.value === '';
+    countOverflow();
+    if (animate) {
       grid.classList.remove('reveal');
       void grid.offsetWidth;
       grid.classList.add('reveal');
+    }
+  }
+
+  filterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var f = btn.getAttribute('data-filter');
+      filter = (f === 'pin' && filter === 'pin') ? 'all' : f;
+      setActive(filterBtns.filter(function (b) { return b.getAttribute('data-filter') === filter; })[0]);
+      render(true);
     });
   });
 
+  input.addEventListener('input', function () { render(false); });
+  input.addEventListener('search', function () { render(false); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { input.value = ''; render(false); input.blur(); }
+  });
+  clearBtn.addEventListener('click', function () {
+    input.value = ''; render(false); input.focus();
+  });
+  resetBtn.addEventListener('click', function () {
+    input.value = '';
+    filter = 'all';
+    setActive(filterBtns.filter(function (b) { return b.getAttribute('data-filter') === 'all'; })[0]);
+    render(true);
+  });
+
+  /* "/" 로 검색창 포커스 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement !== input) {
+      e.preventDefault(); input.focus();
+    }
+  });
+
+  /* ── 별 버튼(카드 링크와 분리) ── */
+  cards.forEach(function (card) {
+    var star = card.querySelector('.star');
+    if (!star) return;
+    star.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      applyPin(card, !card.classList.contains('is-pin'));
+      writePins();
+      render(false);
+    });
+  });
+
+  /* 스크롤 시 도구모음 배경 */
+  var stuck = false;
+  function onScroll() {
+    var next = window.scrollY > 6;
+    if (next !== stuck) { stuck = next; toolbar.classList.toggle('is-stuck', stuck); }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', countOverflow);
+
   document.getElementById('year').textContent = new Date().getFullYear();
+  render(false);
+  onScroll();
 })();
 </script>
 </body>
