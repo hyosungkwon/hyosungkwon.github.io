@@ -156,7 +156,7 @@ html, body {
 }
 
 /* 지도 탭: 지도·징병·부대·성 패널이 한 화면에 들어오고, 상세는 하단 시트로 */
-body.map-mode #screen { padding-bottom: 8px; }
+body.map-mode #screen { }
 body.map-mode .recruit-btn { white-space: nowrap; }
 body.map-mode .res-rank-item { display: none; }
 body.map-mode .quick-row .general-entry .btn-sub { font-size: 10px; line-height: 1.3; }
@@ -857,13 +857,14 @@ body.map-mode #tabbar button { font-size: 14px; padding: 0 2px; }
 body.map-mode #screen {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 8px 62px;
+  padding: 6px 8px 8px;
 }
-body.map-mode .card { margin-bottom: 0; padding: 8px 10px; }
+body.map-mode .card { margin-bottom: 0; padding: 6px 8px; }
 body.map-mode .guide-card {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px;
 }
@@ -885,14 +886,15 @@ body.map-mode .map-legend {
 }
 body.map-mode .map-legend::-webkit-scrollbar { display: none; }
 body.map-mode .legend-item { white-space: nowrap; }
-body.map-mode .map-inner { aspect-ratio: 8 / 4.5; }
+body.map-mode .map-inner { aspect-ratio: 8 / 4.2; }
+body.map-mode .map-legend { margin: 2px 0 4px; }
 body.map-mode .recruit-btn { min-height: 46px; padding: 4px 6px; font-size: 14px; }
 body.map-mode .recruit-btn .btn-sub { font-size: 10px; line-height: 1.25; }
 body.map-mode .quick-row .general-entry { min-height: 52px; }
 body.map-mode .map-wrap.zoomed { max-height: 34dvh; }
 body.map-mode .castle-panel {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 200px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }

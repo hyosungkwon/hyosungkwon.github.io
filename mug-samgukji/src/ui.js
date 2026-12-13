@@ -314,10 +314,8 @@ function quickActionsHtml() {
   const urgent = state.troops < 100;
   const base = recruitBaseCastle();
   const poolText = base
-    ? '징병 거점 ' + base.name + ' 풀 ' +
-      fmt(state.war.castles[base.id].recruitPool) + '/' + fmt(poolMaxFor(base)) +
-      ' (+' + poolRegenPerMinute(base) + '/분) · 틱 상한 남은 ' +
-      fmt(recruitTickRemaining()) + '명'
+    ? '풀 ' + fmt(state.war.castles[base.id].recruitPool) + '/' + fmt(poolMaxFor(base)) +
+      ' (+' + poolRegenPerMinute(base) + '/분) · 틱 ' + fmt(recruitTickRemaining()) + '명'
     : '징병 거점 없음';
   return '<section class="card quick-actions' + (urgent ? ' urgent' : '') + '">' +
     '<div class="quick-head"><strong>⚔️ 징병</strong>' +

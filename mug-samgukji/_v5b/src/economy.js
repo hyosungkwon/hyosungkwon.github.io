@@ -1,0 +1,72 @@
+// 내정 수급·시설 레벨업·징병·수련 비용 계산. 상태 객체를 읽기만 하는 순수 함수.
+
+export const OFFLINE_CAP_SECONDS = 8 * 3600;
+export const TRAIN_COST_GOLD = 150;
+export const TRAIN_SECONDS = 30;
+export const TRAIN_PROFICIENCY_GAIN = 25;
+export const RECRUIT_AMOUNT = 100;
+export const RECRUIT_COST_GOLD = 300;
+
+// 현령 관직부터 내정 수급 +10% (관직 특전)
+export function incomeMultiplier(state) {
+  return state.rank >= 2 ? 1.1 : 1;
+}
+
+export const FACILITY_MAX_LEVEL = 15;
+
+export function marketRatePerHour(state) {
+  return Math.round(60 * Math.pow(1.35, state.facilities.market - 1) * incomeMultiplier(state));
+}
+
+export function farmRatePerHour(state) {
+  return Math.round(40 * Math.pow(1.35, state.facilities.farm - 1) * incomeMultiplier(state));
+}
+
+export function troopCap(state) {
+  return 1000 + 500 * (state.facilities.barracks - 1);
+}
+
+// 다음 레벨로 올리는 비용 (금)
+export function facilityUpgradeCost(kind, currentLevel) {
+  if (kind === 'market') return Math.round(100 * Math.pow(1.55, currentLevel - 1));
+  if (kind === 'farm') return Math.round(80 * Math.pow(1.55, currentLevel - 1));
+  if (kind === 'barracks') return Math.round(120 * Math.pow(1.6, currentLevel - 1));
+  return Infinity;
+}
+
+export function facilityRateAt(kind, level) {
+  if (kind === 'market') return Math.round(60 * Math.pow(1.35, level - 1));
+  if (kind === 'farm') return Math.round(40 * Math.pow(1.35, level - 1));
+  if (kind === 'barracks') return 1000 + 500 * (level - 1);
+  return 0;
+}
+
+// 경과 시간 기반 수급량. 상한(초)을 넘긴 시간은 잘라낸다.
+export function accrualFor(state, elapsedSeconds, capSeconds) {
+  const capped = Math.max(0, Math.min(elapsedSeconds, capSeconds));
+  return {
+    seconds: capped,
+    gold: (marketRatePerHour(state) / 3600) * capped,
+    grain: (farmRatePerHour(state) / 3600) * capped,
+  };
+}
+
+// ---------- 징병 제한: 틱 상한 + 도시별 인구 풀 ----------
+// 돈만으로 무한 징병이 되지 않게, 한 틱(5초)에 모을 수 있는 수와
+// 도시마다 시간이 지나 차오르는 징병 풀을 함께 둔다.
+export const RECRUIT_PER_TICK_CAP = 300;
+export const BORROW_GRAIN_PER_TROOP = 0.1; // 옆 도시에서 데려올 때 1명당 군량
+export const POOL_MAX_BY_TIER = { small: 600, medium: 1000, large: 1600, capital: 2400 };
+export const POOL_REGEN_RATE = 0.0035; // 틱당 풀 최대치 대비 회복 비율
+
+export function poolMaxFor(fortress) {
+  return POOL_MAX_BY_TIER[fortress.tier] || 1000;
+}
+
+export function poolRegenPerTick(fortress) {
+  return poolMaxFor(fortress) * POOL_REGEN_RATE;
+}
+
+export function poolRegenPerMinute(fortress) {
+  return Math.round(poolRegenPerTick(fortress) * 12);
+}
