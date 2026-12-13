@@ -38,7 +38,7 @@ let logView = 'war'; // 'war' | 'chat'
 let logExpanded = false; // 로그는 기본 접힘: 핵심 액션을 먼저 보여준다
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
-let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | null (하단 시트)
+let openSheet = null; // 'units' | 'missions' | 'log' | 'info' | 'recruit' | 'castle' | null (하단 시트)
 let mapZoomed = false;
 let trainGeneralKey = 'main'; // 수련할 장수
 let travelMarkers = []; // 파견 이동 표시 (연출용, 세이브에 넣지 않는다)
@@ -573,6 +573,8 @@ function combatPower(contingents, garrison) {
     contingents.reduce((sum, c) => sum + c.troops * (1 + c.buff), 0));
 }
 
+// 성 패널은 핵심만 고정 높이로 보여준다(내부 스크롤 없음).
+// 집결 목록·최근 기록·인접 성 같은 상세는 '상세 보기' 하단 시트로 분리했다.
 function castlePanelHtml() {
   const fortress = data.fortresses.find((f) => f.id === selectedCastleId) || data.fortresses[0];
   const castle = state.war.castles[fortress.id];
@@ -612,18 +614,9 @@ function castlePanelHtml() {
     (dispatchReason ? ' disabled' : '') + '>' +
     unitLabel(unit) + ' ' + fmt(dispatchAmount) + '명 파견' +
     '<span class="btn-sub">' + dispatchSub + '</span></button>';
-  const poolPct = Math.round((castle.recruitPool / poolMaxFor(fortress)) * 100);
   const isEnemy = castle.owner !== state.playerFaction;
   const isTarget = state.war.factionTargets[state.playerFaction] === fortress.id;
   const ownerInfo = FACTION_INFO[castle.owner];
-  const garrisonPct = Math.round((castle.garrison / fortress.garrisonMax) * 100);
-  const neighbors = fortress.neighbors.map((id) => {
-    const n = data.fortresses.find((f) => f.id === id);
-    const nInfo = FACTION_INFO[state.war.castles[id].owner];
-    return '<button class="neighbor-chip" data-action="select-castle" data-castle="' + id + '">' +
-      '<span class="legend-dot" style="background:' + nInfo.color + '">' + nInfo.flag + '</span>' +
-      n.name + '</button>';
-  }).join('');
   let html =
     '<section class="card castle-panel">' +
     '<div class="card-head"><span class="card-icon">🏯</span><h2>' + fortress.name +
@@ -632,55 +625,39 @@ function castlePanelHtml() {
     ownerInfo.flag + ' ' + ownerInfo.name + '군</span>' +
     '<span class="muted">수비 ' + fmt(totals.defense) + ' · 공격 ' + fmt(totals.attack) +
     '</span></div>';
-  // 파견 버튼을 패널 맨 위에 둔다. 패널이 좁아도 핵심 행동이 바로 보인다.
+  // 파견 버튼을 패널 맨 위에 둔다. 핵심 행동이 바로 보인다.
   html += dispatchButton;
   html += '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + '명 · +' + poolRegenPerMinute(fortress) + '/분 회복' +
-    (castle.owner === state.playerFaction ? ' · 이 성에서 징병 가능' : '') + '</p>' +
-    '<div class="gauge slim"><div class="gauge-fill fame" style="width:' + poolPct + '%"></div></div>';
+    (castle.owner === state.playerFaction ? ' · 이 성에서 징병 가능' : '') + '</p>';
   if (!reachable) {
     const path = shortestPathTo(fortress.id);
     const nextId = path.length > 1 ? path[1] : null;
     const nextFortress = nextId ? data.fortresses.find((f) => f.id === nextId) : null;
-    html += '<p class="action-alert">이 성은 아군 성과 붙어 있지 않아 바로 보낼 수 없습니다.' +
+    html += '<p class="dispatch-guide alert">아군 성과 붙어 있지 않아 바로 못 보냅니다.' +
       (nextFortress
-        ? ' 먼저 <strong>' + nextFortress.name + '</strong>을(를) 점령하면 길이 열립니다.'
+        ? ' 먼저 <strong>' + nextFortress.name + '</strong> 점령하면 길이 열립니다.'
         : ' 이웃 성부터 차지하자.') + '</p>' +
       (nextFortress
-        ? '<button class="primary" data-action="select-castle" data-castle="' + nextId +
-          '">' + nextFortress.name + ' 선택하기<span class="btn-sub">먼저 칠 성</span></button>'
+        ? '<button class="primary next-castle-btn" data-action="select-castle" data-castle="' +
+          nextId + '">' + nextFortress.name + ' 선택하기' +
+          '<span class="btn-sub">먼저 칠 성</span></button>'
         : '');
   } else {
     html += '<p class="dispatch-guide">' +
       (castle.owner === state.playerFaction
-        ? '보내면 이 성 <strong>방어</strong>에 합류합니다.'
-        : '보내면 5초마다 <strong>자동 전투</strong>합니다.') +
-      ' 보유 ' + fmt(state.troops) + '명 · 군량 ' + fmt(state.grain) +
-      ' · 파견 상한 ' + fmt(rank.dispatchCap) + '명 · ' +
+        ? '보내면 이 성 <strong>방어</strong>에 합류'
+        : '보내면 5초마다 <strong>자동 전투</strong>') +
+      ' · 보유 ' + fmt(state.troops) + '명 · 상한 ' + fmt(rank.dispatchCap) + '명 · ' +
       playerCastleCount(state, data) + '/' +
       (rank.maxCastles >= 99 ? '∞' : rank.maxCastles) + '곳' +
-      (myTroops > 0 ? ' · 집결 ' + fmt(myTroops) + '명' : '') + '</p>';
-    if (room < 1) {
-      html += '<p class="lack">이 성 파견 상한에 닿았습니다. 관직을 올리면 더 보낼 수 있습니다.</p>';
-    } else if (castleLimitReached) {
-      html += '<p class="lack">파견 가능한 성 수 상한(' + rank.maxCastles +
-        '곳)에 닿았습니다. 다른 성에서 철수하거나 관직을 올리세요.</p>';
-    }
+      (myTroops > 0 ? ' · 집결 ' + fmt(myTroops) + '명' : '') +
+      (room < 1 ? ' · <span class="lack">상한 도달, 관직을 올리면 더 보낼 수 있다</span>'
+        : castleLimitReached
+          ? ' · <span class="lack">성 수 상한 도달, 철수하거나 관직을 올리자</span>' : '') +
+      '</p>';
   }
-  html += '<p class="muted">전투력 수비 ' + fmt(combatPower(castle.defenders, castle.garrison)) +
-    ' vs 공격 ' + fmt(combatPower(castle.attackers, 0)) +
-    ' · 점령 보상 금 ' + fmt(fortress.reward.gold) + ' · 명성 ' + fmt(fortress.reward.fame) +
-    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) + '</p>' +
-    '<div class="gauge slim"><div class="gauge-fill garrison" style="width:' + garrisonPct + '%"></div></div>' +
-    contingentListHtml('⚔ 공격 집결', castle.attackers) +
-    contingentListHtml('🛡 방어 집결', castle.defenders);
-  if (castle.history && castle.history.length > 0) {
-    html += '<p class="contingent-title">최근 기록</p><ul class="log-list history-list">' +
-      castle.history.slice().reverse().map((line) => '<li>' + line + '</li>').join('') + '</ul>';
-  }
-  html += '<p class="contingent-title">인접 성 (눌러서 이동)</p><div class="neighbor-row">' +
-    neighbors + '</div>';
-  html += '<div class="dispatch-row">';
+  html += '<div class="dispatch-row castle-actions">';
   for (const c of mine) {
     if (String(c.memberId).startsWith('unit:')) {
       const u = state.units.find((x) => 'unit:' + x.id === c.memberId);
@@ -695,11 +672,44 @@ function castlePanelHtml() {
       (rank.canSetTarget ? '' : '<span class="btn-sub">태수 관직부터 가능</span>') + '</button>';
   }
   if (isTarget) html += '<span class="target-note">🎯 지금 세력 타겟이다.</span>';
+  html += '<button data-action="open-sheet" data-sheet="castle">🔎 상세 보기</button>';
   html += '</div>';
-  if (isEnemy && !rank.canSetTarget) {
-    html += '<p class="muted">세력 타겟 지정은 태수 관직부터. 지금은 주군의 타겟을 따른다.</p>';
-  }
   return html + '</section>';
+}
+
+// 성 상세 시트: 전투력·집결 목록·최근 기록·인접 성. 패널 높이를 차지하지 않는다.
+function castleDetailHtml() {
+  const fortress = data.fortresses.find((f) => f.id === selectedCastleId) || data.fortresses[0];
+  const castle = state.war.castles[fortress.id];
+  const ownerInfo = FACTION_INFO[castle.owner];
+  const poolPct = Math.round((castle.recruitPool / poolMaxFor(fortress)) * 100);
+  const garrisonPct = Math.round((castle.garrison / fortress.garrisonMax) * 100);
+  const neighbors = fortress.neighbors.map((id) => {
+    const n = data.fortresses.find((f) => f.id === id);
+    const nInfo = FACTION_INFO[state.war.castles[id].owner];
+    return '<button class="neighbor-chip" data-action="select-castle" data-castle="' + id + '">' +
+      '<span class="legend-dot" style="background:' + nInfo.color + '">' + nInfo.flag + '</span>' +
+      n.name + '</button>';
+  }).join('');
+  let html = '<h2>🏯 ' + fortress.name + ' (' + fortress.hanja + ') · ' +
+    TIER_NAMES[fortress.tier] + ' · ' + ownerInfo.name + '군</h2>' +
+    '<p class="muted">전투력 수비 ' + fmt(combatPower(castle.defenders, castle.garrison)) +
+    ' vs 공격 ' + fmt(combatPower(castle.attackers, 0)) +
+    ' · 점령 보상 금 ' + fmt(fortress.reward.gold) + ' · 명성 ' + fmt(fortress.reward.fame) +
+    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) + '</p>' +
+    '<div class="gauge slim"><div class="gauge-fill garrison" style="width:' + garrisonPct + '%"></div></div>' +
+    '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
+    fmt(poolMaxFor(fortress)) + '명 · +' + poolRegenPerMinute(fortress) + '/분 회복</p>' +
+    '<div class="gauge slim"><div class="gauge-fill fame" style="width:' + poolPct + '%"></div></div>' +
+    contingentListHtml('⚔ 공격 집결', castle.attackers) +
+    contingentListHtml('🛡 방어 집결', castle.defenders);
+  if (castle.history && castle.history.length > 0) {
+    html += '<p class="contingent-title">최근 기록</p><ul class="log-list history-list">' +
+      castle.history.slice().reverse().map((line) => '<li>' + line + '</li>').join('') + '</ul>';
+  }
+  html += '<p class="contingent-title">인접 성 (눌러서 이동)</p><div class="neighbor-row">' +
+    neighbors + '</div>';
+  return html;
 }
 
 function myInfoHtml() {
@@ -810,6 +820,7 @@ function sheetHtml() {
   else if (openSheet === 'log') content = logPanelHtml();
   else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml();
   else if (openSheet === 'recruit') content = recruitSheetHtml();
+  else if (openSheet === 'castle') content = castleDetailHtml();
   return '<div class="sheet-overlay" data-action="close-sheet">' +
     '<div class="sheet" role="dialog">' +
     '<button class="sheet-close" data-action="close-sheet" data-close="1" aria-label="닫기">✕ 닫기</button>' +
@@ -1254,10 +1265,12 @@ function onAction(action, target) {
   playSound('click');
   if (action === 'select-castle') {
     selectedCastleId = target.dataset.castle;
+    openSheet = null;
     render();
   } else if (action === 'select-recommended') {
     const targetId = recommendedTargetId();
     if (targetId) selectedCastleId = targetId;
+    openSheet = null;
     render();
   } else if (action === 'go-general') {
     currentTab = 'general';
