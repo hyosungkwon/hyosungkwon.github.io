@@ -2017,3 +2017,21 @@ body { word-break: keep-all; overflow-wrap: break-word; }
   min-width: 168px;
   max-width: 248px;
 }
+
+/* 장수단 찌그러짐 재발 방지 (2026-12-13, 캐시 수정과 함께)
+   텍스트 열에 최소 폭 160px을 박아 어떤 조상 규칙이 있어도 한 글자 폭으로
+   줄지 않게 한다. 행 자체도 전체 폭을 차지하게 고정한다. */
+.general-row, .equipment-row, .mission-row, .achievement-row, .season-row {
+  width: 100%;
+}
+.general-row:not(.stacked) {
+  grid-template-columns: 58px minmax(160px, 1fr);
+}
+.general-main, .equipment-main, .mission-main,
+.achievement-main, .season-main {
+  min-width: 160px;
+}
+.general-main > strong, .general-main > span,
+.equipment-main > strong, .equipment-main > span {
+  display: block;
+}

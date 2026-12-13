@@ -220,12 +220,26 @@ async function boot() {
 boot();
 
 // PWA: 홈 화면 설치·오프라인 실행. 서비스 워커는 같은 폴더 범위만 맡는다.
+// 배포된 새 워커가 활성화되면 한 번만 자동 새로고침해 옛 화면이 남지 않게
+// 한다. 첫 설치(기존 컨트롤러 없음)에서는 새로고침하지 않는다. 세이브는
+// beforeunload 저장으로 지켜진다.
 if ('serviceWorker' in navigator &&
     (location.protocol === 'https:' || location.hostname === 'localhost' ||
      location.hostname === '127.0.0.1')) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let swReloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloading) return;
+    swReloading = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((err) => {
-      console.error('서비스 워커 등록 실패', err);
-    });
+    // updateViaCache: 'none'으로 sw.js 자체가 HTTP 캐시에 잡히지 않게 하고,
+    // 접속할 때마다 업데이트를 직접 확인한다.
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch((err) => {
+        console.error('서비스 워커 등록 실패', err);
+      });
   });
 }
