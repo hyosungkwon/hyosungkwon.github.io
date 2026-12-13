@@ -886,7 +886,9 @@ body.map-mode .map-legend {
 }
 body.map-mode .map-legend::-webkit-scrollbar { display: none; }
 body.map-mode .legend-item { white-space: nowrap; }
-body.map-mode .map-inner { aspect-ratio: 8 / 4.2; }
+body.map-mode .map-inner { aspect-ratio: 8 / 4.0; }
+body.map-mode .unit-chip { min-height: 44px; }
+body.map-mode .drawer-row button { min-height: 36px; }
 body.map-mode .map-legend { margin: 2px 0 4px; }
 body.map-mode .recruit-btn { min-height: 46px; padding: 4px 6px; font-size: 14px; }
 body.map-mode .recruit-btn .btn-sub { font-size: 10px; line-height: 1.25; }
@@ -904,6 +906,14 @@ body.map-mode .castle-panel .card-head h2 { font-size: 15px; }
 .pool-line { font-size: 12px; color: var(--accent-2); margin: 2px 0 0; }
 .action-alert-inline { color: #ff9d85; font-weight: bold; font-size: 13px; }
 .quick-row { display: flex; gap: 8px; align-items: stretch; }
+.pool-chip {
+  font-size: 11px;
+  color: var(--accent-2);
+  border: 1px solid rgba(224, 164, 88, 0.5);
+  border-radius: 8px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
 .quick-row .recruit-row { flex: 2; margin-top: 6px; }
 .quick-row .general-entry { flex: 1; margin-top: 6px; min-height: 52px; font-size: 14px; }
 body.map-mode .recruit-row .recruit-btn { min-height: 52px; font-size: 15px; }

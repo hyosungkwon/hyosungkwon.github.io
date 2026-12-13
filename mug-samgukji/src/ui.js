@@ -315,15 +315,14 @@ function quickActionsHtml() {
   const base = recruitBaseCastle();
   const poolText = base
     ? '풀 ' + fmt(state.war.castles[base.id].recruitPool) + '/' + fmt(poolMaxFor(base)) +
-      ' (+' + poolRegenPerMinute(base) + '/분) · 틱 ' + fmt(recruitTickRemaining()) + '명'
+      ' · 틱 ' + fmt(recruitTickRemaining()) + '명'
     : '징병 거점 없음';
   return '<section class="card quick-actions' + (urgent ? ' urgent' : '') + '">' +
     '<div class="quick-head"><strong>⚔️ 징병</strong>' +
-    '<span class="muted">병력 ' + fmt(state.troops) + '/' + fmt(cap) +
-    ' · 금 ' + fmt(state.gold) + '</span>' +
+    '<span class="muted">병력 ' + fmt(state.troops) + '/' + fmt(cap) + '</span>' +
+    '<span class="pool-chip">' + poolText + '</span>' +
     (state.troops <= 0 ? '<span class="action-alert-inline">⚠ 병사 없음</span>' : '') +
     '</div>' +
-    '<p class="pool-line">' + poolText + '</p>' +
     '<div class="quick-row">' + recruitButtonsHtml() + generalRecruitEntryHtml() + '</div>' +
     '</section>';
 }
@@ -633,7 +632,8 @@ function castlePanelHtml() {
     ownerInfo.flag + ' ' + ownerInfo.name + '군</span>' +
     '<span class="muted">수비 ' + fmt(totals.defense) + ' · 공격 ' + fmt(totals.attack) +
     '</span></div>';
-  // 핵심 행동(부대 파견)을 상세 정보보다 먼저 보여준다.
+  // 파견 버튼을 패널 맨 위에 둔다. 패널이 좁아도 핵심 행동이 바로 보인다.
+  html += dispatchButton;
   html += '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + '명 · +' + poolRegenPerMinute(fortress) + '/분 회복' +
     (castle.owner === state.playerFaction ? ' · 이 성에서 징병 가능' : '') + '</p>' +
@@ -649,18 +649,17 @@ function castlePanelHtml() {
       (nextFortress
         ? '<button class="primary" data-action="select-castle" data-castle="' + nextId +
           '">' + nextFortress.name + ' 선택하기<span class="btn-sub">먼저 칠 성</span></button>'
-        : '') + dispatchButton;
+        : '');
   } else {
     html += '<p class="dispatch-guide">' +
       (castle.owner === state.playerFaction
-        ? '선택한 부대를 보내면 이 성 <strong>방어</strong>에 합류합니다.'
-        : '선택한 부대를 보내면 5초마다 <strong>자동 전투</strong>합니다.') +
-      ' 보유 병력 ' + fmt(state.troops) + '명 · 군량 ' + fmt(state.grain) +
-      ' · 파견 상한 ' + fmt(rank.dispatchCap) + '명 · 파견 중 ' +
+        ? '보내면 이 성 <strong>방어</strong>에 합류합니다.'
+        : '보내면 5초마다 <strong>자동 전투</strong>합니다.') +
+      ' 보유 ' + fmt(state.troops) + '명 · 군량 ' + fmt(state.grain) +
+      ' · 파견 상한 ' + fmt(rank.dispatchCap) + '명 · ' +
       playerCastleCount(state, data) + '/' +
       (rank.maxCastles >= 99 ? '∞' : rank.maxCastles) + '곳' +
-      (myTroops > 0 ? ' · 이미 ' + fmt(myTroops) + '명 집결 중' : '') + '</p>' +
-      dispatchButton;
+      (myTroops > 0 ? ' · 집결 ' + fmt(myTroops) + '명' : '') + '</p>';
     if (room < 1) {
       html += '<p class="lack">이 성 파견 상한에 닿았습니다. 관직을 올리면 더 보낼 수 있습니다.</p>';
     } else if (castleLimitReached) {
