@@ -131,6 +131,16 @@ export function createWarState(data, now) {
   };
 }
 
+function mergeContingents(list) {
+  const merged = [];
+  for (const contingent of list) {
+    const existing = merged.find((c) => c.memberId === contingent.memberId);
+    if (existing) existing.troops += contingent.troops;
+    else merged.push(contingent);
+  }
+  return merged;
+}
+
 // 세이브에서 읽은 war 상태를 검증·보정한다. 형식이 깨졌으면 새로 만든다.
 // 옛 세이브(12성·4세력)의 성·세력원 상태는 id가 맞는 것만 이어받고 나머지는 기본값이다.
 export function normalizeWar(raw, data, now) {
@@ -168,8 +178,8 @@ export function normalizeWar(raw, data, now) {
           ? c.recruitQueue : 0)),
       garrison: Math.max(0, Math.min(f.garrisonMax,
         typeof c.garrison === 'number' && Number.isFinite(c.garrison) ? Math.floor(c.garrison) : f.garrisonMax)),
-      attackers: clean(c.attackers),
-      defenders: clean(c.defenders),
+      attackers: mergeContingents(clean(c.attackers)),
+      defenders: mergeContingents(clean(c.defenders)),
       history: Array.isArray(c.history) ? c.history.slice(-5).map(String) : [],
     };
   }
@@ -215,7 +225,8 @@ export function normalizeWar(raw, data, now) {
         to: m.to,
         path: path.length > 0 ? path : [m.from, m.to],
         mode: m.mode === 'rally' ? 'rally' : 'express',
-        phase: m.phase === 'rally-wait' ? 'rally-wait' : 'march',
+        phase: ['rally-wait', 'blocked'].includes(m.phase) ? m.phase : 'march',
+        blockedReason: typeof m.blockedReason === 'string' ? m.blockedReason : '',
         leg: m.leg === 2 ? 2 : 1,
         legPath: legPath.length > 0 ? legPath : [m.from, m.to],
         legStartTick: numOr(m.legStartTick, 0),
@@ -225,6 +236,13 @@ export function normalizeWar(raw, data, now) {
         arriveAtTick: numOr(m.arriveAtTick, 0),
       };
     });
+  // 같은 부대 행군이 중복 저장됐으면 병력을 합쳐 사라지지 않게 한다.
+  war.marches = war.marches.reduce((merged, march) => {
+    const existing = merged.find((m) => m.unitId === march.unitId);
+    if (existing) existing.troops += march.troops;
+    else merged.push(march);
+    return merged;
+  }, []);
   for (const faction of FACTIONS) {
     const target = raw.factionTargets && raw.factionTargets[faction];
     war.factionTargets[faction] =
@@ -307,6 +325,113 @@ export function unitCastleId(state, data, unitId) {
 // 부대가 지금 행군 중이면 그 행군 기록 (없으면 null)
 export function unitMarch(state, unitId) {
   return (state.war.marches || []).find((m) => m.unitId === unitId) || null;
+}
+
+// 기준 성에서 가장 가까운 아군 성. 전 성을 잃었으면 본거지를 돌려준다.
+// 철수·회군·전멸 뒤 부대가 적 성에 station으로 남아 다음 이동이 막히지 않게 쓴다.
+export function nearestOwnedCastleId(state, data, fromId, faction) {
+  const ownerFaction = faction || state.playerFaction;
+  const fortressOf = (id) => data.fortresses.find((f) => f.id === id);
+  const start = fortressOf(fromId) ? fromId : FACTION_INFO[ownerFaction].home;
+  const seen = new Set([start]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (state.war.castles[id] && state.war.castles[id].owner === ownerFaction) {
+      return id;
+    }
+    const fortress = fortressOf(id);
+    if (!fortress) continue;
+    for (const neighbor of fortress.neighbors) {
+      if (seen.has(neighbor)) continue;
+      seen.add(neighbor);
+      queue.push(neighbor);
+    }
+  }
+  return FACTION_INFO[ownerFaction].home;
+}
+
+// 대기 부대의 station이 적 성이면 실제 출발점으로 쓸 아군 성을 돌려준다.
+export function effectiveStation(state, data, unit) {
+  if (!unit) return FACTION_INFO[state.playerFaction].home;
+  const deployment = unitDeployment(state, data, unit.id);
+  if (deployment.kind !== 'station') return deployment.castleId;
+  return state.war.castles[unit.station] &&
+    state.war.castles[unit.station].owner === state.playerFaction
+    ? unit.station : nearestOwnedCastleId(state, data, unit.station);
+}
+
+function resetUnitStation(state, data, unitId, preferredId) {
+  const unit = unitById(state, unitId);
+  if (!unit) return null;
+  unit.station = preferredId && state.war.castles[preferredId] &&
+    state.war.castles[preferredId].owner === state.playerFaction
+    ? preferredId
+    : nearestOwnedCastleId(state, data, preferredId || unit.station);
+  return unit.station;
+}
+
+// 돌아온 병력은 보유 상한을 넘겨도 전부 영지 병력에 합친다.
+// 상한은 징병을 더 받을 수 있는지를 정할 뿐, 이미 있는 병사를 지우지 않는다.
+function returnTroops(state, amount) {
+  const returned = Math.max(0, Math.floor(amount || 0));
+  state.troops += returned;
+  return returned;
+}
+
+// 부대의 실제 위치와 실제 병력. unit.size는 편성 목표일 뿐 실제 병력이 아니다.
+export function unitDeployment(state, data, unitId) {
+  const unit = unitById(state, unitId);
+  const march = unitMarch(state, unitId);
+  if (march) {
+    return {
+      kind: march.phase === 'blocked' ? 'blocked'
+        : march.phase === 'rally-wait' ? 'rally-wait' : 'march',
+      castleId: march.to,
+      currentCastleId: march.phase === 'rally-wait' ? march.rally : march.from,
+      troops: march.troops,
+      march,
+      station: unit ? unit.station : march.from,
+    };
+  }
+  for (const fortress of data.fortresses) {
+    const castle = state.war.castles[fortress.id];
+    const contingent = castle.attackers.concat(castle.defenders)
+      .find((c) => c.memberId === 'unit:' + unitId);
+    if (contingent) {
+      return {
+        kind: castle.owner === state.playerFaction ? 'defending' : 'attacking',
+        castleId: fortress.id,
+        currentCastleId: fortress.id,
+        troops: contingent.troops,
+        contingent,
+        station: unit ? unit.station : fortress.id,
+      };
+    }
+  }
+  const station = unit && state.war.castles[unit.station]
+    ? unit.station : FACTION_INFO[state.playerFaction].home;
+  return {
+    kind: 'station', castleId: station, currentCastleId: station,
+    troops: 0, station,
+  };
+}
+
+// 화면 숫자 검산용: 영지 대기 + 행군 + 집결 = 내 전체 병력.
+export function playerTroopTotals(state, data) {
+  const marching = (state.war.marches || [])
+    .reduce((sum, m) => sum + m.troops, 0);
+  let deployed = 0;
+  for (const fortress of data.fortresses) {
+    deployed += playerContingents(state.war.castles[fortress.id])
+      .reduce((sum, c) => sum + c.troops, 0);
+  }
+  return {
+    reserve: state.troops,
+    marching,
+    deployed,
+    total: state.troops + marching + deployed,
+  };
 }
 
 // 내 부대가 집결 중이거나 행군 중인 성 수 (파견 성 수 상한 판정용)
@@ -655,11 +780,24 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   const ref = generalRef || { memberId: 'player', name: '내 부대', troopType: state.general.troopType, skill: null };
   const unit = ref.unitId && Array.isArray(state.units)
     ? state.units.find((u) => u.id === ref.unitId) : null;
-  const station = (unit && unit.station) || ref.station ||
+  let station = (unit && unit.station) || ref.station ||
     FACTION_INFO[faction].home;
+  // 철수·전멸 뒤 적 성에 station이 남은 옛 세이브는 가장 가까운 아군 성으로
+  // 복구한다. 집결·행군 중인 부대는 아래 검사에서 따로 막힌다.
+  if (unit && !unitMarch(state, unit.id) &&
+      !unitCastleId(state, data, unit.id) &&
+      (!state.war.castles[station] ||
+        state.war.castles[station].owner !== faction)) {
+    station = resetUnitStation(state, data, unit.id, station);
+  }
   const plan = marchPlan(state, data, faction, station, castleId, ref.troopType);
   if (!plan) {
-    return { ok: false, error: fortress.name + '까지 아군 성으로 이어진 길이 없다. 이웃 성부터 차지하자.' };
+    const stationFortress = data.fortresses.find((f) => f.id === station);
+    return {
+      ok: false,
+      error: (stationFortress ? stationFortress.name + '에서 ' : '') + fortress.name +
+        '까지 아군 성으로 이어진 길이 없다. 중간 성을 차지하거나 가까운 아군 성으로 철수하자.',
+    };
   }
   if (unit && unitMarch(state, unit.id)) {
     return { ok: false, error: ref.name + '은(는) 행군 중이다. 회군시키거나 도착을 기다리자.' };
@@ -728,6 +866,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
     });
+    if (unit) unit.station = castleId;
     pushLog(state, events, defending
       ? ref.name + ' 병력 ' + fmt(troops) + '명이 ' + fortress.name + ' 성벽 위에 올랐다. 성을 지키는 눈빛이 단단해진다.'
       : ref.name + ' 병력 ' + fmt(troops) + '명이 ' + fortress.name + ' 성문 앞에 진을 쳤다. 북소리가 낮게 울린다.');
@@ -848,12 +987,18 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
   let grainLeft = Math.floor(state.grain);
   let roomLeft = rank.dispatchCap - myTroops - marchingMine;
   const rows = entries.map((entry) => {
-    const station = entry.station || FACTION_INFO[faction].home;
+    const unit = unitById(state, entry.unitId);
+    const station = unit ? effectiveStation(state, data, unit)
+      : entry.station || FACTION_INFO[faction].home;
     const plan = marchPlan(state, data, faction, station, castleId, entry.troopType);
     const at = unitCastleId(state, data, entry.unitId);
     let blocked = '';
     if (!plan) blocked = fortress.name + '까지 아군 성 길 없음';
-    else if (unitMarch(state, entry.unitId)) blocked = '행군 중 — 회군 먼저';
+    else if (unitMarch(state, entry.unitId)) {
+      const march = unitMarch(state, entry.unitId);
+      blocked = march.phase === 'blocked'
+        ? march.blockedReason + ' — 회군 먼저' : '행군 중 — 회군 먼저';
+    }
     else if (at && at !== castleId) {
       const other = data.fortresses.find((f) => f.id === at);
       blocked = (other ? other.name : '다른 성') + ' 집결 중 — 철수 먼저';
@@ -1010,26 +1155,32 @@ export function withdrawPlayer(state, data, castleId) {
   const castle = state.war.castles[castleId];
   if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
   let returned = 0;
+  const returnedUnits = [];
   // 이 성으로 행군 중인 내 부대는 회군시켜 병력을 즉시 돌려받는다.
   state.war.marches = (state.war.marches || []).filter((m) => {
     if (m.to !== castleId) return true;
     returned += m.troops;
+    returnedUnits.push({ unitId: m.unitId, from: m.from });
     return false;
   });
   for (const listName of ['attackers', 'defenders']) {
     castle[listName] = castle[listName].filter((c) => {
       if (!isPlayerContingent(c)) return true;
       returned += c.troops;
+      if (String(c.memberId).startsWith('unit:')) {
+        returnedUnits.push({ unitId: String(c.memberId).slice(5), from: castleId });
+      }
       return false;
     });
   }
   if (returned < 1) return { ok: false, error: '이 성에 내 병력이 없다.' };
-  const room = Math.max(0, troopCap(state) - state.troops);
-  const kept = Math.min(returned, room);
-  state.troops += kept;
+  returnTroops(state, returned);
+  for (const item of returnedUnits) {
+    resetUnitStation(state, data, item.unitId, item.from);
+  }
   const events = [];
-  pushLog(state, events, fortress.name + '에서 병력 ' + fmt(returned) + '명을 거둬들였다.' +
-    (kept < returned ? ' 영지가 좁아 ' + fmt(returned - kept) + '명은 흩어졌다.' : ''));
+  pushLog(state, events, fortress.name + '에서 병력 ' + fmt(returned) +
+    '명을 거둬들여 영지 병력에 합쳤다.');
   return { ok: true, returned, events };
 }
 
@@ -1042,14 +1193,15 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
   const march = unitMarch(state, unitId);
   if (march) {
     state.war.marches = state.war.marches.filter((m) => m.id !== march.id);
-    const room = Math.max(0, troopCap(state) - state.troops);
-    const kept = Math.min(march.troops, room);
-    state.troops += kept;
+    returnTroops(state, march.troops);
+    const stationId = resetUnitStation(state, data, unitId,
+      march.phase === 'rally-wait' ? march.rally : march.from);
+    const station = data.fortresses.find((f) => f.id === stationId);
     const target = data.fortresses.find((f) => f.id === march.to);
     const events = [];
     pushLog(state, events, march.name + '이(가) ' + (target ? target.name : '목표 성') +
-      ' 행군을 멈추고 회군했다. 병력 ' + fmt(march.troops) + '명이 영지로 돌아왔다.' +
-      (kept < march.troops ? ' 영지가 좁아 ' + fmt(march.troops - kept) + '명은 흩어졌다.' : ''));
+      ' 행군을 멈추고 회군했다. 병력 ' + fmt(march.troops) + '명이 ' +
+      (station ? station.name : '아군 성') + '으로 돌아와 영지 병력에 합쳐졌다.');
     return { ok: true, returned: march.troops, events, recalled: true };
   }
   const memberId = 'unit:' + unitId;
@@ -1062,12 +1214,13 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
     });
   }
   if (returned < 1) return { ok: false, error: '이 성에 그 부대가 없다.' };
-  const room = Math.max(0, troopCap(state) - state.troops);
-  const kept = Math.min(returned, room);
-  state.troops += kept;
+  returnTroops(state, returned);
+  const stationId = resetUnitStation(state, data, unitId, castleId);
+  const station = data.fortresses.find((f) => f.id === stationId);
   const events = [];
-  pushLog(state, events, fortress.name + '에서 부대 병력 ' + fmt(returned) + '명을 거둬들였다.' +
-    (kept < returned ? ' 영지가 좁아 ' + fmt(returned - kept) + '명은 흩어졌다.' : ''));
+  pushLog(state, events, fortress.name + '에서 부대 병력 ' + fmt(returned) +
+    '명을 거둬들여 ' + (station ? station.name : '아군 성') +
+    ' 대기 병력에 합쳤다.');
   return { ok: true, returned, events };
 }
 
@@ -1480,6 +1633,13 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   }
   castle.attackers = remainingAttackers;
   const playerPresent = castle.defenders.some(isPlayerContingent);
+  if (winner === state.playerFaction) {
+    for (const c of castle.defenders) {
+      if (String(c.memberId).startsWith('unit:')) {
+        setUnitStation(state, String(c.memberId).slice(5), fortress.id);
+      }
+    }
+  }
   pushLog(state, events,
     fortress.name + '의 성문이 열렸다. ' + factionName(winner) +
     '군 깃발이 성루에 올랐다. ' + factionName(previousOwner) + '군 수비대는 흩어졌다.', true);
@@ -1562,16 +1722,19 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       }
     }
     for (const c of castle.defenders) {
-      const back = Math.floor(c.troops * RETURN_RATE);
+      // 잔여 병력이 적어도 최소 1명씩, 25명 이하면 한 번에 전부 돌아온다.
+      // 예전에는 12명 이하가 floor 계산으로 영원히 남아 부대가 묶였다.
+      const back = c.troops <= 25
+        ? c.troops : Math.max(1, Math.floor(c.troops * RETURN_RATE));
       if (back < 1) continue;
       c.troops -= back;
       if (isPlayerContingent(c)) {
-        state.troops = Math.min(troopCap(state), state.troops + back);
+        returnTroops(state, back);
+        if (c.troops <= 0 && String(c.memberId).startsWith('unit:')) {
+          resetUnitStation(state, data, String(c.memberId).slice(5), fortress.id);
+        }
       } else if (state.war.members[c.memberId]) {
-        const member = memberById(data, c.memberId);
-        state.war.members[c.memberId].pool = Math.min(
-          member ? member.poolMax : Infinity,
-          state.war.members[c.memberId].pool + back);
+        state.war.members[c.memberId].pool += back;
       }
     }
     castle.defenders = castle.defenders.filter((c) => c.troops > 0);
@@ -1629,6 +1792,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     if (isPlayerContingent(fallen)) {
       // 전멸한 부대는 연패가 쌓이고 사기가 크게 떨어진다.
       const fallenUnit = unitOfContingent(state, fallen);
+      if (fallenUnit) resetUnitStation(state, data, fallenUnit.id, fortress.id);
       let moraleNote = '';
       if (fallenUnit) {
         const defeat = applyUnitDefeat(fallenUnit);
@@ -1721,6 +1885,67 @@ function setUnitStation(state, unitId, castleId) {
   if (unit) unit.station = castleId;
 }
 
+
+function marchSegment(state, march) {
+  const path = Array.isArray(march.legPath) && march.legPath.length > 0
+    ? march.legPath : march.path;
+  if (!path || path.length < 2) return null;
+  const elapsed = Math.max(0, state.war.tickCount - march.legStartTick);
+  const index = Math.min(path.length - 2,
+    Math.floor(elapsed / marchTicksPerStep(march.troopType)));
+  return { path, index, from: path[index], to: path[index + 1] };
+}
+
+// 행군 중 중간 성을 빼앗기면 우회로를 찾고, 없으면 그 자리에서 대기한다.
+// 마지막 한 칸인 목표 성은 적 성이어도 공격하러 들어갈 수 있다.
+function marchBlocker(state, data, march) {
+  if (march.phase === 'rally-wait') {
+    const rallyCastle = state.war.castles[march.rally];
+    const rallyIndex = march.path.indexOf(march.rally);
+    const leg2Steps = march.path.length - 1 - rallyIndex;
+    if (rallyCastle && rallyCastle.owner !== march.faction && leg2Steps > 1) {
+      return march.rally;
+    }
+    return null;
+  }
+  const segment = marchSegment(state, march);
+  if (!segment || segment.to === march.to) return null;
+  const castle = state.war.castles[segment.to];
+  return castle && castle.owner !== march.faction ? segment.to : null;
+}
+
+function tryRerouteMarch(state, data, march, events, quiet) {
+  const segment = marchSegment(state, march);
+  const current = march.phase === 'rally-wait'
+    ? march.rally : (segment ? segment.from : march.from);
+  const newPath = findMarchPath(state, data, march.faction, current, march.to);
+  if (!newPath || newPath.length < 2) return false;
+  const tick = state.war.tickCount;
+  const ticksPerStep = marchTicksPerStep(march.troopType);
+  const oldIndex = march.path.indexOf(current);
+  march.path = (oldIndex >= 0 ? march.path.slice(0, oldIndex + 1) : [current])
+    .concat(newPath.slice(1));
+  march.mode = 'express';
+  march.rally = null;
+  march.phase = 'march';
+  march.leg = 2;
+  march.legPath = newPath;
+  march.legStartTick = tick;
+  march.legEndTick = tick + (newPath.length - 1) * ticksPerStep;
+  march.arriveAtTick = march.legEndTick;
+  march.blockedReason = '';
+  if (!quiet) {
+    const target = data.fortresses.find((f) => f.id === march.to);
+    pushLog(state, events, march.name + '이(가) 끊긴 길을 피해 ' +
+      newPath.map((id) => {
+        const f = data.fortresses.find((x) => x.id === id);
+        return f ? f.name : id;
+      }).join('→') + ' 길로 우회한다. ' +
+      (target ? target.name : '목표 성') + ' 도착이 늦어진다.', true);
+  }
+  return true;
+}
+
 // 행군 도착 처리: 집결지 도착 → 대기 → 함께 출발 → 목표 합류.
 // battleTick보다 먼저 돌려 도착한 부대가 그 틱 전투부터 충원되게 한다.
 function processMarches(state, data, events, quiet) {
@@ -1729,6 +1954,35 @@ function processMarches(state, data, events, quiet) {
   const remaining = [];
   for (const march of state.war.marches) {
     const fortressOf = (id) => data.fortresses.find((f) => f.id === id);
+    const blockerId = marchBlocker(state, data, march);
+    if (blockerId) {
+      if (tryRerouteMarch(state, data, march, events, quiet)) {
+        remaining.push(march);
+        continue;
+      }
+      const blocker = fortressOf(blockerId);
+      const wasBlocked = march.phase === 'blocked';
+      march.phase = 'blocked';
+      march.blockedReason = (blocker ? blocker.name : '중간 성') +
+        ' 길이 끊겨 대기 중 — 길을 되찾거나 회군하자';
+      // 대기한 만큼 도착 시각을 밀어 위치 보간이 앞으로 튀지 않게 한다.
+      march.legStartTick += 1;
+      march.legEndTick += 1;
+      march.arriveAtTick += 1;
+      if (march.rallyDepartAtTick) march.rallyDepartAtTick += 1;
+      if (!quiet && !wasBlocked) {
+        pushLog(state, events, march.name + '이(가) ' + march.blockedReason + '.', true);
+      }
+      remaining.push(march);
+      continue;
+    }
+    if (march.phase === 'blocked') {
+      march.phase = 'march';
+      march.blockedReason = '';
+      if (!quiet) {
+        pushLog(state, events, march.name + '이(가) 길이 열려 다시 행군한다.', true);
+      }
+    }
     // 1구간(집결지까지) 도착 → 집결 대기
     if (march.mode === 'rally' && march.leg === 1 && march.phase === 'march' &&
         tick >= march.legEndTick) {

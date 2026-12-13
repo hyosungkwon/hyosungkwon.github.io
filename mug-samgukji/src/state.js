@@ -1,5 +1,6 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓰고, version 9부터 플레이어 오리지널
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 10은 병력 상한 초과분을
+// 보존하고 잘못 남은 부대 station을 아군 성으로 복구한다. version 9부터 플레이어 오리지널
 // 캐릭터(character·characterDeferred)와 부대 사기·훈련도(units[].morale 등)를
 // 담는다. version 8의 지원 요청(war.supportRequest·supportCooldownUntilTick),
 // version 7의 부대
@@ -9,8 +10,10 @@
 // version 4의 장수단(roster)·장비 강화
 // (level/proficiency)·일일 임무(daily)는 그대로 이어받는다. 옛 세이브는
 // 자원·장수·장비를 이어받고 새 필드는 기본값으로 채운다.
-import { accrualFor, OFFLINE_CAP_SECONDS, troopCap } from './economy.js';
-import { createWarState, FACTION_INFO, normalizeWar, RANKS } from './war.js';
+import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
+import {
+  createWarState, FACTION_INFO, nearestOwnedCastleId, normalizeWar, RANKS,
+} from './war.js';
 import { emptyDaily } from './missions.js';
 import {
   CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord, newUnitCondition,
@@ -19,7 +22,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 9;
+export const STATE_VERSION = 10;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -154,7 +157,8 @@ export function normalizeState(raw, data, now) {
     barracks: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.barracks, 1, 1))),
     wall: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.wall, 1, 1))),
   };
-  s.troops = Math.min(troopCap(s), Math.floor(num(raw.troops, base.troops)));
+  // 보유 상한은 징병 제한일 뿐이다. 돌아온 병력이 상한을 넘겨도 지우지 않는다.
+  s.troops = Math.floor(num(raw.troops, base.troops));
   s.general = normalizeGeneralRecord(raw.general, data, base.general);
   // 오리지널 캐릭터 (version 9). 옛 세이브에는 없으므로 null로 두고
   // 접속 시 생성 화면으로 유도한다(게임을 막지 않는다).
@@ -230,6 +234,7 @@ export function normalizeState(raw, data, now) {
   // 없으면 세력 본거지로 채운다.
   const validKeys = new Set(allGenerals(s).map(({ key }) => key));
   const usedGenerals = new Set();
+  const usedUnitIds = new Set();
   const homeId = FACTION_INFO[factionId].home;
   const stationOf = (u) => {
     if (typeof u.station === 'string' && s.war.castles[u.station]) return u.station;
@@ -248,8 +253,15 @@ export function normalizeState(raw, data, now) {
     .map((u, i) => {
       usedGenerals.add(u.generalKey);
       const record = findGeneralRecord(s, u.generalKey);
+      let unitId = typeof u.id === 'string' && u.id ? u.id : 'unit-' + (i + 1);
+      if (usedUnitIds.has(unitId)) {
+        let suffix = i + 1;
+        while (usedUnitIds.has('unit-' + suffix)) suffix += 1;
+        unitId = 'unit-' + suffix;
+      }
+      usedUnitIds.add(unitId);
       const unit = {
-        id: typeof u.id === 'string' && u.id ? u.id : 'unit-' + (i + 1),
+        id: unitId,
         generalKey: u.generalKey,
         troopType: typeof u.troopType === 'string' ? u.troopType
           : (record ? record.troopType : 'infantry'),
@@ -265,6 +277,28 @@ export function normalizeState(raw, data, now) {
       id: 'unit-1', generalKey: 'main', troopType: s.general.troopType, size: 300,
       station: homeId,
     }, newUnitCondition())];
+  }
+  // 집결 중이면 그 성, 행군 중이면 출발/집결 성을 station으로 맞춘다.
+  // 대기 부대의 station이 적 성이면 가장 가까운 아군 성으로 복구해
+  // 다음 파견이 이유 없이 막히지 않게 한다.
+  for (const unit of s.units) {
+    const memberId = 'unit:' + unit.id;
+    const deployed = data.fortresses.find((f) => {
+      const castle = s.war.castles[f.id];
+      return castle.attackers.concat(castle.defenders)
+        .some((c) => c.memberId === memberId);
+    });
+    const march = (s.war.marches || []).find((m) => m.unitId === unit.id);
+    if (deployed) unit.station = deployed.id;
+    else if (march) {
+      const preferred = march.phase === 'rally-wait' ? march.rally : march.from;
+      unit.station = s.war.castles[preferred] &&
+        s.war.castles[preferred].owner === factionId
+        ? preferred : nearestOwnedCastleId(s, data, preferred, factionId);
+    } else if (!s.war.castles[unit.station] ||
+        s.war.castles[unit.station].owner !== factionId) {
+      unit.station = nearestOwnedCastleId(s, data, unit.station, factionId);
+    }
   }
   s.recruitTick = raw.recruitTick && typeof raw.recruitTick === 'object'
     ? {
