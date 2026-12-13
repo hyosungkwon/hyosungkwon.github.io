@@ -500,10 +500,11 @@ function castleNodeHtml(fortress) {
   const isTarget = state.war.factionTargets[state.playerFaction] === fortress.id;
   const selected = selectedCastleId === fortress.id;
   const mine = Boolean(playerContingent(castle));
+  const owned = castle.owner === state.playerFaction;
   return (
     '<button class="castle-node' + (selected ? ' selected' : '') +
     (underAttack ? ' under-attack' : '') + (mine ? ' mine' : '') +
-    (isTarget ? ' target' : '') +
+    (owned ? ' owned' : '') + (isTarget ? ' target' : '') +
     '" data-action="select-castle" data-castle="' + fortress.id +
     '" style="left:' + fortress.x + '%;top:' + fortress.y + '%" ' +
     'aria-label="' + fortress.name + ' ' + info.name + '군">' +

@@ -143,6 +143,9 @@ html, body {
   border: none;
   color: var(--muted);
   font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -667,6 +670,10 @@ button.danger {
 .map-wrap:not(.zoomed) .castle-node.selected .castle-short,
 .map-wrap:not(.zoomed) .castle-node.target .castle-short { display: none; }
 .map-wrap.zoomed .castle-short { display: none; }
+.map-wrap.zoomed .castle-name { font-size: 10px; }
+.castle-node.owned .castle-flag { box-shadow: 0 0 0 1px #ffd977, 0 1px 4px rgba(0, 0, 0, 0.65); }
+.map-wrap:not(.zoomed) .castle-node.owned .castle-name { display: block; }
+.map-wrap:not(.zoomed) .castle-node.owned .castle-short { display: none; }
 .castle-short {
   font-size: 10px;
   font-weight: bold;
@@ -828,8 +835,19 @@ body.map-mode #settings-btn { min-width: 36px; min-height: 36px; font-size: 17px
 body.map-mode #missions-btn { min-width: 32px; min-height: 32px; font-size: 16px; }
 body.map-mode #missions-badge { min-width: 15px; font-size: 10px; line-height: 15px; }
 body.map-mode .mini-recruit { min-height: 22px; font-size: 11px; }
-body.map-mode #resource-bar { font-size: 12px; gap: 4px 10px; flex-wrap: nowrap; overflow-x: auto; }
-body.map-mode #resource-bar strong { font-size: 16px; }
+body.map-mode #resource-bar {
+  font-size: 11px;
+  gap: 0 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+body.map-mode #resource-bar::-webkit-scrollbar { display: none; }
+body.map-mode #resource-bar .res-item { flex: 0 0 auto; }
+body.map-mode #resource-bar small { display: none; }
+body.map-mode #resource-bar strong { font-size: 15px; }
+body.map-mode #tabbar button { font-size: 14px; padding: 0 2px; }
 body.map-mode #screen {
   flex: 1;
   min-height: 0;
@@ -847,10 +865,11 @@ body.map-mode .guide-steps { flex: 1; margin: 0; }
 body.map-mode .guide-step { padding: 5px 6px; font-size: 12px; }
 body.map-mode .guide-action { min-height: 40px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
 body.map-mode .guide-dismiss { min-height: 36px; margin: 0; padding: 4px 8px; }
-body.map-mode .offline-card { padding: 6px 10px; }
+body.map-mode .offline-card { padding: 4px 10px; }
 body.map-mode .offline-card h2 { font-size: 14px; display: inline; }
 body.map-mode .offline-card .big-numbers { display: inline; font-size: 14px; margin-left: 8px; }
-body.map-mode .offline-card button { width: auto; min-height: 36px; margin: 4px 0 0 8px; padding: 4px 14px; }
+body.map-mode .offline-card button { width: auto; min-height: 34px; margin: 2px 0 0 8px; padding: 4px 14px; }
+body.map-mode .offline-card .muted { display: none; }
 body.map-mode .offline-card .log-list { display: none; }
 body.map-mode .map-head h2 { font-size: 15px; }
 body.map-mode .map-head .muted { font-size: 12px; }
@@ -860,7 +879,10 @@ body.map-mode .map-legend {
 }
 body.map-mode .map-legend::-webkit-scrollbar { display: none; }
 body.map-mode .legend-item { white-space: nowrap; }
-body.map-mode .map-inner { aspect-ratio: 8 / 4.9; }
+body.map-mode .map-inner { aspect-ratio: 8 / 4.5; }
+body.map-mode .recruit-btn { min-height: 46px; padding: 4px 6px; font-size: 14px; }
+body.map-mode .recruit-btn .btn-sub { font-size: 10px; line-height: 1.25; }
+body.map-mode .quick-row .general-entry { min-height: 52px; }
 body.map-mode .map-wrap.zoomed { max-height: 34dvh; }
 body.map-mode .castle-panel {
   flex: 1;
