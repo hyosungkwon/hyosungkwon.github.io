@@ -15,11 +15,13 @@ export function counterMultiplier(attackerType, defenderType) {
 }
 
 // 특기 '군략(strategy)'은 상성 불리를 완화하고 유리를 강화한다.
+// 별이 오르면 완화·강화 폭이 별마다 0.01씩 커진다(★5에서 0.89/1.39).
 // 틱 결산(war.js)과 예상 전투력 표시(ui.js)가 같은 식을 쓰도록 여기 둔다.
-export function counterMultiplierForSkill(attackerType, defenderType, skill) {
+export function counterMultiplierForSkill(attackerType, defenderType, skill, stars) {
   const m = counterMultiplier(attackerType, defenderType);
   if (skill !== 'strategy') return m;
-  return m < 1 ? 0.85 : m > 1 ? 1.35 : 1;
+  const extra = 0.01 * Math.max(0, Math.min(5, stars || 1) - 1);
+  return m < 1 ? 0.85 + extra : m > 1 ? 1.35 + extra : 1;
 }
 
 export function counterLabel(attackerType, defenderType) {
@@ -31,9 +33,9 @@ export function counterLabel(attackerType, defenderType) {
 
 // 상성 배지 표시용: { mult, label, cls } — cls는 CSS 클래스 접미사(good/bad/neutral).
 // enemyType이 없으면(상대 없음) null을 돌려 배지를 숨긴다.
-export function counterBadge(troopType, enemyType, skill) {
+export function counterBadge(troopType, enemyType, skill, stars) {
   if (!troopType || !enemyType) return null;
-  const mult = counterMultiplierForSkill(troopType, enemyType, skill);
+  const mult = counterMultiplierForSkill(troopType, enemyType, skill, stars);
   if (mult > 1) return { mult, label: '▲ 유리', cls: 'good' };
   if (mult < 1) return { mult, label: '▼ 불리', cls: 'bad' };
   return { mult, label: '— 보통', cls: 'neutral' };
@@ -72,9 +74,9 @@ export function mainTroopType(contingents, garrison, garrisonType) {
 
 // 상성·버프·병종 배율을 반영한 예상 전투력(틱당 피해에 비례하는 값).
 // enemyMainType이 없으면 상성 배율 1로 계산한다.
-export function effectivePower(troops, troopType, buff, enemyMainType, skill) {
+export function effectivePower(troops, troopType, buff, enemyMainType, skill, stars) {
   const counter = enemyMainType
-    ? counterMultiplierForSkill(troopType, enemyMainType, skill) : 1;
+    ? counterMultiplierForSkill(troopType, enemyMainType, skill, stars) : 1;
   return troops * (1 + (buff || 0)) * powerFactor(troopType) * counter;
 }
 
@@ -85,8 +87,8 @@ export function contingentsPower(contingents, garrison, garrisonType, enemyMainT
   for (const c of contingents || []) {
     const multiplier = options && options.powerMultiplierFor
       ? options.powerMultiplierFor(c) : 1;
-    sum += effectivePower(c.troops, c.troopType, c.buff, enemyMainType, c.skill) *
-      multiplier;
+    sum += effectivePower(c.troops, c.troopType, c.buff, enemyMainType, c.skill,
+      c.stars) * multiplier;
   }
   return sum;
 }

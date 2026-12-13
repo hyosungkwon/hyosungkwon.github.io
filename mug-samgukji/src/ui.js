@@ -10,14 +10,17 @@ import {
 } from './combat.js';
 import { generalById, troopTypeById } from './data.js';
 import {
-  allGenerals, characterEffectiveStats, claimOffline, createCharacter,
-  drawEquipmentGacha, effectiveStats, enhanceCost, enhanceEquipment,
-  equipmentBonus, EQUIPMENT_GACHA_COST, EQUIPMENT_GACHA_EPIC_PITY,
-  EQUIPMENT_GACHA_LEGEND_PITY, EQUIPMENT_GACHA_RATES,
-  EQUIPMENT_GACHA_TEN_COST, EQUIPMENT_MAX_LEVEL, exportSave,
-  findGeneralRecord, generalCopies, generalEffectiveStats, ownsGeneral,
-  pushHomeLog, RARITY_NAMES, recruitGeneral, rollEquipmentDrop, SKILLS,
-  unitGenerals,
+  allGenerals, breakthroughCost, breakthroughEquipment,
+  characterEffectiveStats, claimOffline, createCharacter,
+  drawEquipmentGacha, drawGeneralGacha, effectiveStats, enhanceCost,
+  enhanceEquipment, equipmentBonus, EQUIPMENT_GACHA_COST,
+  EQUIPMENT_GACHA_EPIC_PITY, EQUIPMENT_GACHA_LEGEND_PITY,
+  EQUIPMENT_GACHA_RATES, EQUIPMENT_GACHA_TEN_COST, EQUIPMENT_MAX_BREAKTHROUGH,
+  EQUIPMENT_MAX_LEVEL, exportSave, findGeneralRecord, generalCopies,
+  generalEffectiveStats, generalGachaPool, generalGachaRates, generalStars,
+  GENERAL_GACHA_COST, GENERAL_GACHA_EPIC_PITY, GENERAL_GACHA_TEN_COST,
+  GENERAL_MAX_STARS, ownsGeneral, pushHomeLog, RARITY_NAMES, recruitGeneral,
+  rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral, unitGenerals,
 } from './state.js';
 import { GENERAL_PORTRAITS } from './portraits.js';
 import {
@@ -555,9 +558,21 @@ function unitLocationsHtml() {
     '<div class="unit-location-list">' + rows + '</div>';
 }
 
+// 별 표시: ★★★☆☆ (채운 별이 현재 별 등급)
+function starsText(stars) {
+  const n = Math.min(GENERAL_MAX_STARS, Math.max(1, stars || 1));
+  return '★'.repeat(n) + '☆'.repeat(GENERAL_MAX_STARS - n);
+}
+
+function starBadgeHtml(record) {
+  if (!record) return '';
+  return ' <span class="star-badge" title="별 등급">' +
+    starsText(generalStars(record)) + '</span>';
+}
+
 // 상성 배지: 상대 주력 병종 기준으로 ▲유리/▼불리/—보통. 상대가 없으면 숨긴다.
-function counterBadgeHtml(troopType, enemyMainType, skill) {
-  const badge = counterBadge(troopType, enemyMainType, skill);
+function counterBadgeHtml(troopType, enemyMainType, skill, stars) {
+  const badge = counterBadge(troopType, enemyMainType, skill, stars);
   if (!badge) return '';
   return '<span class="counter-badge ' + badge.cls + '">' + badge.label + '</span>';
 }
@@ -587,8 +602,13 @@ function unitBarHtml() {
     return '<button class="unit-chip' + (selectedUnit().id === unit.id ? ' selected' : '') +
       '" data-action="locate-unit" data-id="' + unit.id + '">' +
       recordPortraitHtml(record, 'portrait-chip') +
-      troop.icon + ' ' + unitLabel(unit) + ' ' +
-      counterBadgeHtml(unit.troopType, enemyMain, record ? generalSkill(record) : null) +
+      troop.icon + ' ' + unitLabel(unit) +
+      (record && generalStars(record) > 1
+        ? ' <span class="star-badge">' + starsText(generalStars(record)) + '</span>'
+        : '') + ' ' +
+      counterBadgeHtml(unit.troopType, enemyMain,
+        record ? generalSkill(record) : null,
+        record ? generalStars(record) : 1) +
       '<span class="btn-sub">' + troopsText + ' · ' +
       unitStatusText(unit) + '</span>' +
       '<span class="btn-sub condition-sub">🔥' + Math.round(unitMorale(unit)) +
@@ -888,7 +908,7 @@ function marchOverlayHtml() {
         '%" title="' + escapeHtml(march.name + ' ' + fmt(march.troops) + '명 · ' +
           (blocked ? march.blockedReason : '도착까지 ' + remainSeconds + '초')) +
         '"><span class="march-dot-icon">' +
-        troop.icon + counterBadgeHtml(march.troopType, enemyMain, march.skill) +
+        troop.icon + counterBadgeHtml(march.troopType, enemyMain, march.skill, march.stars) +
         '</span><small>' + escapeHtml(march.name) + ' · ' + fmt(march.troops) +
         '명</small><small>' + (blocked ? '⛔ 길 끊김 · 회군 가능'
           : '→ ' + (targetFortress ? targetFortress.name : '') + ' ' +
@@ -936,7 +956,7 @@ function contingentListHtml(title, contingents, enemyMainType) {
     html += '<li class="' + (isPlayerContingent(c) ? 'mine' : '') + '">' +
       recordPortraitHtml(record, 'portrait-mini') +
       troop.icon + ' ' + c.name + ' · ' + fmt(c.troops) + '명 ' +
-      counterBadgeHtml(c.troopType, enemyMainType, c.skill) +
+      counterBadgeHtml(c.troopType, enemyMainType, c.skill, c.stars) +
       (c.buff > 0 ? ' <span class="muted">버프 +' + Math.round(c.buff * 100) + '%</span>' : '') +
       '</li>';
   }
@@ -957,12 +977,17 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
   const record = findGeneralRecord(state, unit.generalKey);
   const skill = record ? generalSkill(record) : null;
   let plannedBaseBuff = unitBuff(unit);
-  if (skill === 'charge' && !defending) plannedBaseBuff += 0.06;
-  if (skill === 'bulwark' && defending) plannedBaseBuff += 0.08;
+  const plannedStars = record ? generalStars(record) : 1;
+  const starExtra = 0.01 * (plannedStars - 1);
+  if (skill === 'charge' && !defending) plannedBaseBuff += 0.06 + starExtra;
+  if (skill === 'bulwark' && defending) plannedBaseBuff += 0.08 + starExtra;
   // 실제 파견(dispatchPlayer)과 같은 식: 사기·훈련도 보정을 곱한다.
   const plannedBuff = buffWithCondition(plannedBaseBuff, unitConditionFactor(unit));
   const planned = canDispatch && dispatchAmount > 0
-    ? [{ troops: dispatchAmount, troopType: unit.troopType, buff: plannedBuff, skill }]
+    ? [{
+        troops: dispatchAmount, troopType: unit.troopType, buff: plannedBuff,
+        skill, stars: plannedStars,
+      }]
     : [];
   const myPseudo = mine.concat(marching, planned);
   const atkMain = defending
@@ -977,10 +1002,12 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
   const wall = defending ? 1 : WALL_FACTOR;
   const effects = rulerEffects(state);
   const myPower = myPseudo.reduce((sum, c) =>
-    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill), 0) *
+    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill,
+      c.stars), 0) *
     effects.powerMultiplier * wall;
   const allyPower = allies.reduce((sum, c) =>
-    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill), 0) * wall;
+    sum + effectivePower(c.troops, c.troopType, c.buff, enemyMain, c.skill,
+      c.stars), 0) * wall;
   const enemyPower = defending
     ? contingentsPower(castle.attackers, 0, null, defMain, {
         powerMultiplierFor: (c) => rulerPowerMultiplierFor(state, c),
@@ -1038,7 +1065,7 @@ function panelContingentsHtml(fortress, castle) {
       (u ? unitLabel(u) : c.name) + ' ' + fmt(c.troops) + '명 ' +
       (u ? '🔥' + Math.round(unitMorale(u)) + ' 🎯' +
         Math.round(unitTraining(u)) + ' ' : '') +
-      counterBadgeHtml(c.troopType, enemyMain, c.skill) + '</span>');
+      counterBadgeHtml(c.troopType, enemyMain, c.skill, c.stars) + '</span>');
   }
   for (const m of (state.war.marches || []).filter((x) => x.to === fortress.id)) {
     const troop = troopTypeById(data, m.troopType);
@@ -1048,7 +1075,7 @@ function panelContingentsHtml(fortress, castle) {
     chips.push('<span class="contingent-chip mine marching">' + troop.icon + ' ' +
       (u ? unitLabel(u) : m.name) + ' ' + fmt(m.troops) + '명 ' +
       (m.phase === 'blocked' ? '⛔ 길 끊김' : m.phase === 'rally-wait' ? '집결 대기' : remain + '초') + ' ' +
-      counterBadgeHtml(m.troopType, enemyMain, m.skill) + '</span>');
+      counterBadgeHtml(m.troopType, enemyMain, m.skill, m.stars) + '</span>');
   }
   const allies = side.filter(
     (c) => c.faction === state.playerFaction && !isPlayerContingent(c));
@@ -1113,7 +1140,8 @@ function castlePanelHtml() {
   const unit = selectedUnit();
   const unitRecord = findGeneralRecord(state, unit.generalKey);
   const unitSkill = unitRecord ? generalSkill(unitRecord) : null;
-  const grainRate = dispatchGrainRate(state, unitSkill);
+  const grainRate = dispatchGrainRate(state, unitSkill,
+    unitRecord ? generalStars(unitRecord) : 1);
   const station = effectiveStation(state, data, unit);
   const plan = marchPlan(state, data, state.playerFaction, station, fortress.id,
     unit.troopType);
@@ -1345,7 +1373,7 @@ function castleDetailHtml() {
         return '<li class="mine">' + troop.icon + ' ' + m.name + ' · ' +
           fmt(m.troops) + '명 · ' +
           (m.phase === 'rally-wait' ? '집결 대기' : '도착까지 ' + remain + '초') +
-          ' ' + counterBadgeHtml(m.troopType, opposingMainType(fortress, castle), m.skill) +
+          ' ' + counterBadgeHtml(m.troopType, opposingMainType(fortress, castle), m.skill, m.stars) +
           '</li>';
       }).join('') + '</ul>';
   }
@@ -1536,6 +1564,7 @@ function bulkEntries() {
         (record ? ' (' + generalName(unit.generalKey, record) + ')' : ''),
       troopType: unit.troopType,
       skill: record ? generalSkill(record) : null,
+      stars: record ? generalStars(record) : 1,
       station: effectiveStation(state, data, unit),
       size: unit.size,
       buff: unitBuff(unit),
@@ -1597,7 +1626,7 @@ function bulkSheetHtml() {
       (unit ? recordPortraitHtml(findGeneralRecord(state, unit.generalKey),
         'portrait-mini') : '') + troop.icon + ' ' +
       (unit ? unitLabel(unit) : row.name) + ' ' +
-      counterBadgeHtml(row.troopType, enemyMain, row.skill) + '</span>' +
+      counterBadgeHtml(row.troopType, enemyMain, row.skill, row.stars) + '</span>' +
       '<span class="bulk-sub">편성 ' + fmt(row.size) + '명 · ' +
       (unit ? unitStatusText(unit) : (stationFortress ? stationFortress.name : '')) +
       (unit ? ' · ' + conditionText(unit) : '') +
@@ -1895,6 +1924,8 @@ function trainHtml() {
       '" data-action="select-train-general" data-key="' + key + '">' +
       (isCharacter ? '👑 ' : recordPortraitHtml(r, 'portrait-chip')) +
       escapeHtml(generalName(key, r)) +
+      (!isCharacter && generalStars(r) > 1
+        ? ' ★' + generalStars(r) : '') +
       (!isCharacter && (r.copies || 1) > 1 ? ' ×' + r.copies : '') +
       '<span class="btn-sub">' + (isCharacter ? '군주 Lv.' + r.level
         : key === 'main' ? '주장수' : '장수단') + '</span></button>';
@@ -1963,6 +1994,7 @@ function generalCardHtml(key, record, isMain) {
     '<strong class="' + (isCharacter ? 'character-name' : 'rarity-' + g.rarity) +
     '">' + (isCharacter ? '👑 ' : '') +
     escapeHtml(generalName(key, record)) +
+    (isCharacter ? '' : starBadgeHtml(record)) +
     (!isCharacter && (record.copies || 1) > 1
       ? ' <span class="copy-badge">×' + record.copies + '</span>' : '') +
     '</strong> ' +
@@ -1984,7 +2016,110 @@ function generalCardHtml(key, record, isMain) {
     Math.round(record.proficiency.wits) + ' 통' +
     Math.round(record.proficiency.leadership) +
     (unit ? ' · ' + unitLabel(unit) + ' ' + conditionText(unit) : '') + '</span>' +
-    '</div></div>';
+    '</div>' +
+    (isCharacter ? '' : starUpButtonHtml(key, record)) + '</div>';
+}
+
+// 별 올리기 버튼: 필요 복사본과 여분을 함께 보여주고, 모자라면 이유를 적는다.
+function starUpButtonHtml(key, record) {
+  const need = starUpCost(record);
+  if (need === null) {
+    return '<div class="general-actions"><span class="star-max">★5 최고 별</span></div>';
+  }
+  const spare = (record.copies || 1) - 1;
+  const lack = need - spare;
+  return '<div class="general-actions">' +
+    '<button class="star-up-btn" data-action="star-up" data-key="' + key + '"' +
+    (lack > 0 ? ' disabled' : '') + '>⭐ 별 올리기' +
+    '<span class="btn-sub">★' + generalStars(record) + '→★' +
+    (generalStars(record) + 1) + ' · 복사본 ' + need + '개 소모' +
+    (lack > 0 ? ' · 여분 ' + spare + '개 (부족 ' + lack + ')'
+      : ' · 여분 ' + spare + '개') +
+    '</span></button></div>';
+}
+
+// 돌파 버튼: 필요 복사본과 여분을 보여주고, 모자라면 이유를 적는다.
+function breakthroughButtonHtml(item) {
+  const need = breakthroughCost(item);
+  if (need === null) return '<span class="star-max">돌파 최고 단계</span>';
+  const spare = (item.copies || 1) - 1;
+  const lack = need - spare;
+  return '<button class="breakthrough-btn" data-action="breakthrough" data-id="' +
+    item.id + '"' + (lack > 0 ? ' disabled' : '') + '>◆ 돌파 ' +
+    ((item.breakthrough || 0) + 1) + '단계' +
+    '<span class="btn-sub">복사본 ' + need + '개 소모' +
+    (lack > 0 ? ' · 여분 ' + spare + '개 (부족 ' + lack + ')'
+      : ' · 여분 ' + spare + '개') + '</span></button>';
+}
+
+function generalGachaCardHtml() {
+  const gacha = state.generalGacha || { pityEpic: 0, totalDraws: 0 };
+  const pool = generalGachaPool(state, data);
+  const rates = generalGachaRates(state, data);
+  const rateBadges = ['common', 'rare', 'epic', 'legend']
+    .filter((rarity) => rates[rarity] !== undefined)
+    .map((rarity) => '<span class="stat-badge rarity-' + rarity + '">' +
+      RARITY_NAMES[rarity] + ' ' + rates[rarity] + '%</span>').join('');
+  const poolNames = pool.map((g) => g.name).join(' · ');
+  const drawButton = (count, cost) => {
+    const lack = cost - state.gold;
+    return '<button class="primary gacha-btn" data-action="draw-general-gacha" ' +
+      'data-count="' + count + '"' + (lack > 0 ? ' disabled' : '') +
+      '>🎖 장수 ' + count + '회 뽑기<span class="btn-sub">금 ' + fmt(cost) +
+      (lack > 0 ? ' · 금 ' + fmt(Math.ceil(lack)) + ' 부족'
+        : count === 10 ? ' · 희귀 이상 1명 보장' : '') + '</span></button>';
+  };
+  const hasEpic = pool.some((g) => g.rarity === 'epic' || g.rarity === 'legend');
+  return '<section class="card general-gacha-card" id="general-gacha">' +
+    '<div class="card-head"><span class="card-icon">🎖</span>' +
+    '<h2>장수 뽑기</h2><span class="muted">누적 ' + fmt(gacha.totalDraws) +
+    '회</span></div>' +
+    '<p class="muted">등용보다 싸게 자기 세력 장수를 랜덤으로 뽑습니다. ' +
+    '중복은 별 올리기 재료로 쌓이고, 시작 장수도 나옵니다.</p>' +
+    '<p class="muted">등장 장수: ' + poolNames + '</p>' +
+    '<div class="general-badges">' + rateBadges + '</div>' +
+    (hasEpic
+      ? '<p class="muted">천장: 영웅 이상 ' + GENERAL_GACHA_EPIC_PITY +
+        '회 안 확정(현재 ' + gacha.pityEpic + '/' + GENERAL_GACHA_EPIC_PITY +
+        ')</p>' : '') +
+    '<div class="gacha-actions">' +
+    drawButton(1, GENERAL_GACHA_COST) +
+    drawButton(10, GENERAL_GACHA_TEN_COST) + '</div></section>';
+}
+
+function generalGachaResultHtml(result) {
+  const rows = result.results.map((entry, index) => {
+    const g = entry.general;
+    const record = entry.record;
+    const troop = troopTypeById(data, g.troopType);
+    const key = state.general.id === g.id ? 'main' : g.id;
+    const need = starUpCost(record);
+    const spare = (record.copies || 1) - 1;
+    const canStar = need !== null && spare >= need;
+    return '<div class="gacha-result rarity-border-' + g.rarity +
+      '" style="animation-delay:' + (index * 70) + 'ms">' +
+      portraitHtml(g.id, 'portrait-mini', g.name) +
+      '<div class="gacha-result-main"><strong class="rarity-' + g.rarity +
+      '">' + g.name + starBadgeHtml(record) + '</strong>' +
+      ' <span class="copy-badge">×' + entry.copies + '</span>' +
+      '<span class="muted">' + RARITY_NAMES[g.rarity] + ' · ' + troop.icon +
+      ' ' + troop.name + (entry.duplicate ? ' · 중복 쌓임' : ' · 새 장수') +
+      (entry.pity ? ' · 천장/보장' : '') + '</span></div>' +
+      '<div class="gacha-result-btns">' +
+      (need === null
+        ? '<span class="star-max">★5 최고 별</span>'
+        : '<button data-action="gacha-star-up" data-key="' + key + '"' +
+          (canStar ? '' : ' disabled') + '>⭐ 별 올리기' +
+          '<span class="btn-sub">복사본 ' + need + '개' +
+          (canStar ? '' : ' · 여분 ' + spare + '개') + '</span></button>') +
+      '</div></div>';
+  }).join('');
+  return '<h2>🎖 장수 뽑기 결과</h2>' +
+    '<p class="muted">금 ' + fmt(result.cost) + ' 사용 · 보유 금 ' +
+    fmt(state.gold) + ' · 영웅 천장 ' + result.generalGacha.pityEpic + '/' +
+    GENERAL_GACHA_EPIC_PITY + '</p>' +
+    '<div class="gacha-results">' + rows + '</div>' +
+    '<button class="primary" data-action="close-modal">확인</button>';
 }
 
 function equipmentGachaCardHtml() {
@@ -2005,7 +2140,7 @@ function equipmentGachaCardHtml() {
     '<h2>장비 뽑기</h2><span class="muted">누적 ' + fmt(gacha.totalDraws) +
     '회</span></div>' +
     '<p class="muted">금으로 무기와 장비를 뽑습니다. 중복 장비는 사라지지 않고 ' +
-    '보유 수량으로 쌓여 나중에 별·돌파 재료로 씁니다.</p>' +
+    '보유 수량으로 쌓여 돌파 재료로 씁니다.</p>' +
     '<div class="general-badges">' + rates + '</div>' +
     '<p class="muted">천장: 영웅 이상 ' + EQUIPMENT_GACHA_EPIC_PITY +
     '회 안 확정(현재 ' + gacha.pityEpic + '/' + EQUIPMENT_GACHA_EPIC_PITY +
@@ -2058,8 +2193,9 @@ function generalHtml() {
     (affordable.length > 0
       ? '<span class="ready-badge">지금 가능 ' + affordable.length + '명</span>' : '') +
     '</div>' +
-    '<p class="muted">금·명성을 내고 장수를 영입합니다. 이미 있는 장수도 다시 ' +
-    '등용할 수 있고, 중복은 보유 수량으로 쌓여 나중에 별·돌파 재료로 씁니다.</p>' +
+    '<p class="muted">금·명성을 내고 원하는 장수를 확정으로 영입합니다. 이미 있는 ' +
+    '장수도 다시 등용할 수 있고, 중복은 보유 수량으로 쌓여 별 올리기 재료로 씁니다. ' +
+    '싸게 랜덤으로 모으려면 아래 장수 뽑기를 쓰세요.</p>' +
     '<p>보유 금 <strong>' + fmt(state.gold) + '</strong> · 명성 <strong>' +
     fmt(state.fame) + '</strong></p>';
   if (candidates.length === 0) {
@@ -2077,7 +2213,10 @@ function generalHtml() {
       portraitHtml(g.id, 'portrait-recruit', g.name) +
       '<div class="general-main">' +
       '<div class="general-title"><strong class="rarity-' + g.rarity + '">' + g.name +
-      (copies > 0 ? ' <span class="copy-badge">보유 ×' + copies + '</span>' : '') +
+      (copies > 0
+        ? starBadgeHtml(findGeneralRecord(state,
+            state.general.id === g.id ? 'main' : g.id)) +
+          ' <span class="copy-badge">보유 ×' + copies + '</span>' : '') +
       '</strong> ' +
       '<span class="muted">' + g.hanja + ' · ' + RARITY_NAMES[g.rarity] + ' · ' +
       troop.icon + ' ' + troop.name + '</span></div>' +
@@ -2099,7 +2238,8 @@ function generalHtml() {
       '</span></button></div>';
   }
   recruitHtml += '</section>';
-  let html = recruitHtml + equipmentGachaCardHtml() + characterCardHtml() +
+  let html = recruitHtml + generalGachaCardHtml() + equipmentGachaCardHtml() +
+    characterCardHtml() +
     '<section class="card">' +
     '<div class="card-head"><span class="card-icon">👥</span><h2>내 장수단</h2></div>' +
     '<p class="muted">관직 ' + rank.name + ' · 전적 점령 ' + state.record.captures +
@@ -2130,7 +2270,8 @@ function generalHtml() {
         '이(가) 장착해 전역 효과를 높인다.'
       : '군주를 만들기 전에는 주장수가 장착한다.') +
     ' 강화는 실패 없이 숙련도 100에서 +1단계, 단계마다 보너스 +20%. ' +
-    '중복 장비는 보유 수량으로 쌓입니다.</p>';
+    '중복 장비를 소모하는 돌파는 단계마다 보너스 +10%(최대 ' +
+    EQUIPMENT_MAX_BREAKTHROUGH + '단계)입니다.</p>';
   if (state.equipment.length === 0) {
     html += '<p class="muted">보유 장비가 없다. 성을 점령하면 전리품이 나온다.</p>';
   }
@@ -2148,6 +2289,8 @@ function generalHtml() {
       '<div class="equipment-row">' +
       '<div class="equipment-main"><strong class="rarity-' + item.rarity + '">' + item.name +
       (item.level > 0 ? ' +' + item.level : '') +
+      ((item.breakthrough || 0) > 0
+        ? ' <span class="bt-badge">돌파 ' + item.breakthrough + '</span>' : '') +
       ' <span class="copy-badge">×' + (item.copies || 1) + '</span></strong> ' +
       '<span class="muted">' + RARITY_NAMES[item.rarity] + ' · ' + item.slot + ' · ' +
       bonusText + (item.equipped ? ' · 장착 중' : '') + '</span>' +
@@ -2162,6 +2305,7 @@ function generalHtml() {
       (item.equipped ? '해제' : '장착') + '</button>' +
       (maxed ? '' : '<button data-action="enhance" data-id="' + item.id + '"' +
         (state.gold < cost ? ' disabled' : '') + '>강화 · 금 ' + fmt(cost) + '</button>') +
+      breakthroughButtonHtml(item) +
       '</div></div>';
   }
   html += '</section>';
@@ -2603,6 +2747,7 @@ function onAction(action, target) {
         name: unitLabel(unit) + ' (' + generalName(unit.generalKey, record) + ')',
         troopType: unit.troopType,
         skill: generalSkill(record),
+        stars: generalStars(record),
       }, { mode });
     if (result.ok) {
       recordMission(state, 'dispatch');
@@ -2682,7 +2827,7 @@ function onAction(action, target) {
     if (result.ok) {
       showBanner(result.duplicate
         ? result.general.name + ' 중복 등용 완료! 보유 ×' + result.copies +
-          ' — 별·돌파 재료로 쌓였다.'
+          ' — 별 올리기 재료로 쌓였다.'
         : result.general.name + ' 등용 완료! 지도에서 파견 장수로 고를 수 있다.');
       playSound('victory');
       pushHomeLog(state, result.general.name + ' 등용에 금 ' +
@@ -2702,6 +2847,44 @@ function onAction(action, target) {
     render();
     openModal(equipmentGachaResultHtml(result));
     playSound('coin');
+  } else if (action === 'draw-general-gacha') {
+    const result = drawGeneralGacha(state, data, Number(target.dataset.count) || 1);
+    if (!result.ok) {
+      showBanner(result.error);
+      return;
+    }
+    hooks.save();
+    render();
+    openModal(generalGachaResultHtml(result));
+    playSound('coin');
+  } else if (action === 'star-up' || action === 'gacha-star-up') {
+    const result = starUpGeneral(state, data, target.dataset.key);
+    if (!result.ok) {
+      showBanner(result.error);
+      return;
+    }
+    const record = result.record;
+    const g = generalById(data, record.id);
+    hooks.save();
+    if (action === 'gacha-star-up') closeModal();
+    currentTab = 'general';
+    render();
+    showBanner((g ? g.name : record.id) + ' ★' + result.stars +
+      ' 달성! 전 능력치 +2, 특기도 강해졌다. (복사본 ' + result.spent +
+      '개 소모, 보유 ×' + result.copies + ')');
+    playSound('victory');
+  } else if (action === 'breakthrough') {
+    const result = breakthroughEquipment(state, target.dataset.id);
+    if (!result.ok) {
+      showBanner(result.error);
+      return;
+    }
+    hooks.save();
+    render();
+    showBanner(result.item.name + ' 돌파 ' + result.breakthrough +
+      '단계! 보너스 +10% (복사본 ' + result.spent + '개 소모, 보유 ×' +
+      result.copies + ')');
+    playSound('victory');
   } else if (action === 'gacha-equip') {
     const item = state.equipment.find((e) => e.id === target.dataset.id);
     if (!item) return;

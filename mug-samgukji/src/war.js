@@ -178,6 +178,8 @@ export function normalizeWar(raw, data, now) {
         conditionFactor: typeof x.conditionFactor === 'number' &&
           Number.isFinite(x.conditionFactor) ? x.conditionFactor : 0,
         skill: typeof x.skill === 'string' ? x.skill : null,
+        stars: Math.min(5, Math.max(1, Math.floor(
+          typeof x.stars === 'number' && Number.isFinite(x.stars) ? x.stars : 1))),
       }));
     war.castles[f.id] = {
       owner: FACTIONS.includes(c.owner) ? c.owner : f.owner,
@@ -231,6 +233,8 @@ export function normalizeWar(raw, data, now) {
         conditionFactor: typeof m.conditionFactor === 'number' &&
           Number.isFinite(m.conditionFactor) ? m.conditionFactor : 0,
         skill: typeof m.skill === 'string' ? m.skill : null,
+        stars: Math.min(5, Math.max(1, Math.floor(
+          typeof m.stars === 'number' && Number.isFinite(m.stars) ? m.stars : 1))),
         from: m.from,
         rally: castleIds.has(m.rally) ? m.rally : null,
         to: m.to,
@@ -634,6 +638,7 @@ function addContingent(list, contingent) {
       existing.buff = Math.max(existing.buff, contingent.buff);
     }
     if (contingent.skill) existing.skill = contingent.skill;
+    if (contingent.stars) existing.stars = contingent.stars;
   } else {
     list.push(contingent);
   }
@@ -642,9 +647,12 @@ function addContingent(list, contingent) {
 // ---------- 플레이어 행동 ----------
 
 // 파견 군량 단가(병력 1명당). 관직 할인과 군수 특기를 반영한다.
-export function dispatchGrainRate(state, skill) {
+// 군수는 기본 절반, 별마다 5%p씩 더 깎아 ★5에서 30%까지 내려간다.
+export function dispatchGrainRate(state, skill, stars) {
   let rate = DISPATCH_GRAIN_PER_TROOP * (1 - RANKS[state.rank].grainDiscount);
-  if (skill === 'logistics') rate *= 0.5;
+  if (skill === 'logistics') {
+    rate *= Math.max(0.3, 0.5 - 0.05 * (Math.min(5, Math.max(1, stars || 1)) - 1));
+  }
   return rate;
 }
 
@@ -905,7 +913,8 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
         : '보낼 병력이 없다. 지도 위 징병 버튼으로 먼저 모으자.',
     };
   }
-  const grainCost = Math.ceil(troops * dispatchGrainRate(state, ref.skill));
+  const grainCost = Math.ceil(
+    troops * dispatchGrainRate(state, ref.skill, ref.stars));
   if (state.grain < grainCost) {
     return { ok: false, error: '군량이 ' + fmt(grainCost - state.grain) + ' 부족하다.' };
   }
@@ -915,8 +924,9 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   // baseBuff = 관직+통솔(+용맹) 버프에 공격/방어 특기를 더한 값.
   // 실제 버프는 여기에 부대 사기·훈련도 보정(±10%)을 곱한다.
   let baseBuff = buff;
-  if (ref.skill === 'charge' && !defending) baseBuff += 0.06;
-  if (ref.skill === 'bulwark' && defending) baseBuff += 0.08;
+  const starExtra = 0.01 * (Math.min(5, Math.max(1, ref.stars || 1)) - 1);
+  if (ref.skill === 'charge' && !defending) baseBuff += 0.06 + starExtra;
+  if (ref.skill === 'bulwark' && defending) baseBuff += 0.08 + starExtra;
   const conditionFactor = unit ? unitConditionFactor(unit) : 0;
   const finalBuff = buffWithCondition(baseBuff, conditionFactor);
   const events = [];
@@ -934,6 +944,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       baseBuff,
       conditionFactor,
       skill: ref.skill || null,
+      stars: Math.min(5, Math.max(1, ref.stars || 1)),
     });
     if (unit) unit.station = castleId;
     pushLog(state, events, defending
@@ -971,6 +982,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       baseBuff,
       conditionFactor,
       skill: ref.skill || null,
+      stars: Math.min(5, Math.max(1, ref.stars || 1)),
       from: station,
       rally: plan.rally,
       to: castleId,
@@ -1000,6 +1012,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       baseBuff,
       conditionFactor,
       skill: ref.skill || null,
+      stars: Math.min(5, Math.max(1, ref.stars || 1)),
       from: station,
       rally: null,
       to: castleId,
@@ -1086,6 +1099,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
       name: entry.name,
       troopType: entry.troopType,
       skill: entry.skill || null,
+      stars: Math.min(5, Math.max(1, entry.stars || 1)),
       station,
       size: entry.size,
       buff: entry.buff || 0,
@@ -1109,7 +1123,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
       if (!blocked && !entry.selected) row.reason = '선택 안 함';
       return row;
     }
-    const rate = dispatchGrainRate(state, entry.skill);
+    const rate = dispatchGrainRate(state, entry.skill, entry.stars);
     const affordable = Math.floor(grainLeft / rate);
     const troops = Math.min(entry.size, troopsLeft, roomLeft, affordable);
     if (troops < 1) {
@@ -1196,6 +1210,7 @@ export function dispatchBulk(state, data, castleId, entries, mode) {
       name: row.name,
       troopType: row.troopType,
       skill: row.skill,
+      stars: row.stars,
     }, { mode: plan.mode });
     if (result.ok) {
       successes.push({
@@ -1861,7 +1876,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   const defMain = mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
   const atkMain = mainTroopType(castle.attackers, 0, 'infantry');
   const counterFor = (c, enemyMain) =>
-    counterMultiplierForSkill(c.troopType, enemyMain, c.skill);
+    counterMultiplierForSkill(c.troopType, enemyMain, c.skill, c.stars);
   // 병종 전투력 배율(powerFactor)을 상성·버프와 함께 곱한다.
   // 비싼 병종일수록 같은 병력으로 세게 치고, 상성 폭(1.3/0.7)이 그 위를 덮는다.
   let atkDamage = 0;
@@ -2221,6 +2236,7 @@ function processMarches(state, data, events, quiet) {
         baseBuff: typeof march.baseBuff === 'number' ? march.baseBuff : march.buff,
         conditionFactor: march.conditionFactor || 0,
         skill: march.skill || null,
+        stars: march.stars || 1,
       });
       if (fatigue > 0) march.fatigueNote = ' 긴 행군으로 사기 -' + fatigue + '.';
       setUnitStation(state, march.unitId, march.to);
