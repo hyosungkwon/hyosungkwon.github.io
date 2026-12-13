@@ -1,852 +1,1252 @@
 [
- {
-  "id": "seohwang",
-  "name": "서황",
-  "hanja": "徐晃",
-  "faction": "wei",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 76,
-   "wits": 52,
-   "leadership": 72
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "도끼를 휘두르는 위나라 맹장. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "hwangchung",
-  "name": "황충",
-  "hanja": "黃忠",
-  "faction": "shu",
-  "troopType": "archer",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 80,
-   "wits": 48,
-   "leadership": 66
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "백발에도 활시위가 젊은 노장. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "taesaja",
-  "name": "태사자",
-  "hanja": "太史慈",
-  "faction": "wu",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 78,
-   "wits": 55,
-   "leadership": 70
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "활과 창에 모두 능한 맹장. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "janghap",
-  "name": "장합",
-  "hanja": "張郃",
-  "faction": "yuan",
-  "troopType": "infantry",
-  "rarity": "rare",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 77,
-   "wits": 58,
-   "leadership": 74
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "기민하게 전장을 읽는 하북의 장수. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "eomgang",
-  "name": "엄강",
-  "hanja": "嚴綱",
-  "faction": "gongsun",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 70,
-   "wits": 45,
-   "leadership": 62
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "백마의용을 이끄는 선봉장. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "madae",
-  "name": "마대",
-  "hanja": "馬岱",
-  "faction": "mateng",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 72,
-   "wits": 50,
-   "leadership": 64
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "서량의 기마를 모는 젊은 장수. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "hwawung",
-  "name": "화웅",
-  "hanja": "華雄",
-  "faction": "dong",
-  "troopType": "infantry",
-  "rarity": "rare",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 75,
-   "wits": 40,
-   "leadership": 60
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "관문 앞을 지키는 동탁군의 맹장. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "songgeon",
-  "name": "손건",
-  "hanja": "孫乾",
-  "faction": "tao",
-  "troopType": "strategist",
-  "rarity": "rare",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 58,
-   "wits": 72,
-   "leadership": 68
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "말로 성을 여는 서주의 변사. 시작 장수.",
-  "unlock": "start",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "eombaekho",
-  "name": "엄백호",
-  "hanja": "嚴白虎",
-  "faction": "wu",
-  "troopType": "infantry",
-  "rarity": "common",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 62,
-   "wits": 38,
-   "leadership": 50
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "강동 일대를 주름잡던 호족 출신 수성장.",
-  "unlock": "fortress:geoneop",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "jangyeong",
-  "name": "장영",
-  "hanja": "張英",
-  "faction": "wu",
-  "troopType": "strategist",
-  "rarity": "common",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 55,
-   "wits": 60,
-   "leadership": 58
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "성벽 위에서 계책을 짜는 수성 참모.",
-  "unlock": "fortress:geoneop",
-  "costGold": 0,
-  "costFame": 0
- },
- {
-  "id": "jeonwi",
-  "name": "전위",
-  "hanja": "典韋",
-  "faction": "wei",
-  "troopType": "infantry",
-  "rarity": "epic",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 94,
-   "wits": 38,
-   "leadership": 66
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "쌍극을 든 호위무사. 혼자서 성문을 막아선다.",
-  "unlock": "recruit",
-  "costGold": 6000,
-  "costFame": 500
- },
- {
-  "id": "sunuk",
-  "name": "순욱",
-  "hanja": "荀彧",
-  "faction": "wei",
-  "troopType": "strategist",
-  "rarity": "epic",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 42,
-   "wits": 95,
-   "leadership": 82
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "왕좌의 재목이라 불린 책사. 판을 읽는 눈이 깊다.",
-  "unlock": "recruit",
-  "costGold": 6500,
-  "costFame": 600
- },
- {
-  "id": "ugeum",
-  "name": "우금",
-  "hanja": "于禁",
-  "faction": "wei",
-  "troopType": "infantry",
-  "rarity": "rare",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 72,
-   "wits": 58,
-   "leadership": 84
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "군율이 엄정한 명장. 진영이 쉽게 무너지지 않는다.",
-  "unlock": "recruit",
-  "costGold": 3000,
-  "costFame": 0
- },
- {
-  "id": "wiyeon",
-  "name": "위연",
-  "hanja": "魏延",
-  "faction": "shu",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 86,
-   "wits": 52,
-   "leadership": 74
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "기습을 즐기는 맹장. 자오곡을 넘자고 졸랐다.",
-  "unlock": "recruit",
-  "costGold": 3200,
-  "costFame": 0
- },
- {
-  "id": "bangtong",
-  "name": "방통",
-  "hanja": "龐統",
-  "faction": "shu",
-  "troopType": "strategist",
-  "rarity": "epic",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 48,
-   "wits": 94,
-   "leadership": 76
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "봉추라 불린 기재. 연환계로 적선을 묶었다.",
-  "unlock": "recruit",
-  "costGold": 6200,
-  "costFame": 600
- },
- {
-  "id": "beopjeong",
-  "name": "법정",
-  "hanja": "法正",
-  "faction": "shu",
-  "troopType": "strategist",
-  "rarity": "rare",
-  "skills": [
-   "logistics"
-  ],
-  "stats": {
-   "force": 40,
-   "wits": 89,
-   "leadership": 70
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "보복과 보은이 확실한 모사. 보급로를 꿰뚫는다.",
-  "unlock": "recruit",
-  "costGold": 2800,
-  "costFame": 0
- },
- {
-  "id": "jeongbo",
-  "name": "정보",
-  "hanja": "程普",
-  "faction": "wu",
-  "troopType": "infantry",
-  "rarity": "rare",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 74,
-   "wits": 56,
-   "leadership": 82
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "삼대에 걸쳐 섬긴 노장. 강동의 기둥이다.",
-  "unlock": "recruit",
-  "costGold": 2900,
-  "costFame": 0
- },
- {
-  "id": "hwanggae",
-  "name": "황개",
-  "hanja": "黃蓋",
-  "faction": "wu",
-  "troopType": "infantry",
-  "rarity": "rare",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 78,
-   "wits": 50,
-   "leadership": 72
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "고육지책으로 화공을 완성한 노장.",
-  "unlock": "recruit",
-  "costGold": 2600,
-  "costFame": 0
- },
- {
-  "id": "nosuk",
-  "name": "노숙",
-  "hanja": "魯肅",
-  "faction": "wu",
-  "troopType": "strategist",
-  "rarity": "epic",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 44,
-   "wits": 91,
-   "leadership": 80
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "천하삼분지계를 그린 외교가이자 전략가.",
-  "unlock": "recruit",
-  "costGold": 5800,
-  "costFame": 500
- },
- {
-  "id": "goram",
-  "name": "고람",
-  "hanja": "高覽",
-  "faction": "yuan",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 80,
-   "wits": 44,
-   "leadership": 68
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "하북 사명주 중 한 사람. 창끝이 매섭다.",
-  "unlock": "recruit",
-  "costGold": 2400,
-  "costFame": 0
- },
- {
-  "id": "jeonpung",
-  "name": "전풍",
-  "hanja": "田豐",
-  "faction": "yuan",
-  "troopType": "strategist",
-  "rarity": "epic",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 38,
-   "wits": 92,
-   "leadership": 72
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "간언이 옳았으나 받아들여지지 않은 책사.",
-  "unlock": "recruit",
-  "costGold": 5400,
-  "costFame": 500
- },
- {
-  "id": "gwakdo",
-  "name": "곽도",
-  "hanja": "郭圖",
-  "faction": "yuan",
-  "troopType": "strategist",
-  "rarity": "common",
-  "skills": [
-   "logistics"
-  ],
-  "stats": {
-   "force": 36,
-   "wits": 76,
-   "leadership": 62
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "말솜씨로 군량을 끌어모으는 모사.",
-  "unlock": "recruit",
-  "costGold": 1400,
-  "costFame": 0
- },
- {
-  "id": "gwanjeong",
-  "name": "관정",
-  "hanja": "關靖",
-  "faction": "gongsun",
-  "troopType": "strategist",
-  "rarity": "common",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 40,
-   "wits": 74,
-   "leadership": 60
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "유주 군막의 참모. 지형을 잘 읽는다.",
-  "unlock": "recruit",
-  "costGold": 1300,
-  "costFame": 0
- },
- {
-  "id": "gongsonmo",
-  "name": "공손모",
-  "hanja": "公孫模",
-  "faction": "gongsun",
-  "troopType": "cavalry",
-  "rarity": "common",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 70,
-   "wits": 42,
-   "leadership": 58
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "백마의용의 선봉에 서는 기병장.",
-  "unlock": "recruit",
-  "costGold": 1200,
-  "costFame": 0
- },
- {
-  "id": "seonubo",
-  "name": "선우보",
-  "hanja": "鮮于輔",
-  "faction": "gongsun",
-  "troopType": "infantry",
-  "rarity": "common",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 62,
-   "wits": 52,
-   "leadership": 70
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "북방 변경을 지키는 데 익숙한 장수.",
-  "unlock": "recruit",
-  "costGold": 1300,
-  "costFame": 0
- },
- {
-  "id": "mawan",
-  "name": "마완",
-  "hanja": "馬玩",
-  "faction": "mateng",
-  "troopType": "cavalry",
-  "rarity": "common",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 72,
-   "wits": 40,
-   "leadership": 60
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "서량 기마대의 돌격대장.",
-  "unlock": "recruit",
-  "costGold": 1300,
-  "costFame": 0
- },
- {
-  "id": "yangchu",
-  "name": "양추",
-  "hanja": "楊秋",
-  "faction": "mateng",
-  "troopType": "cavalry",
-  "rarity": "common",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 70,
-   "wits": 44,
-   "leadership": 62
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "관중 서쪽을 오가는 기병장.",
-  "unlock": "recruit",
-  "costGold": 1200,
-  "costFame": 0
- },
- {
-  "id": "seonggongyeong",
-  "name": "성공영",
-  "hanja": "成公英",
-  "faction": "mateng",
-  "troopType": "strategist",
-  "rarity": "rare",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 46,
-   "wits": 80,
-   "leadership": 68
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "한수의 참모. 서량의 지리를 손바닥처럼 안다.",
-  "unlock": "recruit",
-  "costGold": 2200,
-  "costFame": 0
- },
- {
-  "id": "igak",
-  "name": "이각",
-  "hanja": "李傕",
-  "faction": "dong",
-  "troopType": "cavalry",
-  "rarity": "rare",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 76,
-   "wits": 36,
-   "leadership": 64
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "서량 출신의 거친 장수. 돌격이 빠르다.",
-  "unlock": "recruit",
-  "costGold": 2200,
-  "costFame": 0
- },
- {
-  "id": "jangje",
-  "name": "장제",
-  "hanja": "張濟",
-  "faction": "dong",
-  "troopType": "infantry",
-  "rarity": "common",
-  "skills": [
-   "bulwark"
-  ],
-  "stats": {
-   "force": 68,
-   "wits": 44,
-   "leadership": 72
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "완성을 지키던 장수. 수비에 능하다.",
-  "unlock": "recruit",
-  "costGold": 1500,
-  "costFame": 0
- },
- {
-  "id": "gahu",
-  "name": "가후",
-  "hanja": "賈詡",
-  "faction": "dong",
-  "troopType": "strategist",
-  "rarity": "epic",
-  "skills": [
-   "strategy"
-  ],
-  "stats": {
-   "force": 44,
-   "wits": 96,
-   "leadership": 78
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "독사라 불린 모사. 살아남는 계책에 능하다.",
-  "unlock": "recruit",
-  "costGold": 6800,
-  "costFame": 700
- },
- {
-  "id": "songwan",
-  "name": "손관",
-  "hanja": "孫觀",
-  "faction": "tao",
-  "troopType": "infantry",
-  "rarity": "common",
-  "skills": [
-   "valor"
-  ],
-  "stats": {
-   "force": 74,
-   "wits": 42,
-   "leadership": 64
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "서주의 호걸 출신 장수.",
-  "unlock": "recruit",
-  "costGold": 1400,
-  "costFame": 0
- },
- {
-  "id": "odon",
-  "name": "오돈",
-  "hanja": "吳敦",
-  "faction": "tao",
-  "troopType": "infantry",
-  "rarity": "common",
-  "skills": [
-   "charge"
-  ],
-  "stats": {
-   "force": 72,
-   "wits": 38,
-   "leadership": 58
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "태산 자락에서 내려온 장수.",
-  "unlock": "recruit",
-  "costGold": 1100,
-  "costFame": 0
- },
- {
-  "id": "jingyu",
-  "name": "진규",
-  "hanja": "陳珪",
-  "faction": "tao",
-  "troopType": "strategist",
-  "rarity": "rare",
-  "skills": [
-   "logistics"
-  ],
-  "stats": {
-   "force": 38,
-   "wits": 82,
-   "leadership": 66
-  },
-  "growth": {
-   "force_per_level": 1,
-   "wits_per_level": 1,
-   "leadership_per_level": 1
-  },
-  "flavor": "서주의 노련한 모사. 곡식 창고를 잘 안다.",
-  "unlock": "recruit",
-  "costGold": 2100,
-  "costFame": 0
- }
+  {
+    "id": "seohwang",
+    "name": "서황",
+    "hanja": "徐晃",
+    "faction": "wei",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 76,
+      "wits": 52,
+      "leadership": 72
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "도끼를 휘두르는 위나라 맹장. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "hwangchung",
+    "name": "황충",
+    "hanja": "黃忠",
+    "faction": "shu",
+    "troopType": "archer",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 80,
+      "wits": 48,
+      "leadership": 66
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "백발에도 활시위가 젊은 노장. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "taesaja",
+    "name": "태사자",
+    "hanja": "太史慈",
+    "faction": "wu",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 78,
+      "wits": 55,
+      "leadership": 70
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "활과 창에 모두 능한 맹장. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "janghap",
+    "name": "장합",
+    "hanja": "張郃",
+    "faction": "yuan",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 77,
+      "wits": 58,
+      "leadership": 74
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "기민하게 전장을 읽는 하북의 장수. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "eomgang",
+    "name": "엄강",
+    "hanja": "嚴綱",
+    "faction": "gongsun",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 70,
+      "wits": 45,
+      "leadership": 62
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "백마의용을 이끄는 선봉장. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "madae",
+    "name": "마대",
+    "hanja": "馬岱",
+    "faction": "mateng",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 72,
+      "wits": 50,
+      "leadership": 64
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서량의 기마를 모는 젊은 장수. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "hwawung",
+    "name": "화웅",
+    "hanja": "華雄",
+    "faction": "dong",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 75,
+      "wits": 40,
+      "leadership": 60
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "관문 앞을 지키는 동탁군의 맹장. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "songgeon",
+    "name": "손건",
+    "hanja": "孫乾",
+    "faction": "tao",
+    "troopType": "strategist",
+    "rarity": "rare",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 58,
+      "wits": 72,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "말로 성을 여는 서주의 변사. 시작 장수.",
+    "unlock": "start",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "eombaekho",
+    "name": "엄백호",
+    "hanja": "嚴白虎",
+    "faction": "wu",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 62,
+      "wits": 38,
+      "leadership": 50
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "강동 일대를 주름잡던 호족 출신 수성장.",
+    "unlock": "fortress:geoneop",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "jangyeong",
+    "name": "장영",
+    "hanja": "張英",
+    "faction": "wu",
+    "troopType": "strategist",
+    "rarity": "common",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 55,
+      "wits": 60,
+      "leadership": 58
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "성벽 위에서 계책을 짜는 수성 참모.",
+    "unlock": "fortress:geoneop",
+    "costGold": 0,
+    "costFame": 0
+  },
+  {
+    "id": "jeonwi",
+    "name": "전위",
+    "hanja": "典韋",
+    "faction": "wei",
+    "troopType": "infantry",
+    "rarity": "epic",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 94,
+      "wits": 38,
+      "leadership": 66
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "쌍극을 든 호위무사. 혼자서 성문을 막아선다.",
+    "unlock": "recruit",
+    "costGold": 6000,
+    "costFame": 500
+  },
+  {
+    "id": "sunuk",
+    "name": "순욱",
+    "hanja": "荀彧",
+    "faction": "wei",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 42,
+      "wits": 95,
+      "leadership": 82
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "왕좌의 재목이라 불린 책사. 판을 읽는 눈이 깊다.",
+    "unlock": "recruit",
+    "costGold": 6500,
+    "costFame": 600
+  },
+  {
+    "id": "ugeum",
+    "name": "우금",
+    "hanja": "于禁",
+    "faction": "wei",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 72,
+      "wits": 58,
+      "leadership": 84
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "군율이 엄정한 명장. 진영이 쉽게 무너지지 않는다.",
+    "unlock": "recruit",
+    "costGold": 3000,
+    "costFame": 0
+  },
+  {
+    "id": "wiyeon",
+    "name": "위연",
+    "hanja": "魏延",
+    "faction": "shu",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 86,
+      "wits": 52,
+      "leadership": 74
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "기습을 즐기는 맹장. 자오곡을 넘자고 졸랐다.",
+    "unlock": "recruit",
+    "costGold": 3200,
+    "costFame": 0
+  },
+  {
+    "id": "bangtong",
+    "name": "방통",
+    "hanja": "龐統",
+    "faction": "shu",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 48,
+      "wits": 94,
+      "leadership": 76
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "봉추라 불린 기재. 연환계로 적선을 묶었다.",
+    "unlock": "recruit",
+    "costGold": 6200,
+    "costFame": 600
+  },
+  {
+    "id": "beopjeong",
+    "name": "법정",
+    "hanja": "法正",
+    "faction": "shu",
+    "troopType": "strategist",
+    "rarity": "rare",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 40,
+      "wits": 89,
+      "leadership": 70
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "보복과 보은이 확실한 모사. 보급로를 꿰뚫는다.",
+    "unlock": "recruit",
+    "costGold": 2800,
+    "costFame": 0
+  },
+  {
+    "id": "jeongbo",
+    "name": "정보",
+    "hanja": "程普",
+    "faction": "wu",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 74,
+      "wits": 56,
+      "leadership": 82
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "삼대에 걸쳐 섬긴 노장. 강동의 기둥이다.",
+    "unlock": "recruit",
+    "costGold": 2900,
+    "costFame": 0
+  },
+  {
+    "id": "hwanggae",
+    "name": "황개",
+    "hanja": "黃蓋",
+    "faction": "wu",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 78,
+      "wits": 50,
+      "leadership": 72
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "고육지책으로 화공을 완성한 노장.",
+    "unlock": "recruit",
+    "costGold": 2600,
+    "costFame": 0
+  },
+  {
+    "id": "nosuk",
+    "name": "노숙",
+    "hanja": "魯肅",
+    "faction": "wu",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 44,
+      "wits": 91,
+      "leadership": 80
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "천하삼분지계를 그린 외교가이자 전략가.",
+    "unlock": "recruit",
+    "costGold": 5800,
+    "costFame": 500
+  },
+  {
+    "id": "goram",
+    "name": "고람",
+    "hanja": "高覽",
+    "faction": "yuan",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 80,
+      "wits": 44,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "하북 사명주 중 한 사람. 창끝이 매섭다.",
+    "unlock": "recruit",
+    "costGold": 2400,
+    "costFame": 0
+  },
+  {
+    "id": "jeonpung",
+    "name": "전풍",
+    "hanja": "田豐",
+    "faction": "yuan",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 38,
+      "wits": 92,
+      "leadership": 72
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "간언이 옳았으나 받아들여지지 않은 책사.",
+    "unlock": "recruit",
+    "costGold": 5400,
+    "costFame": 500
+  },
+  {
+    "id": "gwakdo",
+    "name": "곽도",
+    "hanja": "郭圖",
+    "faction": "yuan",
+    "troopType": "strategist",
+    "rarity": "common",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 36,
+      "wits": 76,
+      "leadership": 62
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "말솜씨로 군량을 끌어모으는 모사.",
+    "unlock": "recruit",
+    "costGold": 1400,
+    "costFame": 0
+  },
+  {
+    "id": "gwanjeong",
+    "name": "관정",
+    "hanja": "關靖",
+    "faction": "gongsun",
+    "troopType": "strategist",
+    "rarity": "common",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 40,
+      "wits": 74,
+      "leadership": 60
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "유주 군막의 참모. 지형을 잘 읽는다.",
+    "unlock": "recruit",
+    "costGold": 1300,
+    "costFame": 0
+  },
+  {
+    "id": "gongsonmo",
+    "name": "공손모",
+    "hanja": "公孫模",
+    "faction": "gongsun",
+    "troopType": "cavalry",
+    "rarity": "common",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 70,
+      "wits": 42,
+      "leadership": 58
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "백마의용의 선봉에 서는 기병장.",
+    "unlock": "recruit",
+    "costGold": 1200,
+    "costFame": 0
+  },
+  {
+    "id": "seonubo",
+    "name": "선우보",
+    "hanja": "鮮于輔",
+    "faction": "gongsun",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 62,
+      "wits": 52,
+      "leadership": 70
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "북방 변경을 지키는 데 익숙한 장수.",
+    "unlock": "recruit",
+    "costGold": 1300,
+    "costFame": 0
+  },
+  {
+    "id": "mawan",
+    "name": "마완",
+    "hanja": "馬玩",
+    "faction": "mateng",
+    "troopType": "cavalry",
+    "rarity": "common",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 72,
+      "wits": 40,
+      "leadership": 60
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서량 기마대의 돌격대장.",
+    "unlock": "recruit",
+    "costGold": 1300,
+    "costFame": 0
+  },
+  {
+    "id": "yangchu",
+    "name": "양추",
+    "hanja": "楊秋",
+    "faction": "mateng",
+    "troopType": "cavalry",
+    "rarity": "common",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 70,
+      "wits": 44,
+      "leadership": 62
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "관중 서쪽을 오가는 기병장.",
+    "unlock": "recruit",
+    "costGold": 1200,
+    "costFame": 0
+  },
+  {
+    "id": "seonggongyeong",
+    "name": "성공영",
+    "hanja": "成公英",
+    "faction": "mateng",
+    "troopType": "strategist",
+    "rarity": "rare",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 46,
+      "wits": 80,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "한수의 참모. 서량의 지리를 손바닥처럼 안다.",
+    "unlock": "recruit",
+    "costGold": 2200,
+    "costFame": 0
+  },
+  {
+    "id": "igak",
+    "name": "이각",
+    "hanja": "李傕",
+    "faction": "dong",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 76,
+      "wits": 36,
+      "leadership": 64
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서량 출신의 거친 장수. 돌격이 빠르다.",
+    "unlock": "recruit",
+    "costGold": 2200,
+    "costFame": 0
+  },
+  {
+    "id": "jangje",
+    "name": "장제",
+    "hanja": "張濟",
+    "faction": "dong",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 68,
+      "wits": 44,
+      "leadership": 72
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "완성을 지키던 장수. 수비에 능하다.",
+    "unlock": "recruit",
+    "costGold": 1500,
+    "costFame": 0
+  },
+  {
+    "id": "gahu",
+    "name": "가후",
+    "hanja": "賈詡",
+    "faction": "dong",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 44,
+      "wits": 96,
+      "leadership": 78
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "독사라 불린 모사. 살아남는 계책에 능하다.",
+    "unlock": "recruit",
+    "costGold": 6800,
+    "costFame": 700
+  },
+  {
+    "id": "songwan",
+    "name": "손관",
+    "hanja": "孫觀",
+    "faction": "tao",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 74,
+      "wits": 42,
+      "leadership": 64
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서주의 호걸 출신 장수.",
+    "unlock": "recruit",
+    "costGold": 1400,
+    "costFame": 0
+  },
+  {
+    "id": "odon",
+    "name": "오돈",
+    "hanja": "吳敦",
+    "faction": "tao",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 72,
+      "wits": 38,
+      "leadership": 58
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "태산 자락에서 내려온 장수.",
+    "unlock": "recruit",
+    "costGold": 1100,
+    "costFame": 0
+  },
+  {
+    "id": "jingyu",
+    "name": "진규",
+    "hanja": "陳珪",
+    "faction": "tao",
+    "troopType": "strategist",
+    "rarity": "rare",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 38,
+      "wits": 82,
+      "leadership": 66
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서주의 노련한 모사. 곡식 창고를 잘 안다.",
+    "unlock": "recruit",
+    "costGold": 2100,
+    "costFame": 0
+  },
+  {
+    "id": "hahuyeon",
+    "name": "하후연",
+    "hanja": "夏侯淵",
+    "faction": "wei",
+    "troopType": "archer",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 84,
+      "wits": 58,
+      "leadership": 76
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "천 리를 달려 활을 쏘는 위나라 기병장.",
+    "unlock": "recruit",
+    "costGold": 3400,
+    "costFame": 0
+  },
+  {
+    "id": "gwakga",
+    "name": "곽가",
+    "hanja": "郭嘉",
+    "faction": "wei",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 35,
+      "wits": 97,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "짧은 생에 판을 뒤집은 귀재 책사.",
+    "unlock": "recruit",
+    "costGold": 6600,
+    "costFame": 650
+  },
+  {
+    "id": "joun",
+    "name": "조운",
+    "hanja": "趙雲",
+    "faction": "shu",
+    "troopType": "cavalry",
+    "rarity": "epic",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 92,
+      "wits": 66,
+      "leadership": 84
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "은빛 갑옷으로 적진을 가르는 상산의 무장.",
+    "unlock": "recruit",
+    "costGold": 6800,
+    "costFame": 700
+  },
+  {
+    "id": "macho",
+    "name": "마초",
+    "hanja": "馬超",
+    "faction": "shu",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 90,
+      "wits": 42,
+      "leadership": 72
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서량의 바람을 몰고 오는 금빛 기병장.",
+    "unlock": "recruit",
+    "costGold": 3600,
+    "costFame": 0
+  },
+  {
+    "id": "gamnyeong",
+    "name": "감녕",
+    "hanja": "甘寧",
+    "faction": "wu",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 86,
+      "wits": 50,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "방울 소리와 함께 나타나는 강동의 맹장.",
+    "unlock": "recruit",
+    "costGold": 3300,
+    "costFame": 0
+  },
+  {
+    "id": "yukson",
+    "name": "육손",
+    "hanja": "陸遜",
+    "faction": "wu",
+    "troopType": "strategist",
+    "rarity": "epic",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 52,
+      "wits": 94,
+      "leadership": 86
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "젊은 얼굴 뒤에 큰 불길 같은 계책을 숨겼다.",
+    "unlock": "recruit",
+    "costGold": 6400,
+    "costFame": 600
+  },
+  {
+    "id": "allyang",
+    "name": "안량",
+    "hanja": "顏良",
+    "faction": "yuan",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 88,
+      "wits": 38,
+      "leadership": 66
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "하북의 위명을 짊어진 선봉장.",
+    "unlock": "recruit",
+    "costGold": 3000,
+    "costFame": 0
+  },
+  {
+    "id": "munchu",
+    "name": "문추",
+    "hanja": "文醜",
+    "faction": "yuan",
+    "troopType": "cavalry",
+    "rarity": "rare",
+    "skills": [
+      "valor"
+    ],
+    "stats": {
+      "force": 87,
+      "wits": 36,
+      "leadership": 64
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "거친 함성으로 전장을 여는 하북 맹장.",
+    "unlock": "recruit",
+    "costGold": 2900,
+    "costFame": 0
+  },
+  {
+    "id": "gongsonwol",
+    "name": "공손월",
+    "hanja": "公孫越",
+    "faction": "gongsun",
+    "troopType": "cavalry",
+    "rarity": "common",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 68,
+      "wits": 48,
+      "leadership": 62
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "백마 기병의 보급과 길을 함께 챙긴다.",
+    "unlock": "recruit",
+    "costGold": 1300,
+    "costFame": 0
+  },
+  {
+    "id": "jeonye",
+    "name": "전예",
+    "hanja": "田豫",
+    "faction": "gongsun",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 78,
+      "wits": 62,
+      "leadership": 80
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "북방 변경을 오래 지킨 단단한 수비장.",
+    "unlock": "recruit",
+    "costGold": 3000,
+    "costFame": 0
+  },
+  {
+    "id": "bangdeok",
+    "name": "방덕",
+    "hanja": "龐德",
+    "faction": "mateng",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 84,
+      "wits": 48,
+      "leadership": 76
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "말이 적고 물러섬도 적은 서량 무장.",
+    "unlock": "recruit",
+    "costGold": 3200,
+    "costFame": 0
+  },
+  {
+    "id": "mahyu",
+    "name": "마휴",
+    "hanja": "馬休",
+    "faction": "mateng",
+    "troopType": "cavalry",
+    "rarity": "common",
+    "skills": [
+      "charge"
+    ],
+    "stats": {
+      "force": 70,
+      "wits": 38,
+      "leadership": 58
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "형의 뒤를 따라 서량 기병을 이끈다.",
+    "unlock": "recruit",
+    "costGold": 1200,
+    "costFame": 0
+  },
+  {
+    "id": "seoyeong",
+    "name": "서영",
+    "hanja": "徐榮",
+    "faction": "dong",
+    "troopType": "infantry",
+    "rarity": "rare",
+    "skills": [
+      "strategy"
+    ],
+    "stats": {
+      "force": 76,
+      "wits": 78,
+      "leadership": 82
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "지도를 펼쳐 추격로를 끊는 침착한 지휘관.",
+    "unlock": "recruit",
+    "costGold": 3400,
+    "costFame": 0
+  },
+  {
+    "id": "isuk",
+    "name": "이숙",
+    "hanja": "李肅",
+    "faction": "dong",
+    "troopType": "strategist",
+    "rarity": "common",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 42,
+      "wits": 74,
+      "leadership": 64
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "말재주와 선물로 사람을 움직이는 모사.",
+    "unlock": "recruit",
+    "costGold": 1400,
+    "costFame": 0
+  },
+  {
+    "id": "michuk",
+    "name": "미축",
+    "hanja": "糜竺",
+    "faction": "tao",
+    "troopType": "strategist",
+    "rarity": "common",
+    "skills": [
+      "logistics"
+    ],
+    "stats": {
+      "force": 38,
+      "wits": 78,
+      "leadership": 70
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서주의 재물과 곡식을 군막으로 끌어온다.",
+    "unlock": "recruit",
+    "costGold": 1500,
+    "costFame": 0
+  },
+  {
+    "id": "jobyo",
+    "name": "조표",
+    "hanja": "曹豹",
+    "faction": "tao",
+    "troopType": "infantry",
+    "rarity": "common",
+    "skills": [
+      "bulwark"
+    ],
+    "stats": {
+      "force": 70,
+      "wits": 44,
+      "leadership": 68
+    },
+    "growth": {
+      "force_per_level": 1,
+      "wits_per_level": 1,
+      "leadership_per_level": 1
+    },
+    "flavor": "서주 성벽을 지키는 묵직한 장수.",
+    "unlock": "recruit",
+    "costGold": 1400,
+    "costFame": 0
+  }
 ]

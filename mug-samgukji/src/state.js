@@ -1,5 +1,6 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 15부터 부대별 병사 상한과
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 16부터 주간 이벤트 전투
+// (war.event)와 확장 장수·장비를 담는다. version 15부터 부대별 병사 상한과
 // 충원 행군(war.marches kind), 상한 초과분을 분리하는 예비 병력
 // (reserveTroops)을 담는다. 옛 세이브의 상한 초과 보유는 예비 병력으로 옮긴다.
 // version 14부터 시즌·업적·기록
@@ -26,8 +27,8 @@ import {
   troopCap,
 } from './economy.js';
 import {
-  createWarState, FACTION_INFO, nearestOwnedCastleId, normalizeWar, RANKS,
-  unitTroopCap,
+  createWarState, ensureWeeklyEvent, FACTION_INFO, nearestOwnedCastleId,
+  normalizeWar, RANKS, unitTroopCap,
 } from './war.js';
 import { emptyDaily, emptyWeekly } from './missions.js';
 import { createMeta, normalizeMeta, recordMetaEvent } from './meta.js';
@@ -39,7 +40,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 15;
+export const STATE_VERSION = 16;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -80,6 +81,14 @@ export const EQUIPMENT_POOL = [
   { id: 'eq-feather-fan', name: '백우선', slot: '서책', rarity: 'legend', bonus: { wits: 14, leadership: 4 } },
   { id: 'eq-serpent-spear', name: '장팔사모', slot: '무기', rarity: 'legend', bonus: { force: 13, wits: 2 } },
   { id: 'eq-golden-armor', name: '황금갑', slot: '방어구', rarity: 'legend', bonus: { leadership: 12, force: 4 } },
+  { id: 'eq-bamboo-bow', name: '죽궁', slot: '무기', rarity: 'common', bonus: { force: 4, wits: 1 } },
+  { id: 'eq-hemp-cloak', name: '삼베 망토', slot: '방어구', rarity: 'common', bonus: { leadership: 3, wits: 2 } },
+  { id: 'eq-iron-fan', name: '철선', slot: '서책', rarity: 'rare', bonus: { wits: 6, force: 2 } },
+  { id: 'eq-war-drum', name: '전고', slot: '탈것', rarity: 'rare', bonus: { leadership: 7 } },
+  { id: 'eq-tiger-seal', name: '호부', slot: '서책', rarity: 'epic', bonus: { leadership: 8, wits: 5 } },
+  { id: 'eq-black-iron-spear', name: '현철창', slot: '무기', rarity: 'epic', bonus: { force: 11, leadership: 3 } },
+  { id: 'eq-jade-seal', name: '옥새', slot: '서책', rarity: 'legend', bonus: { leadership: 10, wits: 8 } },
+  { id: 'eq-sky-piercer', name: '방천화극', slot: '무기', rarity: 'legend', bonus: { force: 15, leadership: 3 } },
 ];
 const RARITY_WEIGHT = { common: 50, rare: 30, epic: 15, legend: 5 };
 export const EQUIPMENT_MAX_LEVEL = 10;
@@ -562,6 +571,7 @@ export function normalizeState(raw, data, now) {
     s.troops = cap;
   }
   settleReserveTroops(s);
+  ensureWeeklyEvent(s, data, now);
   s.version = STATE_VERSION;
   return s;
 }
@@ -688,6 +698,22 @@ export function addGeneralCopy(state, g) {
     state.roster.push(record);
   }
   return { record, duplicate, copies: record.copies };
+}
+
+// 주간 이벤트 토벌 보상: 자기 세력 장수 1명의 복사본을 준다.
+// 이미 있는 장수면 copies로 쌓여 별 올리기 재료가 된다.
+export function grantEventGeneralReward(state, data, rng) {
+  const pool = generalGachaPool(state, data);
+  if (pool.length === 0) return null;
+  const picked = pool[Math.floor((rng || Math.random)() * pool.length)];
+  const added = addGeneralCopy(state, picked);
+  pushHomeLog(state, '이벤트 토벌 보상으로 ' + picked.name +
+    (added.duplicate ? ' 복사본을 얻었다 (보유 ×' + added.copies + ').'
+      : subjectOf(picked.name) + ' 막하에 들었다.'));
+  return {
+    general: picked, record: added.record,
+    duplicate: added.duplicate, copies: added.copies,
+  };
 }
 
 export function generalStars(record) {

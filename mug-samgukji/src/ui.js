@@ -19,6 +19,7 @@ import {
   EQUIPMENT_GACHA_RATES, EQUIPMENT_GACHA_TEN_COST, EQUIPMENT_MAX_BREAKTHROUGH,
   EQUIPMENT_MAX_LEVEL, exportSave, findGeneralRecord, generalCopies,
   generalEffectiveStats, generalGachaPool, generalGachaRates, generalStars,
+  grantEventGeneralReward,
   GENERAL_GACHA_COST, GENERAL_GACHA_EPIC_PITY, GENERAL_GACHA_TEN_COST,
   GENERAL_MAX_STARS, ownsGeneral, pushHomeLog, RARITY_NAMES, recruitGeneral,
   rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral, unitGenerals,
@@ -33,8 +34,8 @@ import {
   UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN,
 } from './hero.js';
 import {
-  castleTotals, dispatchBulk, dispatchGrainRate, dispatchPlayer, effectiveStation,
-  FACTION_INFO,
+  castleTotals, difficultyProfile, dispatchBulk, dispatchGrainRate,
+  dispatchPlayer, effectiveStation, ensureWeeklyEvent, FACTION_INFO,
   FACTIONS, factionName, generalCastleId, isPlayerContingent, marchPlan,
   ownedCastleIds, planBulkDispatch, playerBuff, playerCastleCount,
   playerContingent, playerContingents, promoteRank, RANKS,
@@ -43,7 +44,8 @@ import {
   playerHomeCastleId, playerTroopTotals, reinforcementPlan,
   threatenedCastles, TICK_SECONDS, trainUnit, unitCastleId,
   unitCurrentTroops, unitDeployment, unitMarch, unitTroopCap,
-  WALL_FACTOR, withdrawPlayerUnit,
+  WALL_FACTOR, weeklyEventDefinition, weeklyEventRemainingText,
+  weeklyEventReward, withdrawPlayerUnit,
 } from './war.js';
 import {
   ALL_CLEAR_REWARD, claimableCount, claimMission, claimWeeklyMission,
@@ -175,6 +177,48 @@ function conditionText(unit) {
     factorText(unitConditionFactor(unit));
 }
 
+function currentWeeklyEvent() {
+  return ensureWeeklyEvent(state, data, Date.now()).event;
+}
+
+function weeklyEventStripHtml() {
+  const event = currentWeeklyEvent();
+  if (!event) return '';
+  const definition = weeklyEventDefinition(event.id);
+  const fortress = data.fortresses.find((f) => f.id === event.castleId);
+  const reward = weeklyEventReward(state, event);
+  const pct = Math.max(0, Math.min(100,
+    Math.round((event.troops / event.maxTroops) * 100)));
+  return '<button class="event-strip' + (event.completed ? ' completed' : '') +
+    '" data-action="select-castle" data-castle="' + event.castleId + '">' +
+    '<span class="event-strip-main">' + definition.icon + ' 주간 이벤트 · ' +
+    definition.name + ' · ' + (fortress ? fortress.name : '') + '</span>' +
+    '<span class="event-strip-sub">' + (event.completed
+      ? '토벌 완료 · 다음 월요일 새 이벤트'
+      : '이벤트 부대 ' + fmt(event.troops) + '/' + fmt(event.maxTroops) +
+        '명 · ' + weeklyEventRemainingText(event, Date.now()) +
+        ' · 보상 금 ' + fmt(reward.gold) + ' + 장비·장수 복사본') +
+    '</span><span class="event-gauge"><span style="width:' + pct +
+    '%"></span></span></button>';
+}
+
+function weeklyEventPanelHtml(fortress) {
+  const event = currentWeeklyEvent();
+  if (!event || event.castleId !== fortress.id) return '';
+  const definition = weeklyEventDefinition(event.id);
+  const troop = troopTypeById(data, definition.troopType);
+  const reward = weeklyEventReward(state, event);
+  return '<p class="event-line">' + definition.icon + ' <strong>' +
+    definition.name + '</strong> · ' + definition.desc + ' 이벤트 부대 ' +
+    troop.icon + ' ' + fmt(event.troops) + '/' + fmt(event.maxTroops) +
+    '명 · ' + weeklyEventRemainingText(event, Date.now()) +
+    (event.completed
+      ? ' · 토벌 완료'
+      : ' · 내 부대를 이 성으로 보내면 자동 토벌 · 보상 금 ' +
+        fmt(reward.gold) + ' · 군량 ' + fmt(reward.grain) + ' · 명성 ' +
+        fmt(reward.fame) + ' + 장비·장수 복사본') + '</p>';
+}
+
 export function showBanner(text) {
   const banner = el('banner');
   banner.textContent = text;
@@ -259,6 +303,14 @@ export function processEvents(events) {
     if (event.type === 'celebrate') {
       celebrate(event.kind, event.text);
       playSound('fanfare');
+    }
+    if (event.type === 'general-copy') {
+      const reward = grantEventGeneralReward(state, data);
+      if (reward) {
+        showBanner('이벤트 보상 장수: ' + reward.general.name +
+          (reward.duplicate ? ' 복사본 ×' + reward.copies : ' 등용'));
+        playSound('sparkle');
+      }
     }
     if (event.type === 'equipment-drop') {
       const drop = rollEquipmentDrop(state);
@@ -905,6 +957,11 @@ function castleNodeHtml(fortress) {
   const mine = Boolean(playerContingent(castle));
   const owned = castle.owner === state.playerFaction;
   const isHome = fortress.id === playerHomeCastleId(state, data);
+  const weeklyEvent = state.war.event;
+  const isEventCastle = weeklyEvent && !weeklyEvent.completed &&
+    weeklyEvent.castleId === fortress.id;
+  const eventDefinition = isEventCastle
+    ? weeklyEventDefinition(weeklyEvent.id) : null;
   const unitBadges = state.units.filter((unit) => {
     const deployment = unitDeployment(state, data, unit.id);
     return deployment.castleId === fortress.id && deployment.kind !== 'march' &&
@@ -919,17 +976,19 @@ function castleNodeHtml(fortress) {
     '<button class="castle-node' + (selected ? ' selected' : '') +
     (underAttack ? ' under-attack' : '') + (mine ? ' mine' : '') +
     (owned ? ' owned' : '') + (isTarget ? ' target' : '') +
-    (isHome ? ' home-castle' : '') +
+    (isHome ? ' home-castle' : '') + (isEventCastle ? ' event-castle' : '') +
     '" data-action="select-castle" data-castle="' + fortress.id +
     '" style="left:' + fortress.x + '%;top:' + fortress.y + '%" ' +
     'aria-label="' + fortress.name + ' ' + info.name + '군' +
-    (isHome ? ' 내 거점' : '') + '">' +
+    (isHome ? ' 내 거점' : '') +
+    (isEventCastle ? ' 주간 이벤트 ' + eventDefinition.name : '') + '">' +
     (isHome ? '<span class="home-badge">🏠 거점</span>' : '') +
     '<span class="castle-flag" style="background:' + info.color + '">' + info.flag + '</span>' +
     '<span class="castle-short">' + fortress.name.slice(0, 1) + '</span>' +
     '<span class="castle-name">' + (isHome ? '🏠' : '') + fortress.name +
     (isTarget ? '🎯' : '') + '</span>' +
     (underAttack ? '<span class="battle-badge">⚔</span>' : '') +
+    (isEventCastle ? '<span class="event-badge">' + eventDefinition.icon + '</span>' : '') +
     (unitBadges ? '<span class="castle-unit-badges">' + unitBadges + '</span>' : '') +
     '</button>'
   );
@@ -1125,6 +1184,7 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
     : contingentsPower(castle.defenders, castle.garrison,
         fortress.garrisonType, atkMain, {
           powerMultiplierFor: (c) => rulerPowerMultiplierFor(state, c),
+          garrisonMultiplier: difficultyProfile(state).garrisonPowerMultiplier,
         });
   const totalPower = myPower + allyPower;
   const verdict = powerVerdict(totalPower, enemyPower);
@@ -1357,6 +1417,7 @@ function castlePanelHtml() {
   // 출정 버튼을 패널 맨 위에 둔다. 핵심 행동이 바로 보인다.
   html += dispatchButtons;
   html += expectedPowerHtml(fortress, castle, unit, dispatchAmount, !dispatchReason);
+  html += weeklyEventPanelHtml(fortress);
   html += panelContingentsHtml(fortress, castle);
   html += '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + ' · ' + poolRegenText(fortress) + ' 회복' +
@@ -1457,6 +1518,8 @@ function castleDetailHtml() {
   const defMain = mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
   const powerOptions = {
     powerMultiplierFor: (c) => rulerPowerMultiplierFor(state, c),
+    garrisonMultiplier: castle.owner === state.playerFaction
+      ? 1 : difficultyProfile(state).garrisonPowerMultiplier,
   };
   const defPower = contingentsPower(castle.defenders, castle.garrison,
     fortress.garrisonType, atkMain, powerOptions);
@@ -1476,7 +1539,10 @@ function castleDetailHtml() {
     (state.character
       ? ' (군주 지력 ' + pctText(rulerEffects(state).fameBonusPct) + ')'
       : '') +
-    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) + '</p>' +
+    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) +
+    (castle.owner === state.playerFaction ? '' : ' · 난이도 수비 배율 ×' +
+      difficultyProfile(state).garrisonPowerMultiplier.toFixed(2)) + '</p>' +
+    weeklyEventPanelHtml(fortress) +
     (isTarget || (support && support.castleId === fortress.id)
       ? '<p class="target-line">🎯 ' + (isTarget ? '세력 타겟' : '지원 요청 중') +
         ' · 참여 세력원 ' + joined.memberCount + '명 · 집결 ' +
@@ -1738,6 +1804,7 @@ function recordsHtml() {
     ['누적 명성 획득', fmt(stats.fameEarned)],
     ['뽑기 합계', fmt(stats.gacha + stats.generalGacha) + '회'],
     ['별 올리기 / 돌파', fmt(stats.starUps) + ' / ' + fmt(stats.breakthroughs)],
+    ['주간 이벤트 토벌', fmt(stats.eventWins || 0) + '회'],
   ].map(([label, value]) =>
     '<div class="record-row"><span>' + label + '</span><strong>' + value +
     '</strong></div>').join('');
@@ -1762,7 +1829,40 @@ function recordsHtml() {
     h.goalsDone + '/' + SEASON_GOALS.length + ' · 점령 ' + h.captures +
     ' · 방어 ' + h.defenses + ' · 최대 ' + h.peakCastles + '성</span>' +
     '<strong>금 +' + fmt(h.rewardGold) + '</strong></div>').join('');
-  return '<section class="card missions-card season-card">' +
+  const weeklyEvent = currentWeeklyEvent();
+  const eventDefinition = weeklyEvent
+    ? weeklyEventDefinition(weeklyEvent.id) : null;
+  const eventFortress = weeklyEvent
+    ? data.fortresses.find((f) => f.id === weeklyEvent.castleId) : null;
+  const difficulty = difficultyProfile(state);
+  const eventCard = weeklyEvent
+    ? '<section class="card event-card"><div class="card-head">' +
+      '<span class="card-icon">' + eventDefinition.icon + '</span><h2>주간 이벤트 · ' +
+      eventDefinition.name + '</h2><span class="muted">' +
+      weeklyEventRemainingText(weeklyEvent, Date.now()) + '</span></div>' +
+      '<p>' + eventDefinition.desc + ' <strong>' +
+      (eventFortress ? eventFortress.name : '') + '</strong>에 이벤트 부대 ' +
+      fmt(weeklyEvent.troops) + '/' + fmt(weeklyEvent.maxTroops) +
+      '명이 있다. 내 부대를 그 성으로 보내면 성 전투와 별도로 자동 토벌한다.</p>' +
+      '<p class="muted">보상 금 ' + fmt(weeklyEventReward(state, weeklyEvent).gold) +
+      ' · 군량 ' + fmt(weeklyEventReward(state, weeklyEvent).grain) +
+      ' · 명성 ' + fmt(weeklyEventReward(state, weeklyEvent).fame) +
+      ' + 장비 1개 + 자기 세력 장수 복사본 1개' +
+      (weeklyEvent.completed ? ' · 이번 주는 토벌 완료' : '') + '</p>' +
+      '<button class="primary" data-action="select-castle" data-castle="' +
+      weeklyEvent.castleId + '">' + (eventFortress ? eventFortress.name : '이벤트 성') +
+      '으로 이동</button></section>'
+    : '';
+  const difficultyCard = '<section class="card"><div class="card-head">' +
+    '<span class="card-icon">📈</span><h2>난이도 곡선</h2><span class="muted">' +
+    RANKS[state.rank].name + ' · 시즌 ' + season.number + '</span></div>' +
+    '<p>적 AI 전투력 ×' + difficulty.aiPowerMultiplier.toFixed(2) +
+    ' · 병력 회복 ×' + difficulty.aiRegenMultiplier.toFixed(2) +
+    ' · 적 성 수비대 ×' + difficulty.garrisonPowerMultiplier.toFixed(2) +
+    '</p><p class="muted">관직과 시즌이 오를수록 완만히 강해진다. ' +
+    '초반은 기존과 같고 아군 세력원에게는 적용하지 않는다.</p></section>';
+  return eventCard + difficultyCard +
+    '<section class="card missions-card season-card">' +
     '<div class="card-head"><span class="card-icon">🏆</span><h2>시즌 ' +
     season.number + '</h2><span class="muted">7일 주기 · ' +
     seasonRemainingText(state, Date.now()) +
@@ -2042,6 +2142,7 @@ function mapHtml() {
     (mapZoomLevel === 0 ? '확대' : mapZoomLevel === 1 ? '150% · 더 확대' : '190% · 축소') +
     '</button></div>' +
     '<div class="map-legend">' + legend + '</div>' +
+    weeklyEventStripHtml() +
     '<div class="map-wrap' +
     (mapZoomLevel > 0 ? ' zoomed zoom-' + (mapZoomLevel === 1 ? '150' : '190') : '') +
     '"><div class="map-inner">' +

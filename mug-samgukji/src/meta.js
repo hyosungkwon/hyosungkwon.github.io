@@ -46,12 +46,15 @@ export const ACHIEVEMENTS = [
   { id: 'castles-43', name: '천하통일', desc: '보유 성 43곳 달성', key: 'peakCastles', goal: 43, reward: { gold: 100000, fame: 5000 } },
   { id: 'streak-5', name: '5연승', desc: '전쟁 5연승 달성', key: 'bestStreak', goal: 5, reward: { gold: 4000 } },
   { id: 'streak-10', name: '10연승', desc: '전쟁 10연승 달성', key: 'bestStreak', goal: 10, reward: { gold: 12000, fame: 500 } },
+  { id: 'event-1', name: '첫 토벌', desc: '주간 이벤트 토벌 1회', key: 'eventWins', goal: 1, reward: { gold: 3000, fame: 200 } },
+  { id: 'event-4', name: '토벌 전문가', desc: '주간 이벤트 토벌 4회', key: 'eventWins', goal: 4, reward: { gold: 12000, fame: 600 } },
 ];
 
 const STAT_KEYS = [
   'captures', 'defenses', 'losses', 'kills', 'dispatch', 'recruit', 'train',
   'upgrade', 'gacha', 'generalGacha', 'starUps', 'breakthroughs',
   'recruitGenerals', 'fameEarned', 'peakCastles', 'peakRank', 'bestStreak',
+  'eventWins',
 ];
 const SEASON_PROGRESS_KEYS = [
   'captures', 'defenses', 'kills', 'dispatch', 'peakFame', 'peakCastles',
@@ -73,6 +76,7 @@ const EVENT_MAP = {
   breakthrough: 'breakthroughs',
   recruitGeneral: 'recruitGenerals',
   fame: 'fameEarned',
+  eventWin: 'eventWins',
 };
 
 function num(value, fallback) {

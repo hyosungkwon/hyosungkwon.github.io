@@ -80,10 +80,13 @@ export function effectivePower(troops, troopType, buff, enemyMainType, skill, st
   return troops * (1 + (buff || 0)) * powerFactor(troopType) * counter;
 }
 
-// 집결 목록 전체의 예상 전투력 합계. 수비대(garrison)는 버프 없이 센다.
+// 집결 목록 전체의 예상 전투력 합계. 수비대는 난이도 배율
+// (options.garrisonMultiplier)이 있으면 함께 반영한다.
 export function contingentsPower(contingents, garrison, garrisonType, enemyMainType, options) {
   let sum = garrison > 0
-    ? effectivePower(garrison, garrisonType, 0, enemyMainType, null) : 0;
+    ? effectivePower(garrison, garrisonType, 0, enemyMainType, null) *
+      (options && options.garrisonMultiplier ? options.garrisonMultiplier : 1)
+    : 0;
   for (const c of contingents || []) {
     const multiplier = options && options.powerMultiplierFor
       ? options.powerMultiplierFor(c) : 1;

@@ -8,7 +8,9 @@ import {
   settleOffline,
 } from './state.js';
 import { accrualFor, OFFLINE_CAP_SECONDS } from './economy.js';
-import { FACTION_INFO, settleWar } from './war.js';
+import {
+  ensureWeeklyEvent, FACTION_INFO, settleWar, weeklyEventDefinition,
+} from './war.js';
 import { ensureDaily, recordMission } from './missions.js';
 import { ensureSeason } from './meta.js';
 import {
@@ -58,6 +60,16 @@ function attachWarSummary(events) {
 }
 
 // 시즌이 끝나면 정산 결과를 알리고 새 시즌을 연다.
+function rollWeeklyEvent(now) {
+  const result = ensureWeeklyEvent(state, data, now);
+  if (!result.changed) return false;
+  const definition = weeklyEventDefinition(result.event.id);
+  const fortress = data.fortresses.find((f) => f.id === result.event.castleId);
+  showBanner(definition.icon + ' 주간 이벤트 ' + definition.name + ' 시작! ' +
+    (fortress ? fortress.name : '지도') + '으로 부대를 보내자.');
+  return true;
+}
+
 function rollSeason(now) {
   const ended = ensureSeason(state, now);
   if (ended.length === 0) return false;
@@ -79,6 +91,7 @@ function tick() {
   if (awaitingFaction) return;
   if (ensureDaily(state, now)) save();
   if (rollSeason(now)) save();
+  if (rollWeeklyEvent(now)) save();
   if (elapsedSeconds > 90) {
     // 오래 자리를 비웠으면 오프라인 정산으로 처리한다 (내정·전쟁 모두 상한 8시간).
     const summary = settleOffline(state, now);
@@ -114,6 +127,7 @@ function tick() {
 
 function pickFaction(factionId) {
   state = createNewState(data, Date.now(), factionId);
+  ensureWeeklyEvent(state, data, Date.now());
   awaitingFaction = false;
   setSoundEnabled(state.settings.sound);
   replaceState(state);
@@ -145,6 +159,7 @@ async function boot() {
   if (!awaitingFaction) {
     ensureDaily(state, Date.now());
     seasonEnded = ensureSeason(state, Date.now());
+    ensureWeeklyEvent(state, data, Date.now());
     summary = settleOffline(state, Date.now());
     const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
     warEvents = war.events;
@@ -161,6 +176,7 @@ async function boot() {
     importGame: (code) => {
       try {
         state = importSave(code, data, Date.now());
+        ensureWeeklyEvent(state, data, Date.now());
         awaitingFaction = false;
         setSoundEnabled(state.settings.sound);
         replaceState(state);
@@ -176,7 +192,8 @@ async function boot() {
   if (awaitingFaction) {
     showFactionSelect(pickFaction);
   } else {
-    processEvents(warEvents.filter((e) => e.type === 'equipment-drop'));
+    processEvents(warEvents.filter((e) =>
+      e.type === 'equipment-drop' || e.type === 'general-copy'));
     if (seasonEnded.length > 0) {
       const last = seasonEnded[seasonEnded.length - 1];
       showBanner('🏆 시즌 ' + last.number + ' 종료 정산 완료. 시즌 ' +
