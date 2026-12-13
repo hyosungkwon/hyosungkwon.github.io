@@ -41,11 +41,12 @@ import {
   playerContingent, playerContingents, promoteRank, RANKS,
   reachableCastleIds, requestSupport, rulerPowerMultiplierFor, setFactionTarget,
   restUnit, SUPPORT_FAME_PER_MEMBER, supportStatus, targetParticipation,
-  playerHomeCastleId, playerTroopTotals, reinforcementPlan,
-  threatenedCastles, TICK_SECONDS, trainUnit, unitCastleId,
+  BASE_MOVE_COOLDOWN_TICKS, BASE_MOVE_COST_GOLD, movePlayerBase,
+  playerHomeCastleId, playerTroopTotals, recruitCastleId, reinforcementPlan,
+  setRecruitCastle, threatenedCastles, TICK_SECONDS, trainUnit, unitCastleId,
   unitCurrentTroops, unitDeployment, unitMarch, unitTroopCap,
   WALL_FACTOR, weeklyEventDefinition, weeklyEventRemainingText,
-  weeklyEventReward, withdrawPlayerUnit,
+  weeklyEventReward, withdrawAllPlayerUnits, withdrawPlayerUnit,
 } from './war.js';
 import {
   ALL_CLEAR_REWARD, claimableCount, claimMission, claimWeeklyMission,
@@ -88,6 +89,7 @@ let centerMapOnNextRender = false; // 다음 렌더에서 선택 성을 지도 �
 let pendingMapAnchor = null; // 확대 단계 전환 시 보던 중심 위치(콘텐츠 비율)를 유지
 let lastOpenSheet = null;
 let trainGeneralKey = 'main'; // 수련할 장수
+let withdrawAllArmed = false; // 일괄철수 1차 클릭 후 확인 상태
 // 군주 생성 모달 초안 (틱 재렌더와 무관하게 모달 안에서만 산다)
 let charDraft = null; // { name, alloc:{force,wits,leadership} }
 // 행군 표시는 state.war.marches를 그대로 그린다 (연출용 별도 상태 없음)
@@ -167,9 +169,12 @@ function homeFortress() {
 
 function poolRegenText(fortress) {
   const castle = state.war.castles[fortress.id];
+  const isBase = fortress.id === homeFortress().id &&
+    castle && castle.owner === state.playerFaction;
   const multiplier = castle && castle.owner === state.playerFaction
-    ? rulerEffects(state).poolRegenMultiplier : 1;
-  return '+' + poolRegenPerMinute(fortress, multiplier) + '/분';
+    ? rulerEffects(state).poolRegenMultiplier * (isBase ? 1.25 : 1) : 1;
+  return '+' + poolRegenPerMinute(fortress, multiplier) + '/분' +
+    (isBase ? ' (거점 +25%)' : '');
 }
 
 // 부대 사기·훈련도 한 줄 표시 (칩·시트 공용)
@@ -400,17 +405,27 @@ function afterWarAction(result) {
 
 // ---------- 핵심 행동 도우미 (징병·등용·추천 타겟) ----------
 
-// 징병 거점: 선택한 내 성, 아니면 징병 풀이 가장 많은 내 성.
+// 징병 도시: 고정해 둔 성, 아니면 거점을 따른다. 풀이 많은 성으로
+// 몰래 바뀌지 않으므로 어디서 징병하는지 항상 화면과 일치한다.
 function recruitBaseCastle() {
-  const owned = ownedCastleIds(state, data, state.playerFaction);
-  if (owned.length === 0) return null;
-  if (selectedCastleId && owned.includes(selectedCastleId)) {
-    return data.fortresses.find((f) => f.id === selectedCastleId);
-  }
-  return owned
-    .map((id) => data.fortresses.find((f) => f.id === id))
-    .sort((a, b) => state.war.castles[b.id].recruitPool -
-      state.war.castles[a.id].recruitPool)[0];
+  const id = recruitCastleId(state, data);
+  return id ? data.fortresses.find((f) => f.id === id) : null;
+}
+
+// 징병 도시 후보: 거점·현재 징병 도시 + 풀이 많은 내 성 몇 곳.
+function recruitCityChoices() {
+  const owned = ownedCastleIds(state, data, state.playerFaction)
+    .map((id) => data.fortresses.find((f) => f.id === id));
+  const byPool = owned.slice().sort((a, b) =>
+    state.war.castles[b.id].recruitPool - state.war.castles[a.id].recruitPool);
+  const picked = [];
+  const add = (f) => {
+    if (f && !picked.some((x) => x.id === f.id)) picked.push(f);
+  };
+  add(homeFortress());
+  add(recruitBaseCastle());
+  for (const f of byPool) { if (picked.length >= 4) break; add(f); }
+  return { choices: picked, best: byPool[0] || null };
 }
 
 function recruitTickRemaining() {
@@ -617,23 +632,56 @@ function quickActionsHtml() {
   const cap = troopCap(state);
   const totals = playerTroopTotals(state, data);
   const urgent = availableTroops() < 100;
-  const base = recruitBaseCastle();
-  const home = homeFortress();
-  const poolText = base
-    ? base.name + ' 풀 ' + fmt(state.war.castles[base.id].recruitPool) +
-      '/' + fmt(poolMaxFor(base))
-    : '징병 거점 없음';
-  return '<section class="card quick-actions compact' + (urgent ? ' urgent' : '') + '">' +
+  const base = recruitBaseCastle(); // 징병 도시
+  const home = homeFortress(); // 거점
+  const followsBase = !state.recruitCastleId;
+  const { choices, best } = recruitCityChoices();
+  const poolHere = base ? Math.floor(state.war.castles[base.id].recruitPool) : 0;
+  const plan300 = recruitPlan(300);
+  const poolEmpty = base && plan300.poolHere + plan300.borrowPool <= 0;
+  const cityBtn = (f) => {
+    const pool = Math.floor(state.war.castles[f.id].recruitPool);
+    const selected = base && f.id === base.id;
+    return '<button class="recruit-city-btn' + (selected ? ' selected' : '') +
+      '" data-action="set-recruit-city" data-castle="' + f.id + '">' +
+      (f.id === home.id ? '🏠 ' : '') + f.name +
+      '<span class="btn-sub">풀 ' + fmt(pool) + '/' + fmt(poolMaxFor(f)) +
+      (f.id === home.id ? ' · 거점' : '') + '</span></button>';
+  };
+  return '<section class="card quick-actions compact' + (urgent ? ' urgent' : '') +
+    '" id="quick-recruit">' +
     '<div class="quick-head"><strong>⚔️ 빠른 징병</strong>' +
     '<span class="muted">대기 ' + fmt(totals.waiting) + '/' + fmt(cap) +
     (totals.reserve > 0 ? ' · 예비 ' + fmt(totals.reserve) : '') + '</span>' +
-    '<span class="pool-chip">' + poolText + '</span>' +
     queueNoteHtml() +
-    '<button class="home-list-btn" data-action="open-sheet" data-sheet="locations">' +
-    '🏠 ' + home.name + ' · 위치</button>' +
     (availableTroops() <= 0
       ? '<span class="action-alert-inline">⚠ 병사 없음</span>' : '') +
     '</div>' +
+    '<p class="base-recruit-line">🏠 거점 <strong>' + home.name +
+    '</strong> · 🪖 징병 도시 <strong>' + (base ? base.name : '없음') +
+    '</strong>' + (base
+      ? ' 풀 ' + fmt(poolHere) + '/' + fmt(poolMaxFor(base)) +
+        ' (' + poolRegenText(base) + ')' : '') +
+    (followsBase ? ' · 거점을 따라감' : ' · 고정됨') + '</p>' +
+    '<p class="muted base-recruit-help">거점은 징병 기본 도시이자 철수 복귀 지점이고 ' +
+    '풀 회복·대기열 충원이 25% 빠릅니다. 징병 도시는 풀 많은 성으로 따로 ' +
+    '고정할 수 있습니다. 부족하면 인접한 내 성 풀에서 군량을 내고 데려옵니다.</p>' +
+    '<div class="recruit-city-row">' +
+    '<button class="recruit-city-btn' + (followsBase ? ' selected' : '') +
+    '" data-action="set-recruit-city" data-castle="">거점 따라가기' +
+    '<span class="btn-sub">' + home.name + '에서 징병</span></button>' +
+    choices.map(cityBtn).join('') + '</div>' +
+    (poolEmpty
+      ? '<p class="action-alert">⚠ ' + base.name + ' 징병 풀이 비었습니다 (' +
+        poolRegenText(base) + ').' +
+        (best && best.id !== base.id &&
+          state.war.castles[best.id].recruitPool > 0
+          ? ' 풀이 가장 많은 ' + best.name + '으로 바꾸면 바로 징병할 수 있습니다.</p>' +
+            '<button class="primary" data-action="set-recruit-city" data-castle="' +
+            best.id + '">징병 도시를 ' + best.name + '으로 바꾸기 (풀 ' +
+            fmt(state.war.castles[best.id].recruitPool) + ')</button>'
+          : ' 풀이 차오를 때까지 기다리거나 거점을 큰 성으로 옮기세요.</p>')
+      : '') +
     recruitButtonsHtml() +
     nextGoalHtml() +
     '</section>';
@@ -714,6 +762,12 @@ function unitStatusText(unit, withTroops) {
 function unitLocationsHtml() {
   const totals = playerTroopTotals(state, data);
   const home = homeFortress();
+  const recruitCity = recruitBaseCastle();
+  const cooldownTicks = Math.max(0,
+    (state.baseMoveCooldownUntilTick || 0) - state.war.tickCount);
+  const cooldownText = cooldownTicks > 0
+    ? '이동 쿨다운 ' + Math.ceil(cooldownTicks * TICK_SECONDS / 60) + '분 남음'
+    : '지금 이동 가능';
   const owned = ownedCastleIds(state, data, state.playerFaction)
     .map((id) => data.fortresses.find((f) => f.id === id))
     .sort((a, b) => (a.id === home.id ? -1 : b.id === home.id ? 1 : 0));
@@ -721,14 +775,33 @@ function unitLocationsHtml() {
     const castle = state.war.castles[fortress.id];
     const totalsAt = castleTotals(castle);
     const isHome = fortress.id === home.id;
-    return '<button class="unit-location-row' + (isHome ? ' home-castle' : '') +
-      '" data-action="select-castle" data-castle="' + fortress.id + '">' +
+    const isRecruit = recruitCity && fortress.id === recruitCity.id;
+    const moveReason = isHome ? '현재 거점'
+      : cooldownTicks > 0 ? cooldownText
+      : state.gold < BASE_MOVE_COST_GOLD
+        ? '금 ' + fmt(BASE_MOVE_COST_GOLD - state.gold) + ' 부족' : '';
+    return '<div class="unit-location-row base-row' + (isHome ? ' home-castle' : '') + '">' +
+      '<button class="base-row-main" data-action="select-castle" data-castle="' +
+      fortress.id + '">' +
       '<span class="unit-location-main">' + (isHome ? '🏠 ' : '') +
-      fortress.name + (isHome ? ' · 내 거점' : '') + '</span>' +
+      fortress.name + (isHome ? ' · 내 거점' : '') +
+      (isRecruit ? ' · 🪖 징병 도시' : '') + '</span>' +
       '<span class="btn-sub">수비 ' + fmt(totalsAt.defense) +
       (totalsAt.attack > 0 ? ' · ⚔ 공격 ' + fmt(totalsAt.attack) : '') +
       ' · 징병 풀 ' + fmt(castle.recruitPool) + '/' +
-      fmt(poolMaxFor(fortress)) + '</span></button>';
+      fmt(poolMaxFor(fortress)) + ' (' + poolRegenText(fortress) + ')</span></button>' +
+      '<span class="base-row-actions">' +
+      '<button data-action="move-base" data-castle="' + fortress.id + '"' +
+      (moveReason ? ' disabled' : '') + '>🏠 거점으로 이동' +
+      '<span class="btn-sub">' + (moveReason ||
+        '금 ' + fmt(BASE_MOVE_COST_GOLD) + ' · 쿨다운 10분') + '</span></button>' +
+      '<button data-action="set-recruit-city" data-castle="' + fortress.id + '"' +
+      (isRecruit && state.recruitCastleId ? ' disabled' : '') +
+      '>🪖 징병 도시로' +
+      '<span class="btn-sub">' + (isRecruit
+        ? (state.recruitCastleId ? '고정됨' : '거점을 따라감')
+        : '풀 ' + fmt(castle.recruitPool) + '에서 징병') + '</span></button>' +
+      '</span></div>';
   }).join('');
   const rows = state.units.map((unit) => {
     const troop = troopTypeById(data, unit.troopType);
@@ -739,12 +812,24 @@ function unitLocationsHtml() {
       (selectedUnit().id === unit.id ? ' selected' : '') +
       '" data-action="locate-unit" data-id="' + unit.id + '">' +
       '<span class="unit-location-main">' + troop.icon + ' ' + unitLabel(unit) +
-      ' · ' + actual + '</span>' +
+      ' · ' + troop.name + ' · ' + actual + '</span>' +
       '<span class="btn-sub">' + unitStatusText(unit) + '</span></button>';
   }).join('');
-  return '<h2>🏠 내 거점·내 성</h2>' +
-    '<p class="muted">내 거점은 <strong>' + home.name + '</strong>입니다. ' +
-    '성을 누르면 지도에서 그 성을 선택합니다.</p>' +
+  return '<h2>🏠 거점·징병 도시</h2>' +
+    '<p class="muted">내 거점은 <strong>' + home.name + '</strong>, 징병 도시는 <strong>' +
+    (recruitCity ? recruitCity.name : '없음') + '</strong>' +
+    (state.recruitCastleId ? ' (고정)' : ' (거점을 따라감)') + '입니다.</p>' +
+    '<div class="base-explain">' +
+    '<p><strong>거점</strong>은 징병 기본 도시이자 일괄철수 복귀 지점입니다. ' +
+    '거점 성은 징병 풀 회복과 대기열 충원이 25% 빠릅니다.</p>' +
+    '<p><strong>징병 도시</strong>는 실제로 풀을 써서 병사를 모으는 성입니다. ' +
+    '거점과 다르게 고정할 수 있어, 풀 많은 후방 성에서 징병하면서 거점은 ' +
+    '전선에 둘 수 있습니다.</p>' +
+    '<p><strong>거점을 전방·큰 성으로 옮기면</strong> 풀 상한이 크고 충원이 빠르며 ' +
+    '철수 후 다시 나가기 가깝습니다. 대신 공격받기 쉬운 곳이면 거점을 잃어 ' +
+    '징병 기본 도시가 후방으로 밀릴 수 있습니다. 이동은 금 ' +
+    fmt(BASE_MOVE_COST_GOLD) + ', 쿨다운 10분입니다 (' + cooldownText + ').</p>' +
+    '</div>' +
     '<div class="unit-location-list">' + castleRows + '</div>' +
     '<h2>📍 내 부대 위치</h2>' +
     '<p class="troop-accounting">전체 병력 <strong>' + fmt(totals.total) +
@@ -752,6 +837,7 @@ function unitLocationsHtml() {
     (totals.reserve > 0 ? ' + 예비 ' + fmt(totals.reserve) : '') +
     ' + 행군 ' + fmt(totals.marching) + ' + 집결 ' + fmt(totals.deployed) +
     '</p>' +
+    withdrawAllButtonHtml() +
     '<p class="muted">부대를 누르면 지도에서 그 위치를 선택합니다. ' +
     '군주는 출정하지 않고 전체 부대를 지휘합니다.</p>' +
     '<div class="unit-location-list">' + rows + '</div>';
@@ -820,28 +906,54 @@ function unitSizeControlsHtml(unit, compact) {
     '</div>';
 }
 
+function withdrawAllButtonHtml() {
+  const active = state.units.filter((unit) => {
+    const d = unitDeployment(state, data, unit.id);
+    return d.troops > 0 || d.reinforcing > 0 || unitMarch(state, unit.id);
+  });
+  const troops = active.reduce((sum, unit) =>
+    sum + unitCurrentTroops(state, data, unit.id).total, 0);
+  if (withdrawAllArmed && active.length > 0) {
+    return '<button class="danger withdraw-all-btn" data-action="withdraw-all">' +
+      '정말 일괄철수?' +
+      '<span class="btn-sub">' + active.length + '부대 ' + fmt(troops) +
+      '명 복귀 · 다시 누르면 실행</span></button>';
+  }
+  return '<button class="withdraw-all-btn" data-action="withdraw-all"' +
+    (active.length > 0 ? '' : ' disabled') + '>↩ 일괄철수' +
+    '<span class="btn-sub">' + (active.length > 0
+      ? active.length + '부대 ' + fmt(troops) + '명 · 거점 ' +
+        homeFortress().name + '으로 복귀'
+      : '철수할 부대 없음') + '</span></button>';
+}
+
 function unitBarHtml() {
   const enemyMain = selectedOpposingMainType();
   const chips = state.units.map((unit) => {
     const troop = troopTypeById(data, unit.troopType);
     const record = findGeneralRecord(state, unit.generalKey);
     const current = unitCurrentTroops(state, data, unit.id);
-    const troopsText = '현재 ' + fmt(current.total) + ' · 목표 ' +
-      fmt(unit.size) + ' · 상한 ' + fmt(unitCapOf(unit)) + '명';
+    const cap = unitCapOf(unit);
+    const pct = Math.max(0, Math.min(100,
+      Math.round((current.total / Math.max(1, unit.size)) * 100)));
     return '<button class="unit-chip' + (selectedUnit().id === unit.id ? ' selected' : '') +
       '" data-action="locate-unit" data-id="' + unit.id + '">' +
+      '<span class="unit-chip-title">' +
       recordPortraitHtml(record, 'portrait-chip') +
-      troop.icon + ' ' + unitLabel(unit) +
+      '<span>' + troop.icon + ' ' + unitLabel(unit) + ' · ' + troop.name +
       (record && generalStars(record) > 1
         ? ' <span class="star-badge">' + starsText(generalStars(record)) + '</span>'
         : '') + ' ' +
       counterBadgeHtml(unit.troopType, enemyMain,
         record ? generalSkill(record) : null,
-        record ? generalStars(record) : 1) +
-      '<span class="btn-sub">' + troopsText + '</span>' +
-      '<span class="btn-sub">' + unitStatusText(unit) + '</span>' +
-      '<span class="btn-sub condition-sub">🔥' + Math.round(unitMorale(unit)) +
-      ' 🎯' + Math.round(unitTraining(unit)) + ' (' +
+        record ? generalStars(record) : 1) + '</span></span>' +
+      '<span class="unit-chip-nums"><span>현재<strong>' + fmt(current.total) +
+      '</strong></span><span>목표<strong>' + fmt(unit.size) +
+      '</strong></span><span>상한<strong>' + fmt(cap) + '</strong></span></span>' +
+      '<span class="unit-chip-gauge"><span style="width:' + pct + '%"></span></span>' +
+      '<span class="btn-sub unit-chip-status">' + unitStatusText(unit) + '</span>' +
+      '<span class="btn-sub condition-sub">🔥사기 ' + Math.round(unitMorale(unit)) +
+      ' · 🎯훈련 ' + Math.round(unitTraining(unit)) + ' (' +
       factorText(unitConditionFactor(unit)) + ')</span></button>';
   }).join('');
   const canAdd = state.units.length < 5 && freeGeneralKeys().length > 0;
@@ -850,18 +962,25 @@ function unitBarHtml() {
   const recoverable = state.units.some((unit) =>
     !unitMarch(state, unit.id) && !unitCastleId(state, data, unit.id) &&
     (unitMorale(unit) < UNIT_REST_MORALE_CAP || unitTraining(unit) < 100));
+  const unit = selectedUnit();
   return '<section class="card unit-bar">' +
+    '<div class="unit-bar-head"><strong>🪖 부대 편성</strong>' +
+    '<span class="muted">' + unitLabel(unit) + ' 선택 중 · 칩을 누르면 위치로 이동</span>' +
+    withdrawAllButtonHtml() + '</div>' +
     '<div class="unit-row">' + chips +
     '<button class="unit-chip add" data-action="add-unit"' + (canAdd ? '' : ' disabled') +
     '>+ 부대<span class="btn-sub">' + addReason + ' (' + state.units.length + '/5)</span></button>' +
     '<button class="unit-chip edit" data-action="open-sheet" data-sheet="units">' +
-    '⚙ 편성<span class="btn-sub">장수·병종·인원</span></button>' +
+    '⚙ 편성<span class="btn-sub">장수·병종·인원 조정</span></button>' +
     '<button class="unit-chip recover" data-action="recover-all-units"' +
     (recoverable ? '' : ' disabled') +
     '>😴 일괄 회복<span class="btn-sub">' +
     (recoverable ? '대기 부대 휴식·훈련' : '회복할 대기 부대 없음') +
     '</span></button>' +
-    '</div>' + unitSizeControlsHtml(selectedUnit(), true) + '</section>';
+    '</div>' +
+    '<p class="unit-size-label">🎚 ' + unitLabel(unit) +
+    ' 목표 인원 조정 (현재·목표·상한은 위 칩에서 확인)</p>' +
+    unitSizeControlsHtml(unit, true) + '</section>';
 }
 
 // 선택 부대의 사기·훈련도 게이지와 훈련/휴식 행동.
@@ -933,9 +1052,21 @@ function unitSheetHtml() {
     '<span class="btn-sub">' + (busy ? '행군·집결 중 변경 불가 · ' : '') +
     '단가 ×' + t.costFactor + ' · 전투력 ' + t.powerFactor +
     ' · 기본 행군 ' + t.marchSeconds + '초/칸</span></button>').join('');
+  const current = unitCurrentTroops(state, data, unit.id);
+  const troop = troopTypeById(data, unit.troopType);
   return '<h2>부대 편성 (최대 5개)</h2>' +
     '<p class="muted">부대를 고르고 장수·병종·편성 병력을 정하세요. 지도에서 성을 누른 뒤 ' +
     '이 부대를 파견합니다. 장수 한 명은 한 부대만 맡고, 군주는 출정하지 않습니다.</p>' +
+    '<div class="unit-summary">' +
+    '<strong>' + troop.icon + ' ' + unitLabel(unit) + ' · ' + troop.name + '</strong>' +
+    '<span class="unit-chip-nums"><span>현재<strong>' + fmt(current.total) +
+    '</strong></span><span>목표<strong>' + fmt(unit.size) +
+    '</strong></span><span>상한<strong>' + fmt(unitCapOf(unit)) +
+    '</strong></span></span>' +
+    '<span class="btn-sub">' + unitStatusText(unit) + '</span></div>' +
+    '<p class="contingent-title">🎚 편성 인원 조정</p>' +
+    unitSizeControlsHtml(unit, false) +
+    withdrawAllButtonHtml() +
     '<div class="unit-row sheet-units">' + state.units.map((u) =>
       '<button class="unit-chip' + (u.id === unit.id ? ' selected' : '') +
       '" data-action="select-unit" data-id="' + u.id + '">' + unitLabel(u) +
@@ -959,12 +1090,10 @@ function unitSheetHtml() {
         generalRecruitEntryHtml() : '') +
     '<p class="contingent-title">병종 (상성: 馬▶弓▶扇▶劍▶馬)</p>' +
     '<div class="general-chips">' + typeOptions + '</div>' +
-    '<p class="contingent-title">편성 인원</p>' +
-    '<p class="muted">관직·장수 통솔 ' +
+    '<p class="muted">편성 상한은 관직·장수 통솔 ' +
     generalEffectiveStats(state, unit.generalKey).leadership +
-    ' 기준 상한 안에서 부대마다 따로 정합니다. 보유 ' +
-    fmt(availableTroops()) + '명에서 차감됩니다.</p>' +
-    unitSizeControlsHtml(unit, false) +
+    ' 기준입니다. 파견 병력은 보유 ' + fmt(availableTroops()) +
+    '명에서 차감됩니다.</p>' +
     '<div class="dispatch-row">' +
     '<button class="danger" data-action="remove-unit"' +
     (state.units.length <= 1 || at ? ' disabled' : '') + '>부대 해산' +
@@ -1584,6 +1713,7 @@ function castlePanelHtml() {
   }
   html += '<button data-action="open-sheet" data-sheet="bulk">👥 일괄 파견' +
     '<span class="btn-sub">여러 부대 한 번에</span></button>';
+  html += withdrawAllButtonHtml();
   html += supportButtonHtml(fortress, castle);
   html += '<button data-action="open-sheet" data-sheet="castle">🔎 상세 보기</button>';
   html += '</div>';
@@ -2208,9 +2338,12 @@ function mapHtml() {
   const owned = ownedCastleIds(state, data, state.playerFaction).length;
   const legend = FACTIONS.map((faction) => {
     const info = FACTION_INFO[faction];
-    return '<span class="legend-item"><span class="legend-dot" style="background:' +
+    const count = ownedCastleIds(state, data, faction).length;
+    const fallen = count === 0;
+    return '<span class="legend-item' + (fallen ? ' fallen' : '') +
+      '"><span class="legend-dot" style="background:' +
       info.color + '">' + info.flag + '</span>' + info.name + ' ' +
-      ownedCastleIds(state, data, faction).length + '</span>';
+      count + (fallen ? ' 멸망' : '') + '</span>';
   }).join('');
   const battles = data.fortresses.filter(
     (f) => castleTotals(state.war.castles[f.id]).attack > 0).length;
@@ -2346,8 +2479,9 @@ function homeHtml() {
     '<span>행군<strong>' + fmt(totals.marching) + '</strong></span>' +
     '<span>집결<strong>' + fmt(totals.deployed) + '</strong></span>' +
     '<span>전체<strong>' + fmt(totals.total) + '</strong></span></div>' +
-    '<p class="pool-line">🏠 내 거점 ' + home.name +
-    (base ? ' · 징병 거점 ' + base.name + ' 풀 ' +
+    '<p class="pool-line">🏠 거점 ' + home.name +
+    (base ? ' · 🪖 징병 도시 ' + base.name +
+      (state.recruitCastleId ? ' (고정)' : ' (거점을 따라감)') + ' 풀 ' +
       fmt(state.war.castles[base.id].recruitPool) + '/' + fmt(poolMaxFor(base)) +
       ' (' + poolRegenText(base) + ')' : ' · 징병할 내 성 없음') +
     (recruitQueueTotal() > 0
@@ -2356,7 +2490,9 @@ function homeHtml() {
     (state.character
       ? ' · 군주 통솔 상한 +' + fmt(rulerEffects(state).troopCapBonus) +
         ' · 충원 ' + recruitPerSecond(state) + '명/초' : '') + '</p>' +
-    '<p class="muted">한 틱(5초) 징병 상한 ' + fmt(RECRUIT_PER_TICK_CAP) +
+    '<p class="muted">거점은 징병 기본 도시·철수 복귀 지점이고 풀 회복·충원이 ' +
+    '25% 빠릅니다. 징병 도시는 지도 빠른 징병에서 풀 많은 성으로 따로 고정할 수 ' +
+    '있습니다. 한 틱(5초) 징병 상한 ' + fmt(RECRUIT_PER_TICK_CAP) +
     '명 · 도시 풀 부족 시 인접한 내 성에서 군량을 내고 데려옵니다. ' +
     '예비 병력이 남아 있으면 새 징병보다 먼저 소모됩니다.</p>' +
     '<button class="primary" data-action="go-map-recruit">🗺 지도에서 빠른 징병</button>' +
@@ -3104,6 +3240,7 @@ function onAction(action, target) {
     currentTab = 'map';
     mapFocus = false;
     openSheet = null;
+    pendingScrollSelector = '#quick-recruit';
     render();
   } else if (action === 'toggle-map-focus') {
     mapFocus = !mapFocus;
@@ -3160,6 +3297,15 @@ function onAction(action, target) {
     };
     render();
   } else if (action === 'open-sheet') {
+    if (target.dataset.sheet === 'recruit') {
+      // 징병은 지도 빠른 징병 한 곳에서만 한다. 헤더 버튼은 그곳으로 이동만 한다.
+      currentTab = 'map';
+      mapFocus = false;
+      openSheet = null;
+      pendingScrollSelector = '#quick-recruit';
+      render();
+      return;
+    }
     if (target.dataset.sheet === 'bulk' && bulkCastleId !== selectedCastleId) {
       bulkCastleId = selectedCastleId;
       bulkSelection = new Set();
@@ -3331,8 +3477,36 @@ function onAction(action, target) {
     }
     afterWarAction(result);
   } else if (action === 'withdraw-unit') {
+    withdrawAllArmed = false;
     afterWarAction(withdrawPlayerUnit(
       state, data, target.dataset.castle, target.dataset.unit));
+  } else if (action === 'withdraw-all') {
+    if (!withdrawAllArmed) {
+      withdrawAllArmed = true;
+      showBanner('일괄철수하면 모든 부대가 거점으로 돌아옵니다. 다시 누르면 실행합니다.');
+      render();
+      return;
+    }
+    withdrawAllArmed = false;
+    afterWarAction(withdrawAllPlayerUnits(state, data));
+  } else if (action === 'move-base') {
+    withdrawAllArmed = false;
+    const result = movePlayerBase(state, data, target.dataset.castle);
+    if (result.ok) playSound('victory');
+    afterWarAction(result);
+  } else if (action === 'set-recruit-city') {
+    const result = setRecruitCastle(state, data, target.dataset.castle || null);
+    if (!result.ok) {
+      showBanner(result.error);
+      return;
+    }
+    const city = data.fortresses.find((f) => f.id === result.castleId);
+    showBanner(result.followsBase
+      ? '징병 도시가 거점 ' + (city ? city.name : '') + '을(를) 따라갑니다.'
+      : '징병 도시를 ' + (city ? city.name : '') + '으로 고정했습니다. 풀 ' +
+        fmt(state.war.castles[result.castleId].recruitPool) + '에서 징병합니다.');
+    hooks.save();
+    render();
   } else if (action === 'set-target') {
     afterWarAction(setFactionTarget(state, data, target.dataset.castle));
   } else if (action === 'promote') {
@@ -3543,10 +3717,10 @@ function onAction(action, target) {
     }
     state.gold -= plan.cost;
     state.grain -= plan.grainCost;
-    // 병력은 즉시 차지 않고 거점 성 대기열로 들어가 순차 충원된다.
+    // 병력은 즉시 차지 않고 징병 도시 대기열로 들어가 순차 충원된다.
     const baseCastle = state.war.castles[plan.base.id];
     baseCastle.recruitQueue = (baseCastle.recruitQueue || 0) + plan.amount;
-    // 거점 풀에서 먼저, 부족분은 인접한 내 성 풀에서 차감한다.
+    // 징병 도시 풀에서 먼저, 부족분은 인접한 내 성 풀에서 차감한다.
     let remaining = plan.amount;
     const fromBase = Math.min(remaining, Math.floor(state.war.castles[plan.base.id].recruitPool));
     state.war.castles[plan.base.id].recruitPool -= fromBase;

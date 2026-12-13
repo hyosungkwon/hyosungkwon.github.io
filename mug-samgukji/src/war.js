@@ -271,6 +271,13 @@ const GARRISON_REGEN_RATE = 0.004; // 비전투 시 수비대 회복 (최대치 
 const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대비/틱)
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
 export const DISPATCH_GRAIN_PER_TROOP = 0.2; // 파견 군량 비용 (병력 1명당)
+// 거점: 징병 기본 도시이자 철수 복귀 지점. 거점 성은 징병 풀 회복과
+// 징병 대기열 충원이 25% 빠르다. 전방·대도시로 옮기면 충원이 빠르고
+// 파견 거리가 줄지만, 공격받기 쉬운 곳이면 거점을 잃을 위험도 커진다.
+export const BASE_MOVE_COST_GOLD = 500;
+export const BASE_MOVE_COOLDOWN_TICKS = 120; // 10분
+export const BASE_POOL_REGEN_BONUS = 1.25;
+export const BASE_QUEUE_BONUS = 1.25;
 
 export function subjectParticle(name) {
   const last = String(name).charCodeAt(String(name).length - 1);
@@ -319,6 +326,7 @@ export function createWarState(data, now) {
     chatLog: [],
     event: null,
     unified: false,
+    fallenFactions: {}, // 성을 모두 잃은 세력 (멸망 공지를 한 번만 내기 위한 기록)
   };
 }
 
@@ -534,6 +542,12 @@ export function normalizeWar(raw, data, now) {
     if (war.event.troops <= 0) war.event.completed = true;
   }
   war.unified = Boolean(raw.unified);
+  war.fallenFactions = {};
+  if (raw.fallenFactions && typeof raw.fallenFactions === 'object') {
+    for (const faction of FACTIONS) {
+      if (raw.fallenFactions[faction]) war.fallenFactions[faction] = true;
+    }
+  }
   return war;
 }
 
@@ -615,13 +629,78 @@ export function unitCurrentTroops(state, data, unitId) {
   };
 }
 
-// 내 거점 성: 세력 본거지가 내 성이면 그곳, 아니면 본거지에서 가장 가까운
-// 내 성. 전 성을 잃었으면 본거지(되찾을 목표)를 돌려준다.
+// 내 거점 성: 플레이어가 정한 거점(baseCastleId)이 내 성이면 그곳,
+// 아니면 세력 본거지, 그것도 잃었으면 거점/본거지에서 가장 가까운 내 성.
+// 전 성을 잃었으면 본거지(되찾을 목표)를 돌려준다.
 export function playerHomeCastleId(state, data) {
   const home = FACTION_INFO[state.playerFaction].home;
+  const chosen = state.baseCastleId;
+  if (chosen && state.war.castles[chosen] &&
+      state.war.castles[chosen].owner === state.playerFaction) return chosen;
   if (state.war.castles[home] &&
       state.war.castles[home].owner === state.playerFaction) return home;
-  return nearestOwnedCastleId(state, data, home);
+  return nearestOwnedCastleId(state, data, chosen || home);
+}
+
+// 거점 이동: 내 성 중에서만 고를 수 있고 금 비용과 10분 쿨다운이 있다.
+// 징병 도시를 따로 고정하지 않았으면 징병 도시도 거점을 따라간다.
+export function movePlayerBase(state, data, castleId) {
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = state.war.castles[castleId];
+  if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
+  if (castle.owner !== state.playerFaction) {
+    return { ok: false, error: '내 성으로만 거점을 옮길 수 있다.' };
+  }
+  const currentId = playerHomeCastleId(state, data);
+  if (castleId === currentId) return { ok: false, error: '이미 그 성이 거점이다.' };
+  const cooldown = Math.max(0,
+    (state.baseMoveCooldownUntilTick || 0) - state.war.tickCount);
+  if (cooldown > 0) {
+    return { ok: false, error: '거점 이동 쿨다운 ' +
+      Math.ceil(cooldown * TICK_SECONDS / 60) + '분 남았다.' };
+  }
+  if (state.gold < BASE_MOVE_COST_GOLD) {
+    return { ok: false, error: '거점 이동 금 ' +
+      fmt(BASE_MOVE_COST_GOLD - state.gold) + ' 부족.' };
+  }
+  const previous = data.fortresses.find((f) => f.id === currentId);
+  state.gold -= BASE_MOVE_COST_GOLD;
+  state.baseCastleId = castleId;
+  state.baseMoveCooldownUntilTick = state.war.tickCount + BASE_MOVE_COOLDOWN_TICKS;
+  const events = [];
+  pushLog(state, events, '거점을 ' + (previous ? previous.name : '이전 거점') +
+    '에서 ' + fortress.name + '으로 옮겼다. 징병 기본 도시와 철수 복귀 지점이 ' +
+    fortress.name + '이(가) 되고, 이 성의 징병 풀 회복·대기열 충원이 25% 빨라진다.', true);
+  events.push({ type: 'banner', text: '🏠 거점 이동: ' + fortress.name });
+  return { ok: true, castleId, events };
+}
+
+// 징병 도시: 따로 고정(recruitCastleId)했으면 그 성, 아니면 거점을 따른다.
+// 예전처럼 풀이 많은 성으로 몰래 바뀌지 않아 어디서 징병하는지 항상 보인다.
+export function recruitCastleId(state, data) {
+  const pinned = state.recruitCastleId;
+  if (pinned && state.war.castles[pinned] &&
+      state.war.castles[pinned].owner === state.playerFaction) return pinned;
+  const homeId = playerHomeCastleId(state, data);
+  return state.war.castles[homeId] &&
+    state.war.castles[homeId].owner === state.playerFaction ? homeId : null;
+}
+
+export function setRecruitCastle(state, data, castleId) {
+  if (!castleId) {
+    state.recruitCastleId = null;
+    const home = data.fortresses.find(
+      (f) => f.id === playerHomeCastleId(state, data));
+    return { ok: true, castleId: home ? home.id : null, followsBase: true,
+      events: [] };
+  }
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  if (!fortress || !state.war.castles[castleId] ||
+      state.war.castles[castleId].owner !== state.playerFaction) {
+    return { ok: false, error: '내 성만 징병 도시로 정할 수 있다.' };
+  }
+  state.recruitCastleId = castleId;
+  return { ok: true, castleId, followsBase: false, events: [] };
 }
 
 // 기준 성에서 가장 가까운 아군 성. 전 성을 잃었으면 본거지를 돌려준다.
@@ -1797,6 +1876,37 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
   return { ok: true, returned: returned + recalled, events };
 }
 
+// 일괄철수: 집결·행군 중인 모든 부대를 한 번에 거둬들인다. 병력은 영지
+// 대기/예비 병력으로 합쳐지고 부대 station은 거점으로 모인다.
+export function withdrawAllPlayerUnits(state, data) {
+  const events = [];
+  let returned = 0;
+  let units = 0;
+  for (const unit of state.units || []) {
+    const deployment = unitDeployment(state, data, unit.id);
+    const hasTroops = deployment.troops > 0 || deployment.reinforcing > 0 ||
+      Boolean(unitMarch(state, unit.id));
+    if (!hasTroops) continue;
+    const result = withdrawPlayerUnit(state, data, deployment.castleId, unit.id);
+    if (!result.ok) continue;
+    returned += result.returned || 0;
+    units += 1;
+    events.push(...(result.events || []));
+    unit.station = playerHomeCastleId(state, data);
+  }
+  if (units === 0) {
+    return { ok: false, error: '철수할 부대가 없다. 모든 부대가 대기 중이다.' };
+  }
+  const home = data.fortresses.find(
+    (f) => f.id === playerHomeCastleId(state, data));
+  pushLog(state, events, '일괄철수: ' + units + '개 부대 병력 ' + fmt(returned) +
+    '명을 거둬들였다. 부대는 거점 ' + (home ? home.name : '') +
+    '에 모여 다음 출정을 기다린다.', true);
+  events.push({ type: 'banner',
+    text: '↩ 일괄철수 완료 · ' + units + '부대 ' + fmt(returned) + '명 복귀' });
+  return { ok: true, units, returned, events };
+}
+
 // 타겟(또는 지원 요청) 성에 지금 참여 중인 세력원 수와 집결 병력 합계.
 // 세력원은 AI 동맹 부대만 세고, 내 병력과 행군 중 병력은 따로 돌려준다.
 export function targetParticipation(state, data, castleId) {
@@ -2175,6 +2285,9 @@ function aiTick(state, data, events, quiet, rng) {
   const war = state.war;
   for (const faction of FACTIONS) refreshFactionTarget(state, data, faction, events, quiet);
   for (const member of data.members) {
+    // 멸망한 AI 세력은 부활하지 않는다. 플레이어 세력 동맹은 재기를 돕는다.
+    if (member.faction !== state.playerFaction &&
+        war.fallenFactions && war.fallenFactions[member.faction]) continue;
     const saved = war.members[member.id];
     // AI 병력 회복의 절반은 도시 징병 풀에서 나온다 (플레이어 몫 25%는 남겨 둔다).
     // 전부 풀에 묶으면 영토를 잃은 세력이 회복도 못 해 눈덩이가 굴러간다.
@@ -2235,6 +2348,43 @@ function applyDamage(contingents, damage) {
   return fallen;
 }
 
+// 세력이 성을 모두 잃으면 전체 공지(배너+세력 채팅+로그)를 낸다.
+// AI 세력은 잔존 부대가 흩어지고 부활하지 않는다. 플레이어 세력은
+// 병사를 다시 모아 본거지부터 되찾는 재기가 가능하다.
+function announceFactionFall(state, data, faction, events, quiet) {
+  if (!state.war.fallenFactions) state.war.fallenFactions = {};
+  if (state.war.fallenFactions[faction]) return;
+  state.war.fallenFactions[faction] = true;
+  const name = factionName(faction);
+  const isPlayer = faction === state.playerFaction;
+  if (!isPlayer) {
+    for (const f of data.fortresses) {
+      const c = state.war.castles[f.id];
+      c.attackers = c.attackers.filter((x) => x.faction !== faction);
+      c.defenders = c.defenders.filter((x) => x.faction !== faction);
+    }
+    state.war.aiMarches = (state.war.aiMarches || [])
+      .filter((m) => m.faction !== faction);
+    state.war.factionTargets[faction] = null;
+    for (const member of data.members) {
+      if (member.faction === faction && state.war.members[member.id]) {
+        state.war.members[member.id].pool = 0;
+      }
+    }
+  }
+  pushLog(state, events, '📣 천하 공지: ' + name + '군이 성을 모두 잃고 멸망했다.' +
+    (isPlayer
+      ? ' 그러나 흩어진 병사를 다시 모아 본거지부터 되찾을 수 있다.'
+      : ' 잔존 부대는 흩어졌고 다시 일어나지 않는다.'), true);
+  pushChat(state, events, '전령',
+    name + '군이 멸망했다. 천하의 판도가 다시 짜인다.');
+  if (!quiet) {
+    events.push({ type: 'banner',
+      text: '📣 ' + name + '군 멸망! 성을 모두 잃었다.' });
+    events.push({ type: 'sound', name: isPlayer ? 'defeat' : 'victory' });
+  }
+}
+
 function captureCastle(state, data, fortress, castle, events, quiet) {
   const byFaction = {};
   for (const c of castle.attackers) {
@@ -2273,6 +2423,15 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     '군 깃발이 성루에 올랐다. ' + factionName(previousOwner) + '군 수비대는 흩어졌다.', true);
   castle.history = (castle.history || []).concat(
     [factionName(winner) + '군이 ' + factionName(previousOwner) + '군에게서 점령']).slice(-5);
+  if (state.war.fallenFactions && state.war.fallenFactions[winner]) {
+    delete state.war.fallenFactions[winner];
+    pushLog(state, events, factionName(winner) +
+      '군이 성을 되찾아 다시 일어섰다.', true);
+  }
+  if (previousOwner !== winner &&
+      ownedCastleIds(state, data, previousOwner).length === 0) {
+    announceFactionFall(state, data, previousOwner, events, quiet);
+  }
   if (!quiet && winner === state.playerFaction) {
     const leader = leaderOf(data, winner);
     if (leader) {
@@ -2741,7 +2900,9 @@ function processRecruitQueues(state, data, events, quiet) {
     if (!castle.recruitQueue || castle.recruitQueue <= 0) continue;
     if (castle.owner !== state.playerFaction) { castle.recruitQueue = 0; continue; }
     const room = Math.max(0, troopCap(state) - state.troops);
-    const delivered = Math.min(recruitQueuePerTick(state), castle.recruitQueue, room);
+    const perTick = Math.floor(recruitQueuePerTick(state) *
+      (fortress.id === playerHomeCastleId(state, data) ? BASE_QUEUE_BONUS : 1));
+    const delivered = Math.min(perTick, castle.recruitQueue, room);
     if (delivered <= 0) continue;
     castle.recruitQueue -= delivered;
     state.troops += delivered;
@@ -2972,11 +3133,14 @@ function tickOnce(state, data, events, quiet, rng) {
   state.war.tickCount += 1;
   settleReserveTroops(state);
   const poolMultiplier = rulerEffects(state).poolRegenMultiplier;
+  const baseId = playerHomeCastleId(state, data);
   for (const fortress of data.fortresses) {
     const castle = state.war.castles[fortress.id];
+    const multiplier = castle.owner === state.playerFaction
+      ? poolMultiplier * (fortress.id === baseId ? BASE_POOL_REGEN_BONUS : 1)
+      : 1;
     castle.recruitPool = Math.min(poolMaxFor(fortress),
-      (castle.recruitPool || 0) + poolRegenPerTick(fortress,
-        castle.owner === state.playerFaction ? poolMultiplier : 1));
+      (castle.recruitPool || 0) + poolRegenPerTick(fortress, multiplier));
   }
   processRecruitQueues(state, data, events, quiet);
   processMarches(state, data, events, quiet);

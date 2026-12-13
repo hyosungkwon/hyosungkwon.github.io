@@ -1,5 +1,8 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
-// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 16부터 주간 이벤트 전투
+// 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 18부터 거점
+// (baseCastleId·baseMoveCooldownUntilTick)과 징병 도시 고정
+// (recruitCastleId, null이면 거점을 따라감), 멸망 세력 기록
+// (war.fallenFactions)을 담는다. version 16부터 주간 이벤트 전투
 // (war.event)와 확장 장수·장비를 담는다. version 15부터 부대별 병사 상한과
 // 충원 행군(war.marches kind), 상한 초과분을 분리하는 예비 병력
 // (reserveTroops)을 담는다. 옛 세이브의 상한 초과 보유는 예비 병력으로 옮긴다.
@@ -40,7 +43,7 @@ import {
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 17;
+export const STATE_VERSION = 18;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -172,6 +175,9 @@ export function createNewState(data, now, factionId) {
       station: FACTION_INFO[playerFaction].home,
     }, newUnitCondition())],
     recruitTick: { tick: -1, amount: 0 },
+    baseCastleId: FACTION_INFO[playerFaction].home, // 거점 (징병 기본 도시·철수 복귀 지점)
+    recruitCastleId: null, // 징병 도시 고정. null이면 거점을 따라간다
+    baseMoveCooldownUntilTick: 0,
     homeLog: [(home ? home.name : '본거지') + '에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],
     lastSeen: now,
   };
@@ -551,6 +557,14 @@ export function normalizeState(raw, data, now) {
         s.war.castles[march.to].owner === factionId);
     }
   }
+  // 거점·징병 도시 (version 18). 옛 세이브는 본거지를 거점으로,
+  // 징병 도시는 거점 따라가기로 시작한다.
+  const validCastleId = (id) => typeof id === 'string' &&
+    data.fortresses.some((f) => f.id === id) ? id : null;
+  s.baseCastleId = validCastleId(raw.baseCastleId) || homeId;
+  s.recruitCastleId = validCastleId(raw.recruitCastleId);
+  s.baseMoveCooldownUntilTick = Math.max(0,
+    Math.floor(num(raw.baseMoveCooldownUntilTick, 0)));
   s.recruitTick = raw.recruitTick && typeof raw.recruitTick === 'object'
     ? {
         tick: Math.floor(num(raw.recruitTick.tick, -1, -1)),
