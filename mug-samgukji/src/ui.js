@@ -698,7 +698,7 @@ function quickActionsHtml() {
         ' (' + poolRegenText(base) + ')' : '') +
     (followsBase ? ' · 거점을 따라감' : ' · 고정됨') + '</p>' +
     (recruitHelpOpen
-      ? '<p class="muted base-recruit-help">거점은 징병 기본 도시이자 철수 복귀 지점이고 ' +
+      ? '<p class="muted base-recruit-help">거점은 징병 기본 도시이고 ' +
         '풀 회복·대기열 충원이 25% 빠릅니다. 징병 도시는 풀 많은 성으로 따로 ' +
         '고정할 수 있습니다. 부족하면 인접한 내 성 풀에서 군량을 내고 데려옵니다.</p>'
       : '') +
@@ -858,7 +858,7 @@ function unitLocationsHtml() {
     (recruitCity ? recruitCity.name : '없음') + '</strong>' +
     (state.recruitCastleId ? ' (고정)' : ' (거점을 따라감)') + '입니다.</p>' +
     '<div class="base-explain">' +
-    '<p><strong>거점</strong>은 징병 기본 도시이자 일괄철수 복귀 지점입니다. ' +
+    '<p><strong>거점</strong>은 징병 기본 도시입니다. 철수한 부대는 지금 머물던 성에 그대로 대기합니다. ' +
     '거점 성은 징병 풀 회복과 대기열 충원이 25% 빠릅니다.</p>' +
     '<p><strong>징병 도시</strong>는 실제로 풀을 써서 병사를 모으는 성입니다. ' +
     '거점과 다르게 고정할 수 있어, 풀 많은 후방 성에서 징병하면서 거점은 ' +
@@ -2710,7 +2710,7 @@ function homeHtml() {
     (state.character
       ? ' · 군주 통솔 상한 +' + fmt(rulerEffects(state).troopCapBonus) +
         ' · 충원 ' + recruitPerSecond(state) + '명/초' : '') + '</p>' +
-    '<p class="muted">거점은 징병 기본 도시·철수 복귀 지점이고 풀 회복·충원이 ' +
+    '<p class="muted">거점은 징병 기본 도시이고 풀 회복·충원이 ' +
     '25% 빠릅니다. 징병 도시는 지도 빠른 징병에서 풀 많은 성으로 따로 고정할 수 ' +
     '있습니다. 한 틱(5초) 징병 상한 ' + fmt(RECRUIT_PER_TICK_CAP) +
     '명 · 도시 풀 부족 시 인접한 내 성에서 군량을 내고 데려옵니다. ' +
@@ -3809,7 +3809,7 @@ function onAction(action, target) {
   } else if (action === 'withdraw-all') {
     if (!withdrawAllArmed) {
       withdrawAllArmed = true;
-      showBanner('일괄철수하면 모든 부대가 거점으로 돌아옵니다. 다시 누르면 실행합니다.');
+      showBanner('일괄철수하면 모든 부대가 지금 머물던 성에서 대기합니다. 다시 누르면 실행합니다.');
       render();
       return;
     }

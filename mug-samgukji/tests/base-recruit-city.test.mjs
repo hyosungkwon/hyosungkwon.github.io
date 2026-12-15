@@ -8,7 +8,7 @@ import {
 } from '../src/war.js';
 
 // 거점·징병 도시 전용 테스트 (2026-12-15 복원).
-// 거점 = 징병 기본 도시이자 철수 복귀 지점, 징병 도시 = 실제로 풀을
+// 거점 = 징병 기본 도시, 징병 도시 = 실제로 풀을
 // 쓰는 성. 둘이 몰래 어긋나지 않고, 이동 비용·쿨다운·일괄철수 병력
 // 보존이 지켜지는지 본다.
 const load = (name) => JSON.parse(
@@ -113,7 +113,7 @@ check('거점·징병 도시를 잃으면 가장 가까운 내 성으로 복구�
   assert.equal(state.war.castles[recruit].owner, 'shu');
 });
 
-check('일괄철수는 병력을 보존하고 부대를 거점에 모은다', () => {
+check('일괄철수는 병력을 보존하고 부대를 머물던 성에 그대로 둔다', () => {
   const state = freshState();
   state.troops = 500;
   state.reserveTroops = 0;
@@ -128,9 +128,38 @@ check('일괄철수는 병력을 보존하고 부대를 거점에 모은다', ()
   assert.equal(result.ok, true);
   assert.equal(result.returned, 300);
   assert.equal(playerTroopTotals(state, data).total, before);
-  assert.equal(unit.station, playerHomeCastleId(state, data));
+  // 한중은 내 성이므로 거점(성도)으로 끌려가지 않고 한중에 대기한다.
+  assert.equal(unit.station, 'hanjung');
+  assert.notEqual(unit.station, playerHomeCastleId(state, data));
   // 철수할 부대가 없으면 실패를 알린다.
   assert.equal(withdrawAllPlayerUnits(state, data).ok, false);
+});
+
+check('일괄철수는 함락·수비 중인 성마다 부대를 그대로 둔다', () => {
+  const state = freshState();
+  state.troops = 500;
+  state.reserveTroops = 0;
+  const first = state.units[0];
+  const second = { ...first, id: 'unit-2', station: 'gangneung' };
+  state.units.push(second);
+  // 양양 수비 중, 강릉 수비 중. 거점은 성도다.
+  for (const [unit, castleId, troops] of [
+    [first, 'yangyang', 250], [second, 'gangneung', 200],
+  ]) {
+    state.war.castles[castleId].defenders.push({
+      memberId: 'unit:' + unit.id, name: unit.id, faction: 'shu', troops,
+      troopType: unit.troopType, buff: 0, baseBuff: 0, conditionFactor: 0,
+      skill: null, stars: 1,
+    });
+  }
+  const before = playerTroopTotals(state, data).total;
+  const result = withdrawAllPlayerUnits(state, data);
+  assert.equal(result.ok, true);
+  assert.equal(result.units, 2);
+  assert.equal(result.returned, 450);
+  assert.equal(playerTroopTotals(state, data).total, before);
+  assert.equal(first.station, 'yangyang');
+  assert.equal(second.station, 'gangneung');
 });
 
 check('옛 세이브 마이그레이션: 거점·징병 도시 기본값이 채워진다', () => {

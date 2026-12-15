@@ -195,7 +195,7 @@ export function createNewState(data, now, factionId) {
       formation: 'balanced', station: FACTION_INFO[playerFaction].home,
     }, newUnitCondition())],
     recruitTick: { tick: -1, amount: 0 },
-    baseCastleId: FACTION_INFO[playerFaction].home, // 거점 (징병 기본 도시·철수 복귀 지점)
+    baseCastleId: FACTION_INFO[playerFaction].home, // 거점 (징병 기본 도시)
     recruitCastleId: null, // 징병 도시 고정. null이면 거점을 따라간다
     baseMoveCooldownUntilTick: 0,
     homeLog: [(home ? home.name : '본거지') + '에 부임했다. 지도에서 병력을 보낼 성을 정하자.'],

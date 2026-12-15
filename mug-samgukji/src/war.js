@@ -198,7 +198,7 @@ const GARRISON_REGEN_RATE = 0.004; // 비전투 시 수비대 회복 (최대치 
 const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대비/틱)
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
 export const DISPATCH_GRAIN_PER_TROOP = 0.2; // 파견 군량 비용 (병력 1명당)
-// 거점: 징병 기본 도시이자 철수 복귀 지점. 거점 성은 징병 풀 회복과
+// 거점: 징병 기본 도시. 거점 성은 징병 풀 회복과
 // 징병 대기열 충원이 25% 빠르다. 전방·대도시로 옮기면 충원이 빠르고
 // 파견 거리가 줄지만, 공격받기 쉬운 곳이면 거점을 잃을 위험도 커진다.
 export const BASE_MOVE_COST_GOLD = 500;
@@ -645,7 +645,7 @@ export function movePlayerBase(state, data, castleId) {
   const events = [];
   pushLog(state, events, '거점을 ' + (previous ? previous.name : '이전 거점') +
     '에서 ' + fortress.name + directionParticle(fortress.name) +
-    ' 옮겼다. 징병 기본 도시와 철수 복귀 지점이 ' +
+    ' 옮겼다. 징병 기본 도시가 ' +
     fortress.name + subjectParticle(fortress.name) +
     ' 되고, 이 성의 징병 풀 회복·대기열 충원이 25% 빨라진다.', true);
   events.push({ type: 'banner', text: '🏠 거점 이동: ' + fortress.name });
@@ -1896,7 +1896,10 @@ export function withdrawPlayerUnit(state, data, castleId, unitId) {
 }
 
 // 일괄철수: 집결·행군 중인 모든 부대를 한 번에 거둬들인다. 병력은 영지
-// 대기/예비 병력으로 합쳐지고 부대 station은 거점으로 모인다.
+// 대기/예비 병력으로 합쳐지고, 부대 station은 지금 머물던 성에 그대로
+// 남는다(함락한 성·수비하던 성에서 대기). 행군 중 부대는 출발한 성으로
+// 회군하고, 아직 함락하지 못한 적 성 공격 부대는 가장 가까운 아군 성에
+// 대기한다. 거점(예: 성도)으로 강제 이동하지 않는다.
 export function withdrawAllPlayerUnits(state, data) {
   const events = [];
   let returned = 0;
@@ -1911,16 +1914,13 @@ export function withdrawAllPlayerUnits(state, data) {
     returned += result.returned || 0;
     units += 1;
     events.push(...(result.events || []));
-    unit.station = playerHomeCastleId(state, data);
   }
   if (units === 0) {
     return { ok: false, error: '철수할 부대가 없다. 모든 부대가 대기 중이다.' };
   }
-  const home = data.fortresses.find(
-    (f) => f.id === playerHomeCastleId(state, data));
   pushLog(state, events, '일괄철수: ' + units + '개 부대 병력 ' + fmt(returned) +
-    '명을 거둬들였다. 부대는 거점 ' + (home ? home.name : '') +
-    '에 모여 다음 출정을 기다린다.', true);
+    '명을 거둬들였다. 부대는 지금 머물던 성에 그대로 대기하며 ' +
+    '다음 출정을 기다린다.', true);
   events.push({ type: 'banner',
     text: '↩ 일괄철수 완료 · ' + units + '부대 ' + fmt(returned) + '명 복귀' });
   return { ok: true, units, returned, events };
