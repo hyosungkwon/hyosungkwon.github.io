@@ -874,47 +874,64 @@ button.danger {
   vertical-align: middle;
 }
 
-.guide-steps {
-  display: flex;
-  gap: 6px;
-  list-style: none;
-  margin: 10px 0;
-  padding: 0;
-}
-.guide-step {
-  flex: 1;
+/* 첫 플레이 안내: 큰 카드가 아니라 한 줄 띠 (높이 약 44px) */
+.guide-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.25;
-}
-.guide-step.current {
+  flex-wrap: nowrap;
+  gap: 7px;
+  padding: 4px 6px 4px 10px;
   border-color: var(--accent-2);
-  color: var(--text);
-  font-weight: bold;
-  background: rgba(224, 164, 88, 0.12);
 }
-.guide-step.done { color: var(--good); }
+.guide-marks { display: inline-flex; flex: 0 0 auto; gap: 4px; }
 .guide-mark {
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 1px solid currentColor;
+  border: 1px solid var(--line);
+  color: var(--muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: bold;
+  line-height: 1;
 }
-.guide-step.done .guide-mark { background: var(--good); border-color: var(--good); color: #171310; }
-.guide-step.current .guide-mark { background: var(--accent-2); border-color: var(--accent-2); color: #241a10; }
-.guide-dismiss { min-height: 40px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.guide-mark.done { background: var(--good); border-color: var(--good); color: #171310; }
+.guide-mark.current {
+  background: var(--accent-2); border-color: var(--accent-2); color: #241a10;
+}
+.guide-current {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: bold;
+  word-break: keep-all;
+}
+.guide-kicker { color: var(--accent-2); font-size: 12px; }
+.guide-action {
+  flex: 0 0 auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.guide-dismiss {
+  flex: 0 0 auto;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
 
 .dispatch-guide {
   background: rgba(224, 164, 88, 0.1);
@@ -997,13 +1014,9 @@ body.map-mode #tabbar {
   left: auto;
 }
 body.map-mode .card { margin-bottom: 0; padding: 6px 8px; }
-body.map-mode .guide-card {
-  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
-}
-body.map-mode .guide-steps { flex: 1; margin: 0; }
-body.map-mode .guide-step { padding: 5px 6px; font-size: 12px; }
-body.map-mode .guide-action { min-height: 40px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
-body.map-mode .guide-dismiss { min-height: 36px; margin: 0; padding: 4px 8px; }
+body.map-mode .guide-card { padding: 4px 6px 4px 10px; }
+body.map-mode .guide-action { min-height: 36px; padding: 4px 10px; }
+body.map-mode .guide-dismiss { min-height: 36px; margin: 0; padding: 4px; }
 body.map-mode .offline-card { padding: 4px 10px; }
 body.map-mode .offline-card h2 { font-size: 14px; display: inline; }
 body.map-mode .offline-card .big-numbers { display: inline; font-size: 14px; margin-left: 8px; }
@@ -2613,15 +2626,10 @@ body { word-break: keep-all; overflow-wrap: break-word; }
   border-color: var(--accent-2); background: rgba(224, 164, 88, 0.18);
   box-shadow: inset 0 0 0 1px var(--accent-2); opacity: 1;
 }
-.guide-note {
-  flex: 1 1 100%; margin: 4px 0 0; font-size: 12px; color: var(--muted);
-  word-break: keep-all; line-height: 1.4;
-}
 .unit-chip.add, .unit-chip.edit, .unit-chip.recover, .sheet-units .unit-chip {
   flex-direction: column; align-items: center; justify-content: center;
   text-align: center;
 }
-body.map-mode .guide-card { flex-wrap: wrap; }
 
 /* 더보기 탭: 계정·튜토리얼·설정·도움말 (하단 탭 5개) */
 #tabbar button { font-size: 13px; padding: 0 2px; }

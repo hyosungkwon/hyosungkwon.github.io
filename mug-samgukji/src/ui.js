@@ -735,7 +735,19 @@ function guideDone() {
   const wiped = state.units.some((unit) =>
     unitCurrentTroops(state, data, unit.id).total <= 0 &&
     !unitMarch(state, unit.id));
-  return state.units.length >= 2 && !wiped;
+  if (state.units.length >= 2 && !wiped) return true;
+  // 오래 플레이한 세이브에서는 첫 플레이 안내를 자동으로 거둔다.
+  // 전멸 안내가 다시 필요하면 더보기 탭 튜토리얼 다시 보기로 확인한다.
+  const stats = (state.meta && state.meta.stats) || {};
+  const captures = Math.max(state.record.captures || 0, stats.captures || 0);
+  const owned = ownedCastleIds(state, data, state.playerFaction).length;
+  return captures >= 3 ||
+    (stats.dispatch || 0) >= 10 ||
+    state.rank >= 2 ||
+    owned >= 10 ||
+    (stats.peakCastles || 0) >= 10 ||
+    (state.campaign && state.campaign.number > 1) ||
+    (state.meta && state.meta.season && state.meta.season.number > 1);
 }
 
 function quickActionsHtml() {
@@ -2429,31 +2441,39 @@ function guideCardHtml() {
   if (ux.guideDismissed || guideDone()) return '';
   const steps = guideSteps();
   const currentIndex = steps.findIndex((step) => !step.done);
-  const stepHtml = steps.map((step, i) =>
-    '<li class="guide-step' + (step.done ? ' done' : i === currentIndex ? ' current' : '') +
-    '"><span class="guide-mark">' + (step.done ? '✓' : (i + 1)) + '</span>' +
-    '<span>' + step.label + '</span></li>').join('');
+  if (currentIndex < 0) return '';
+  const current = steps[currentIndex];
+  // 큰 단계 카드 대신 한 줄 띠: 완료는 작은 체크, 현재 단계와 다음 행동만 보인다.
+  const marks = steps.map((step, i) =>
+    '<span class="guide-mark' + (step.done ? ' done'
+      : i === currentIndex ? ' current' : ' todo') + '" aria-hidden="true">' +
+    (step.done ? '✓' : i === currentIndex ? String(i + 1) : '·') +
+    '</span>').join('');
   let action = '';
-  const current = currentIndex >= 0 ? steps[currentIndex] : null;
-  if (current && current.action === 'general') {
-    action = '<button class="guide-action" data-action="go-general">' +
-      '장수 확정 등용·랜덤 뽑기</button>';
-  } else if (current && current.action === 'reinforce') {
-    action = '<button class="guide-action" data-action="go-map-recruit">' +
-      '징병해 증원 보내기</button>' +
-      '<p class="guide-note">부대가 전멸해도 편성 목표까지 증원을 계속 ' +
-      '보낼 수 있다. 징병한 뒤 같은 성으로 다시 파견하자.</p>';
-  } else if (currentIndex === 1 && !ux.dispatched) {
+  if (current.action === 'general') {
+    action = '<button class="guide-action" data-action="go-general">등용·뽑기</button>';
+  } else if (current.action === 'reinforce') {
+    action = '<button class="guide-action" data-action="go-map-recruit" ' +
+      'title="부대가 전멸해도 편성 목표까지 증원을 계속 보낼 수 있다">' +
+      '징병해 증원</button>';
+  } else if (!ux.dispatched && currentIndex === 0) {
+    action = '<button class="guide-action" data-action="go-map-recruit">징병</button>';
+  } else if (!ux.dispatched && currentIndex === 1) {
     const targetId = recommendedTargetId();
     const target = targetId ? data.fortresses.find((f) => f.id === targetId) : null;
     if (target) {
       action = '<button class="guide-action" data-action="select-recommended">' +
-        '추천 성 ' + target.name + ' 선택</button>';
+        '추천 ' + target.name + '</button>';
     }
+  } else if (!ux.dispatched && currentIndex === 2) {
+    action = '<button class="guide-action" data-action="go-castle-panel">파견</button>';
   }
-  return '<section class="card guide-card">' +
-    '<ol class="guide-steps">' + stepHtml + '</ol>' + action +
-    '<button class="guide-dismiss" data-action="dismiss-guide" aria-label="안내 닫기">✕</button></section>';
+  return '<section class="card guide-card guide-strip" aria-label="첫 플레이 안내">' +
+    '<span class="guide-marks">' + marks + '</span>' +
+    '<span class="guide-current"><span class="guide-kicker">다음</span> ' +
+    current.label + '</span>' + action +
+    '<button class="guide-dismiss" data-action="dismiss-guide" ' +
+    'aria-label="안내 닫기" title="안내 닫기">✕</button></section>';
 }
 
 
@@ -3878,6 +3898,12 @@ function onAction(action, target) {
     mapFocus = false;
     openSheet = null;
     pendingScrollSelector = '#quick-recruit';
+    render();
+  } else if (action === 'go-castle-panel') {
+    currentTab = 'map';
+    mapFocus = false;
+    openSheet = null;
+    pendingScrollSelector = '.castle-panel';
     render();
   } else if (action === 'toggle-map-focus') {
     mapFocus = !mapFocus;
