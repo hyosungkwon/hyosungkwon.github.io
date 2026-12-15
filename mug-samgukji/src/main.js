@@ -138,7 +138,7 @@ function pickFaction(factionId) {
   save();
   render();
   showBanner(FACTION_INFO[factionId].name + '군으로 시작했다. 지도를 보고 병력을 보내자.');
-  // 첫 화면은 지도를 바로 보여주고, 첫 파견 뒤 군주 만들기를 권유한다.
+  // 첫 화면은 지도를 바로 보여주고, 첫 점령 뒤 군주 만들기를 권유한다.
 }
 
 async function boot() {
@@ -207,9 +207,9 @@ async function boot() {
       announceTraining(summary.trainingCompleted);
     }
     save();
-    // 군주 없는 기존 세이브는 첫 파견을 마친 뒤 접속 시 한 번 생성 화면으로 유도한다.
+    // 군주 없는 기존 세이브는 첫 점령을 마친 뒤 접속 시 한 번 생성 화면으로 유도한다.
     // '나중에 하기'를 고른 적이 있으면 다시 띄우지 않고 게임을 막지 않는다.
-    if (state.uxProgress && state.uxProgress.dispatched) {
+    if (state.record && state.record.captures > 0) {
       maybePromptCharacterCreation(false);
     }
   }

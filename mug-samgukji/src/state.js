@@ -1,4 +1,8 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
+// version 22부터 통일 보상 캠페인당 1회 플래그
+// (war.endgame.unificationRewardCampaign)와 견제 보상 수령 횟수
+// (war.endgame.pressureRewardClaims)를 담고, tickCount보다 비정상적으로 큰
+// 쿨다운 값을 잘라낸다(새 판 뒤 영구 잠금 방지).
 // version 21부터 성 운영 태세(war.castles[].stance), 부대 진형(units[].formation),
 // 천하통일 엔드게임(war.endgame)과 캠페인·도전 단계(campaign)를 담는다.
 // version 20부터 프리미엄 재화 보석(gems)과 수익화 준비 상태
@@ -35,15 +39,16 @@ import {
   troopCap,
 } from './economy.js';
 import {
-  createWarState, ensureWeeklyEvent, FACTION_INFO, nearestOwnedCastleId,
-  normalizeWar, RANKS, unitTroopCap,
+  BASE_MOVE_COOLDOWN_TICKS, createWarState, ensureWeeklyEvent, FACTION_INFO,
+  nearestOwnedCastleId, normalizeWar, PRESSURE_REWARD_MAX_CLAIMS, RANKS,
+  SUPPORT_COOLDOWN_TICKS, unitTroopCap,
 } from './war.js';
 import { emptyDaily, emptyWeekly } from './missions.js';
 import { createMeta, normalizeMeta, recordMetaEvent } from './meta.js';
 import {
   buffWithCondition, CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord,
   newUnitCondition, normalizeCharacter, normalizeUnitCondition,
-  validateCharacterCreation,
+  UNIT_CONDITION_COOLDOWN_TICKS, UNIT_REST_TICKS, validateCharacterCreation,
 } from './hero.js';
 import { subjectParticle, topicParticle } from './text.js';
 import { emptyRulerTraits, normalizeRulerTraits, traitEffects } from './traits.js';
@@ -57,7 +62,7 @@ import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 21;
+export const STATE_VERSION = 22;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -623,6 +628,67 @@ export function normalizeState(raw, data, now) {
   }
   settleReserveTroops(s);
   ensureWeeklyEvent(s, data, now);
+  // 쿨다운 보정: 새 판(tickCount 0 리셋) 전후로 옛 틱 기준 값이 남으면
+  // 거점 이동·훈련·휴식이 영구히 잠긴다. 각 쿨다운의 최대 길이만큼만 허용한다.
+  const tick = s.war.tickCount || 0;
+  const clampTick = (value, maxAhead) =>
+    Math.min(Math.max(0, Math.floor(value || 0)), tick + maxAhead);
+  s.baseMoveCooldownUntilTick = clampTick(
+    s.baseMoveCooldownUntilTick, BASE_MOVE_COOLDOWN_TICKS);
+  delete s.baseMoveCooldownUntil;
+  for (const unit of s.units) {
+    unit.nextTrainTick = clampTick(
+      unit.nextTrainTick, UNIT_CONDITION_COOLDOWN_TICKS);
+    unit.nextRestTick = clampTick(
+      unit.nextRestTick, UNIT_CONDITION_COOLDOWN_TICKS);
+    unit.restingUntilTick = clampTick(unit.restingUntilTick, UNIT_REST_TICKS);
+  }
+  if (s.recruitTick && s.recruitTick.tick > tick) {
+    s.recruitTick = { tick: -1, amount: 0 };
+  }
+  s.war.supportCooldownUntilTick = clampTick(
+    s.war.supportCooldownUntilTick, SUPPORT_COOLDOWN_TICKS);
+  if (s.war.supportRequest) {
+    s.war.supportRequest.expiresTick = clampTick(
+      s.war.supportRequest.expiresTick, 36);
+  }
+  const dip = s.war.diplomacy;
+  if (dip) {
+    for (const rel of Object.values(dip.relations || {})) {
+      rel.untilTick = clampTick(rel.untilTick, 90);
+    }
+    for (const faction of Object.keys(dip.betrayedUntil || {})) {
+      dip.betrayedUntil[faction] = clampTick(dip.betrayedUntil[faction], 120);
+    }
+  }
+  const tactics = s.war.tactics;
+  if (tactics) {
+    for (const castleId of Object.keys(tactics.cooldowns || {})) {
+      tactics.cooldowns[castleId] = clampTick(tactics.cooldowns[castleId], 24);
+    }
+    for (const castleId of Object.keys(tactics.ambushBuffs || {})) {
+      tactics.ambushBuffs[castleId] = clampTick(tactics.ambushBuffs[castleId], 6);
+    }
+  }
+  // 통일·견제 보상 플래그 마이그레이션: 옛 세이브에서 이미 받은 보상은
+  // 기록·수령 표시로 추정해 재수령 파밍을 막는다.
+  const endgame = s.war.endgame;
+  if (endgame) {
+    const history = s.meta && Array.isArray(s.meta.unificationHistory)
+      ? s.meta.unificationHistory : [];
+    if (!endgame.unificationRewardCampaign &&
+        (endgame.rewardClaimed || history.some((h) =>
+          h.campaign === s.campaign.number && h.faction === s.playerFaction))) {
+      endgame.unificationRewardCampaign = s.campaign.number;
+      endgame.rewardClaimed = true;
+    }
+    endgame.pressureRewardClaims = Math.min(PRESSURE_REWARD_MAX_CLAIMS,
+      Math.max(endgame.pressureRewardClaims || 0,
+        endgame.pressureRewardClaimed ? 1 : 0));
+    endgame.pressureCooldownUntilTick = clampTick(
+      endgame.pressureCooldownUntilTick, 180);
+    endgame.pressureExpiresTick = clampTick(endgame.pressureExpiresTick, 360);
+  }
   s.version = STATE_VERSION;
   return s;
 }

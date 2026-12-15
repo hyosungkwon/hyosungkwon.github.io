@@ -51,10 +51,10 @@ check('외교 30초 제안: 수락·거절·만료·배신이 정상 동작한�
   assert.equal(state.war.diplomacy.offer, null);
 
   // 동맹 제안 수락
-  const allyOffer = maybeCreateDiplomacyOffer(state, data, NOW + 40000, () => 0.9, true);
+  const allyOffer = maybeCreateDiplomacyOffer(state, data, NOW + 360000, () => 0.9, true);
   assert.ok(allyOffer);
   assert.equal(allyOffer.kind, 'ally');
-  const accepted = respondDiplomacyOffer(state, 'accept', NOW + 45000);
+  const accepted = respondDiplomacyOffer(state, 'accept', NOW + 365000, data);
   assert.equal(accepted.ok, true);
   assert.equal(isNonAggressionActive(state, allyOffer.faction), true);
   assert.ok(activePactWith(state, allyOffer.faction));
@@ -68,10 +68,10 @@ check('외교 30초 제안: 수락·거절·만료·배신이 정상 동작한�
   assert.ok(state.gold > goldBefore);
 
   // 거절 시 명성 획득
-  const offer2 = maybeCreateDiplomacyOffer(state, data, NOW + 50000, () => 0.1, true);
+  const offer2 = maybeCreateDiplomacyOffer(state, data, NOW + 720000, () => 0.1, true);
   assert.ok(offer2);
   const fameBefore = state.fame;
-  const rejected = respondDiplomacyOffer(state, 'reject', NOW + 51000);
+  const rejected = respondDiplomacyOffer(state, 'reject', NOW + 721000, data);
   assert.equal(rejected.ok, true);
   assert.ok(state.fame > fameBefore);
 });

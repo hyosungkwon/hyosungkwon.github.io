@@ -158,7 +158,7 @@ check('옛 세이브 중복 장수·장비가 copies로 합쳐지고 새 필드�
   ];
   const loaded = normalizeState(raw, data, NOW);
   assert.equal(loaded.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 21);
+  assert.equal(STATE_VERSION, 22);
   assert.deepEqual(loaded.gacha, { pityEpic: 0, pityLegend: 0, totalDraws: 0 });
   assert.equal(loaded.winStreak, 0);
   assert.equal(generalCopies(loaded, 'hwanggae'), 5);

@@ -31,7 +31,7 @@ function check(name, fn) {
 
 check('새 게임 시작 보석과 준비 상태 기본값', () => {
   const state = createNewState(data, now, 'shu');
-  assert.equal(STATE_VERSION, 21);
+  assert.equal(STATE_VERSION, 22);
   assert.equal(state.gems, STARTING_GEMS);
   assert.equal(state.monetization.adRewardCount, 0);
   assert.equal(state.multiplayer.mode, 'local');
@@ -44,7 +44,7 @@ check('옛 세이브 마이그레이션: 보석 지급·멀티 로컬 폴백', (
   delete raw.monetization;
   raw.multiplayer = { mode: 'online', roomId: 'room-1' };
   const migrated = normalizeState(raw, data, now);
-  assert.equal(migrated.version, 21);
+  assert.equal(migrated.version, 22);
   assert.equal(migrated.gems, STARTING_GEMS);
   assert.equal(migrated.multiplayer.mode, 'local');
   assert.equal(migrated.multiplayer.roomId, 'room-1');

@@ -204,13 +204,20 @@ export function cleanupDiplomacy(state, now) {
   }
 }
 
+// 다음 사신까지 남은 시간(ms). 소환 버튼 표시와 파밍 차단이 같은 값을 쓴다.
+export function diplomacySummonWaitMs(state, now) {
+  const dip = state && state.war && state.war.diplomacy;
+  if (!dip || !dip.lastOfferAt) return 0;
+  return Math.max(0, DIPLOMACY_INTERVAL_MS - (now - dip.lastOfferAt));
+}
+
+// 사신 소환(force)도 6분 간격을 우회하지 못한다. 거절 명성·배신 금을
+// 소환 반복으로 파밍할 수 없게 간격 검사는 항상 적용한다.
 export function maybeCreateDiplomacyOffer(state, data, now, rng, force) {
   cleanupDiplomacy(state, now);
   const dip = state.war.diplomacy;
   if (dip.offer) return null;
-  if (!force && dip.lastOfferAt > 0 && now - dip.lastOfferAt < DIPLOMACY_INTERVAL_MS) {
-    return null;
-  }
+  if (diplomacySummonWaitMs(state, now) > 0) return null;
   const tick = state.war.tickCount || 0;
   const candidates = FACTIONS.filter((f) => {
     if (f === state.playerFaction) return false;
@@ -235,7 +242,61 @@ export function maybeCreateDiplomacyOffer(state, data, now, rng, force) {
   return dip.offer;
 }
 
-export function respondDiplomacyOffer(state, decision, now) {
+// 협정 체결 시 상대 AI가 내 성으로 보내던 행군·공격 집결을 철수시킨다.
+// 병력은 세력원 풀로 돌아가 사라지지 않는다(풀 상한을 알면 그 안에서).
+export function withdrawPactOpponentForces(state, faction, data) {
+  let withdrawn = 0;
+  const poolMaxOf = (memberId) => {
+    const member = data && data.members
+      ? data.members.find((m) => m.id === memberId) : null;
+    return member ? member.poolMax : Infinity;
+  };
+  const returnToPool = (memberId, troops) => {
+    const saved = state.war.members && state.war.members[memberId];
+    if (saved) saved.pool = Math.min(poolMaxOf(memberId), saved.pool + troops);
+    withdrawn += troops;
+  };
+  state.war.aiMarches = (state.war.aiMarches || []).filter((march) => {
+    const target = state.war.castles[march.to];
+    const attackingMe = march.faction === faction && target &&
+      target.owner === state.playerFaction;
+    const myAllyAttackingPact = march.faction === state.playerFaction &&
+      target && target.owner === faction;
+    if (!attackingMe && !myAllyAttackingPact) return true;
+    returnToPool(march.memberId, march.troops);
+    return false;
+  });
+  for (const castle of Object.values(state.war.castles)) {
+    castle.attackers = castle.attackers.filter((c) => {
+      const attackingMe = c.faction === faction &&
+        castle.owner === state.playerFaction;
+      const isMine = c.memberId === 'player' ||
+        String(c.memberId).startsWith('unit:') ||
+        String(c.memberId).startsWith('gen:');
+      const myAllyAttackingPact = !isMine &&
+        c.faction === state.playerFaction && castle.owner === faction;
+      if (!attackingMe && !myAllyAttackingPact) return true;
+      returnToPool(c.memberId, c.troops);
+      return false;
+    });
+  }
+  const target = state.war.factionTargets &&
+    state.war.factionTargets[faction];
+  if (target && state.war.castles[target] &&
+      state.war.castles[target].owner === state.playerFaction) {
+    state.war.factionTargets[faction] = null;
+  }
+  const myTarget = state.war.factionTargets &&
+    state.war.factionTargets[state.playerFaction];
+  if (myTarget && state.war.castles[myTarget] &&
+      state.war.castles[myTarget].owner === faction &&
+      !state.war.playerSetTarget) {
+    state.war.factionTargets[state.playerFaction] = null;
+  }
+  return withdrawn;
+}
+
+export function respondDiplomacyOffer(state, decision, now, data) {
   cleanupDiplomacy(state, now);
   const dip = state.war.diplomacy;
   const offer = dip.offer;
@@ -249,11 +310,18 @@ export function respondDiplomacyOffer(state, decision, now) {
       untilTick: (state.war.tickCount || 0) + duration,
     };
     if (offer.goldBonus > 0) state.gold += offer.goldBonus;
+    const withdrawn = withdrawPactOpponentForces(state, offer.faction, data);
     const label = offer.kind === 'ally' ? '동맹' : '휴전';
     const text = name + '과 ' + label + objectParticle(label) + ' 맺었다.' +
       (offer.goldBonus > 0 ? ' 화친 예물 금 +' + offer.goldBonus + '.' :
-        ' 제3세력 공격 시 전투력 +6%가 붙는다.');
-    return { ok: true, status: offer.kind, faction: offer.faction, text };
+        ' 제3세력 공격 시 전투력 +6%가 붙는다.') +
+      (withdrawn > 0
+        ? ' 상대 공격 부대 ' + withdrawn.toLocaleString('ko-KR') +
+          '명이 철수했다.'
+        : '');
+    return {
+      ok: true, status: offer.kind, faction: offer.faction, withdrawn, text,
+    };
   }
   state.fame += REJECT_FAME_BONUS;
   const text = name + '의 외교 제안을 당당히 거절했다. 명성 +' + REJECT_FAME_BONUS + '.';
@@ -384,6 +452,13 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     return { ok: true, kind: 'night-raid', success, inflicted, text };
   }
   if (kind === 'ambush') {
+    // 기습은 교전 중일 때만: 적 없는 내 성에서 자원·쿨다운을 태우지 않는다.
+    const enemyTargets = attacking ? castle.defenders : castle.attackers;
+    const enemyTroops = enemyTargets.reduce((s, c) => s + c.troops, 0) +
+      (attacking ? castle.garrison : 0);
+    if (enemyTroops <= 0) {
+      return { ok: false, error: '기습할 적 병력이 없다. 교전 중일 때만 쓸 수 있다.' };
+    }
     if (state.gold < AMBUSH_GOLD) {
       return { ok: false, error: '금이 ' + Math.ceil(AMBUSH_GOLD - state.gold) + ' 부족하다.' };
     }

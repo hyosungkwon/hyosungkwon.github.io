@@ -26,7 +26,8 @@ import {
 } from './text.js';
 import { traitEffects } from './traits.js';
 import {
-  ambushPowerMultiplier, CASTLE_STANCES, castleStanceOf, cleanupDiplomacy,
+  activePactWith, ambushPowerMultiplier, betrayDiplomacy, CASTLE_STANCES,
+  castleStanceOf, cleanupDiplomacy,
   defaultCastleStance, diplomacyAttackMultiplier, emptyDiplomacy,
   emptyTactics, isNonAggressionActive, maybeCreateDiplomacyOffer,
   normalizeDiplomacy, normalizeTactics, terrainGarrisonRegenMultiplier,
@@ -213,6 +214,8 @@ function fmt(n) {
 export const DOMINANCE_CASTLES = 35; // 43성 중 35성부터 연합 견제
 export const PRESSURE_DURATION_TICKS = 360; // 견제 임무 30분
 export const PRESSURE_COOLDOWN_TICKS = 180; // 견제 재발동 간격 15분
+export const PRESSURE_REWARD_MAX_CLAIMS = 3; // 캠페인당 견제 보상 수령 상한
+export const PRESSURE_REWARD_FACTORS = [1, 0.6, 0.3]; // 회차별 체감 배율
 
 export function emptyEndgame() {
   return {
@@ -220,12 +223,14 @@ export function emptyEndgame() {
     winner: null,
     achievedTick: 0,
     rewardClaimed: false,
+    unificationRewardCampaign: 0, // 통일 보상을 받은 캠페인 번호 (캠페인당 1회)
     choice: '',
     pressureFaction: null,
     pressureStartedTick: 0,
     pressureExpiresTick: 0,
     pressureCooldownUntilTick: 0,
     pressureRewardClaimed: false,
+    pressureRewardClaims: 0, // 캠페인 누적 견제 보상 수령 횟수
     lastDividendTick: 0,
   };
 }
@@ -238,6 +243,8 @@ function normalizeEndgame(raw) {
   base.winner = FACTIONS.includes(raw.winner) ? raw.winner : null;
   base.achievedTick = Math.max(0, Math.floor(Number(raw.achievedTick) || 0));
   base.rewardClaimed = Boolean(raw.rewardClaimed);
+  base.unificationRewardCampaign = Math.max(0,
+    Math.floor(Number(raw.unificationRewardCampaign) || 0));
   base.choice = typeof raw.choice === 'string' ? raw.choice : '';
   base.pressureFaction = FACTIONS.includes(raw.pressureFaction)
     ? raw.pressureFaction : null;
@@ -248,6 +255,9 @@ function normalizeEndgame(raw) {
   base.pressureCooldownUntilTick = Math.max(0,
     Math.floor(Number(raw.pressureCooldownUntilTick) || 0));
   base.pressureRewardClaimed = Boolean(raw.pressureRewardClaimed);
+  base.pressureRewardClaims = Math.min(PRESSURE_REWARD_MAX_CLAIMS,
+    Math.max(base.pressureRewardClaimed ? 1 : 0,
+      Math.floor(Number(raw.pressureRewardClaims) || 0)));
   base.lastDividendTick = Math.max(0,
     Math.floor(Number(raw.lastDividendTick) || 0));
   if (base.status !== 'none' && !base.winner) base.status = 'none';
@@ -1383,6 +1393,11 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   if (state.grain < grainCost) {
     return { ok: false, error: '군량이 ' + fmt(grainCost - state.grain) + ' 부족하다.' };
   }
+  // 휴전·동맹 상대 성으로 파견하면 협정을 깨는 배신으로 처리한다.
+  // 협정이 유지된 채 공격되는 일이 없게 파견 확정 시점에 파기·패널티를 적용한다.
+  const betrayal = castle.owner !== faction &&
+      activePactWith(state, castle.owner)
+    ? betrayDiplomacy(state, castle.owner) : null;
   // 대기 병력에서 먼저 빼고 모자라면 예비 병력에서 빼되, 빠진 대기 병력은
   // 예비 병력으로 다시 채워 상한 표시가 어긋나지 않게 한다.
   const fromWaiting = Math.min(troops, state.troops);
@@ -1400,6 +1415,11 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
   const conditionFactor = unit ? unitConditionFactor(unit) : 0;
   const finalBuff = buffWithCondition(baseBuff, conditionFactor);
   const events = [];
+  if (betrayal && betrayal.ok) {
+    pushLog(state, events, '⚔ 배신 파견: ' + betrayal.text, true);
+    events.push({ type: 'banner', text: '⚔ 협정 파기! 배신으로 처리됐다 · 명성 -' +
+      betrayal.fameLoss });
+  }
   const mode = reinforcing ? 'express'
     : options && options.mode === 'rally' ? 'rally' : 'express';
   const tick = state.war.tickCount;
@@ -1453,7 +1473,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       '초 뒤 합류한다(지금 집결 ' + fmt(current.deployed) + '명 · 편성 목표 ' +
       fmt(targetSize) + '명).');
     return {
-      ok: true, troops, grainCost, events, march,
+      ok: true, troops, grainCost, events, march, betrayal,
       arriveTicks: supplyPlan.ticks, reinforce: true, unitCap, targetSize,
     };
   }
@@ -1556,7 +1576,10 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       (stationName ? stationName + objectParticle(stationName) + ' 떠나 ' : '') +
       fortress.name + directionParticle(fortress.name) +
       ' 급행 행군을 시작했다. 약 ' + arriveSeconds + '초 뒤 도착한다.');
-  return { ok: true, troops, grainCost, events, march, arriveTicks: march.arriveAtTick - tick };
+  return {
+    ok: true, troops, grainCost, events, march, betrayal,
+    arriveTicks: march.arriveAtTick - tick,
+  };
 }
 
 
@@ -1734,6 +1757,8 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     }
   }
   const okRows = rows.filter((row) => row.ok);
+  const pact = castle.owner !== faction && activePactWith(state, castle.owner)
+    ? castle.owner : null;
   const arrivals = okRows.map((row) => row.arriveTicks);
   return {
     ok: okRows.length > 0,
@@ -1745,6 +1770,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     totalGrain: okRows.reduce((sum, row) => sum + row.grainCost, 0),
     minArriveTicks: arrivals.length > 0 ? Math.min(...arrivals) : null,
     maxArriveTicks: arrivals.length > 0 ? Math.max(...arrivals) : null,
+    betrayalFaction: pact,
   };
 }
 
@@ -2192,6 +2218,11 @@ function weakestAdjacentEnemy(state, data, faction, preferredOwner) {
   for (const id of reachable) {
     const castle = state.war.castles[id];
     if (castle.owner === faction) continue;
+    // 불가침 상대는 타겟 후보에서 뺀다 (내 세력→협정 상대, 협정 상대→내 성).
+    if (faction === state.playerFaction &&
+        isNonAggressionActive(state, castle.owner)) continue;
+    if (castle.owner === state.playerFaction &&
+        isNonAggressionActive(state, faction)) continue;
     if (preferredOwner && castle.owner !== preferredOwner) continue;
     if (castle.protectedUntilTick && state.war.tickCount < castle.protectedUntilTick) continue;
     const fortress = data.fortresses.find((f) => f.id === id);
@@ -2209,6 +2240,10 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   const current = war.factionTargets[faction];
   const currentValid = current && war.castles[current] &&
     war.castles[current].owner !== faction &&
+    !(faction === state.playerFaction &&
+      isNonAggressionActive(state, war.castles[current].owner)) &&
+    !(war.castles[current].owner === state.playerFaction &&
+      isNonAggressionActive(state, faction)) &&
     reachableCastleIds(state, data, faction).includes(current);
   // 플레이어가 직접 찍은 타겟은 AI가 덮지 않는다. 단 도달 불가능해지면 다시 정한다.
   if (currentValid && faction === state.playerFaction && war.playerSetTarget &&
@@ -2249,6 +2284,12 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
   const castle = state.war.castles[castleId];
   const fortress = data.fortresses.find((f) => f.id === castleId);
   if (!saved || !castle || !fortress) return null;
+  // 불가침 협정 중에는 상대 AI도, 내 세력원도 협정 상대를 공격하러 가지 않는다.
+  if (castle.owner !== member.faction &&
+      ((member.faction === state.playerFaction &&
+        isNonAggressionActive(state, castle.owner)) ||
+       (castle.owner === state.playerFaction &&
+        isNonAggressionActive(state, member.faction)))) return null;
   const troops = Math.floor(saved.pool * fraction);
   if (troops < 100) return null;
   const defendingCastle = castle.owner === member.faction;
@@ -2488,10 +2529,14 @@ function markUnification(state, data, winner, events, quiet) {
     return false;
   }
   const isPlayer = winner === state.playerFaction;
+  const campaignNumber = state.campaign && state.campaign.number || 1;
+  // 통일 보상은 캠페인당 1회만: 성을 잃었다 재통일해도 다시 지급하지 않는다.
+  const alreadyRewarded =
+    endgame.unificationRewardCampaign === campaignNumber;
   endgame.status = 'pending';
   endgame.winner = winner;
   endgame.achievedTick = state.war.tickCount;
-  endgame.rewardClaimed = false;
+  endgame.rewardClaimed = alreadyRewarded;
   endgame.choice = '';
   endgame.pressureFaction = null;
   endgame.pressureExpiresTick = 0;
@@ -2502,24 +2547,32 @@ function markUnification(state, data, winner, events, quiet) {
   if (!Array.isArray(state.meta.unificationHistory)) {
     state.meta.unificationHistory = [];
   }
-  state.meta.unificationHistory.push({
-    campaign: state.campaign && state.campaign.number || 1,
-    faction: winner,
-    factionName: factionName(winner),
-    challengeLevel: state.campaign && state.campaign.challengeLevel || 0,
-    tick: state.war.tickCount,
-    endedAt: Date.now(),
-    choice: '',
-  });
-  state.meta.unificationHistory = state.meta.unificationHistory.slice(-20);
+  const alreadyRecorded = state.meta.unificationHistory.some(
+    (h) => h.campaign === campaignNumber && h.faction === winner);
+  if (!alreadyRecorded) {
+    state.meta.unificationHistory.push({
+      campaign: campaignNumber,
+      faction: winner,
+      factionName: factionName(winner),
+      challengeLevel: state.campaign && state.campaign.challengeLevel || 0,
+      tick: state.war.tickCount,
+      endedAt: Date.now(),
+      choice: '',
+    });
+    state.meta.unificationHistory = state.meta.unificationHistory.slice(-20);
+  }
   let rewardText = '';
-  if (isPlayer) {
+  if (isPlayer && alreadyRewarded) {
+    rewardText = ' 통일 보상은 이번 판에서 이미 받았다.';
+  }
+  if (isPlayer && !alreadyRewarded) {
     const fame = fameGain(state, 5000);
     state.fame += fame;
     state.gold += 50000;
     state.grain += 10000;
     state.gems = (state.gems || 0) + 100;
     endgame.rewardClaimed = true;
+    endgame.unificationRewardCampaign = campaignNumber;
     rewardText = ' 통일 보상 금 50,000·군량 10,000·명성 ' + fmt(fame) +
       '·보석 100을 받았다.';
     recordMetaEvent(state, 'unification', 1);
@@ -2583,7 +2636,7 @@ export function updateEndgame(state, data, events, quiet) {
       const wasPlayer = endgame.winner === state.playerFaction;
       endgame.status = 'none';
       endgame.winner = null;
-      endgame.rewardClaimed = false;
+      // rewardClaimed·unificationRewardCampaign은 유지해 재통일 보상 파밍을 막는다.
       endgame.choice = '';
       if (wasPlayer) state.war.unified = false;
       pushLog(state, events, '통일 질서가 흔들린다. 성이 다시 갈라져 천하 쟁탈이 이어진다.', true);
@@ -2666,13 +2719,19 @@ function startNewCampaign(state, data, now, challengeDelta, choice) {
   for (const unit of state.units || []) {
     unit.station = home;
     unit.morale = Math.max(60, unit.morale || 60);
+    // 새 판은 tickCount가 0부터 다시 시작하므로 옛 틱 기준 쿨다운을 모두 비운다.
+    unit.nextTrainTick = 0;
+    unit.nextRestTick = 0;
+    unit.restingUntilTick = 0;
   }
-  state.baseCastleId = null;
-  state.baseMoveCooldownUntil = 0;
+  state.baseCastleId = home;
+  state.baseMoveCooldownUntilTick = 0;
+  delete state.baseMoveCooldownUntil;
   state.recruitCastleId = null;
   state.winStreak = 0;
   state.pendingOffline = null;
-  state.lastRecruitTick = 0;
+  state.recruitTick = { tick: -1, amount: 0 };
+  delete state.lastRecruitTick;
   state.war = createWarState(data, now || Date.now());
   ensureWeeklyEvent(state, data, now || Date.now());
   observeState(state);
@@ -2833,18 +2892,35 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
       endgame.pressureExpiresTick = 0;
       endgame.pressureCooldownUntilTick =
         state.war.tickCount + PRESSURE_COOLDOWN_TICKS;
-      state.gold += 12000;
-      state.grain += 4000;
-      const checkFame = fameGain(state, 800);
-      state.fame += checkFame;
-      state.gems = (state.gems || 0) + 20;
-      recordMetaEvent(state, 'checkWin', 1);
-      pushLog(state, events, '⚔ 연합 견제 성공! 선두 세력에게서 ' + fortress.name +
-        objectParticle(fortress.name) + ' 빼앗아 금 12,000·군량 4,000·명성 ' +
-        fmt(checkFame) + '·보석 20을 받았다.', true);
-      if (!quiet) {
-        events.push({ type: 'banner', text: '⚔ 연합 견제 성공! 보석 +20' });
-        events.push({ type: 'celebrate', kind: 'check', text: '⚔ 연합 견제 성공!' });
+      // 견제 보상은 캠페인당 최대 3회, 회차마다 체감한다(반복 파밍 차단).
+      const claims = endgame.pressureRewardClaims || 0;
+      if (claims < PRESSURE_REWARD_MAX_CLAIMS) {
+        const factor = PRESSURE_REWARD_FACTORS[claims] || 0;
+        endgame.pressureRewardClaims = claims + 1;
+        const rewardGold = Math.floor(12000 * factor);
+        const rewardGrain = Math.floor(4000 * factor);
+        const rewardGems = Math.floor(20 * factor);
+        state.gold += rewardGold;
+        state.grain += rewardGrain;
+        const checkFame = fameGain(state, Math.floor(800 * factor));
+        state.fame += checkFame;
+        state.gems = (state.gems || 0) + rewardGems;
+        recordMetaEvent(state, 'checkWin', 1);
+        pushLog(state, events, '⚔ 연합 견제 성공! 선두 세력에게서 ' + fortress.name +
+          objectParticle(fortress.name) + ' 빼앗아 금 ' + fmt(rewardGold) +
+          '·군량 ' + fmt(rewardGrain) + '·명성 ' + fmt(checkFame) +
+          '·보석 ' + rewardGems + '을 받았다. (이번 판 견제 보상 ' +
+          endgame.pressureRewardClaims + '/' + PRESSURE_REWARD_MAX_CLAIMS + '회)', true);
+        if (!quiet) {
+          events.push({ type: 'banner', text: '⚔ 연합 견제 성공! 보석 +' + rewardGems });
+          events.push({ type: 'celebrate', kind: 'check', text: '⚔ 연합 견제 성공!' });
+        }
+      } else {
+        pushLog(state, events, '⚔ 연합 견제 성공! 다만 이번 판 견제 보상은 ' +
+          PRESSURE_REWARD_MAX_CLAIMS + '회를 모두 받아 더 지급되지 않는다.', true);
+        if (!quiet) {
+          events.push({ type: 'banner', text: '⚔ 연합 견제 성공! (보상 상한 도달)' });
+        }
       }
     }
     events.push({

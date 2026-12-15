@@ -8,7 +8,8 @@ import {
 import {
   activePactWith, AMBUSH_GOLD, AMBUSH_GRAIN, ambushPowerMultiplier,
   BETRAY_FAME_PENALTY, BETRAY_SPOILS_GOLD, castleTerrain,
-  NIGHT_RAID_GRAIN, REJECT_FAME_BONUS, tacticCooldownRemaining,
+  diplomacySummonWaitMs, NIGHT_RAID_GRAIN, REJECT_FAME_BONUS,
+  tacticCooldownRemaining,
 } from './strategy.js';
 import {
   CHECKIN_REWARDS, checkinStatus, exportFriendSnapshot, weeklyLeaderboard,
@@ -121,7 +122,15 @@ export function diplomacySheetHtml(state, data, now) {
     '금과 사기를 얻을 수 있습니다.</p>' +
     diplomacyOfferBannerHtml(state, now) +
     (!state.war.diplomacy || !state.war.diplomacy.offer
-      ? '<button class="primary" data-action="diplomacy-summon">📜 외교 사신 불러오기</button>'
+      ? (() => {
+          const waitMs = diplomacySummonWaitMs(state, now);
+          return '<button class="primary" data-action="diplomacy-summon"' +
+            (waitMs > 0 ? ' disabled' : '') + '>📜 외교 사신 불러오기' +
+            '<span class="btn-sub">' + (waitMs > 0
+              ? '다음 사신까지 ' + Math.ceil(waitMs / 60000) +
+                '분 · 소환도 6분 간격'
+              : '지금 부를 수 있다 · 이후 6분 간격') + '</span></button>';
+        })()
       : '') +
     '<div class="dip-list">' + rows + '</div>';
 }
@@ -140,9 +149,11 @@ export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy) {
     '<button class="tactic-btn' + (ambushActive ? ' active' : '') +
     '" data-action="battle-tactic" data-tactic="ambush" ' +
     'data-castle="' + castleId + '"' +
-    (cd > 0 || state.gold < AMBUSH_GOLD || state.grain < AMBUSH_GRAIN ? ' disabled' : '') +
+    (cd > 0 || !hasEnemy || state.gold < AMBUSH_GOLD ||
+      state.grain < AMBUSH_GRAIN ? ' disabled' : '') +
     '>⚡ 기습 매복' +
     '<span class="btn-sub">' + (ambushActive ? '발동 중 · 전투력 +15%'
+      : !hasEnemy ? '교전 중일 때만 가능'
       : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
       : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +15%') +
     '</span></button></div>';
