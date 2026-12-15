@@ -114,6 +114,8 @@ let friendViewSnapshot = null; // 친구 코드로 열람 중인 읽기 전용 �
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
 let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
 let generalSection = 'recruit'; // 장수·장비 탭 하위 구역: recruit | roster | equipment
+let moreSection = 'account'; // 더보기 탭 하위 구역: account | tutorial | settings | help
+let tutorialStep = 0; // 튜토리얼 다시 보기 현재 단계 (틱 재렌더에도 유지)
 let mapFocus = false; // 지도 집중 보기: 징병·부대 줄을 접어 지도를 크게 본다
 let openSheet = null; // 'menu' | 'units' | 'missions' | 'records' | 'log' | 'info' | 'castle' | 'bulk' | null (하단 시트)
 let currentModalKind = null; // 'character' | 'settings' | 'gacha' | null
@@ -2600,7 +2602,7 @@ function menuHtml() {
     (badge ? '<span class="menu-badge">' + badge + '</span>' : '') +
     '</button>';
   return '<h2>☰ 메뉴</h2>' +
-    '<p class="muted">임무·출석·특성·외교·기록과 친구 공유를 여기서 엽니다.</p>' +
+    '<p class="muted">빠른 이동 메뉴입니다. 계정 정보·튜토리얼·설정·도움말은 하단 더보기 탭에서 봅니다.</p>' +
     (claimable > 0
       ? '<button class="primary claim-all-btn" data-action="claim-all-rewards">' +
         '🎁 받을 보상 ' + claimable + '개 모두 받기</button>' : '') +
@@ -2614,18 +2616,10 @@ function menuHtml() {
     item('records', '🏆', '시즌·업적·순위', '시즌·업적·주간 리더보드',
       seasonClaimableCount(state) + achievementClaimableCount(state) > 0
         ? seasonClaimableCount(state) + achievementClaimableCount(state) : '') +
-    item('info', '🎖', '내 정보·관직', '군주·주장수·승급', '') +
     item('locations', '📍', '내 성·부대 위치', '거점과 부대 실제 위치', '') +
     item('log', '⚔', '로그·채팅', '전투 소식과 세력 대화', '') +
     item('shop', '🛒', '상점·보석', '보석 💎 ' + fmt(state.gems || 0) +
       ' · 광고 보상·상점', '') +
-    '<button class="menu-item" data-action="open-settings">' +
-    '<span class="menu-icon">⚙️</span><span class="menu-main"><strong>설정</strong>' +
-    '<span class="btn-sub">효과음·진동·세이브</span></span></button>' +
-    (state.character ? '' :
-      '<button class="menu-item" data-action="open-character-create">' +
-      '<span class="menu-icon">👑</span><span class="menu-main"><strong>군주 만들기</strong>' +
-      '<span class="btn-sub">전체 부대·징병 지휘</span></span></button>') +
     '</div>';
 }
 
@@ -3361,6 +3355,174 @@ function generalHtml() {
   return nav + recruitHtml + generalGachaCardHtml();
 }
 
+// ---------- 더보기 탭: 계정 정보·튜토리얼·설정·도움말 ----------
+// 우상단 ☰ 메뉴는 빠른 이동(임무·외교·상점 등)만 맡고,
+// 정보 확인과 설정은 하단 더보기 탭 한곳에서 본다.
+
+const TUTORIAL_STEPS = [
+  {
+    title: '1. 징병하기',
+    body: '지도 탭 빠른 징병에서 병사를 모은다. 한 틱(5초)에 최대 300명까지 ' +
+      '대기열에 넣을 수 있고, 대기열 병사는 시간이 지나며 차례로 합류한다. ' +
+      '도시 징병 풀이 비면 인접한 내 성 풀에서 군량을 내고 데려온다.',
+    action: 'go-map-recruit', actionLabel: '🗺 지도 빠른 징병으로 가기',
+  },
+  {
+    title: '2. 공격할 성 고르기',
+    body: '아군 성으로 이어진 길로만 행군할 수 있고, 마지막 한 칸만 적 성이어도 ' +
+      '공격할 수 있다. 처음에는 지도에서 추천 성을 골라 예상 전투력이 유리한지 ' +
+      '먼저 확인하자. 상성은 馬 기병 ▶ 弓 궁병 ▶ 扇 책사 ▶ 劍 보병 순으로 강하다.',
+    action: 'select-recommended', actionLabel: '🎯 추천 성 선택하기',
+  },
+  {
+    title: '3. 병력 파견',
+    body: '부대가 하나면 즉시 급행이 빠르다. 집결 진격은 여러 부대가 집결지에서 ' +
+      '모였다가 같은 시각에 함께 도착하는 방식이라, 부대가 여럿일 때 쓴다. ' +
+      '행군 시간은 기병 1칸 10초, 그 외 병종 15초다.',
+    action: 'go-map-recruit', actionLabel: '🗺 지도로 가기',
+  },
+  {
+    title: '4. 증원과 철수',
+    body: '전투 중에도 같은 성으로 증원을 계속 보낼 수 있다. 증원 병력은 이동 ' +
+      '시간이 걸려 도착하고, 도착 전에는 전투력에 들어가지 않는다. 철수한 부대는 ' +
+      '거점으로 끌려가지 않고 지금 머물던 성에 그대로 대기한다.',
+    action: null, actionLabel: '',
+  },
+  {
+    title: '5. 장수 등용해 2부대 만들기',
+    body: '장수·장비 탭에서 확정 등용이나 랜덤 뽑기로 장수를 얻으면 부대를 ' +
+      '늘릴 수 있다. 중복 장수는 사라지지 않고 쌓여 별 올리기 재료가 된다. ' +
+      '부대가 여럿이면 두 성을 동시에 공략할 수 있다.',
+    action: 'go-general', actionLabel: '🎖 장수 등용·뽑기로 가기',
+  },
+  {
+    title: '6. 성장과 천하통일',
+    body: '명성이 쌓이면 관직이 올라 파견 상한과 특전이 늘어난다. 군주는 부대에 ' +
+      '나가지 않고 전체 부대·징병·행군에 영향을 준다. 35성부터는 다른 세력이 ' +
+      '연합 견제를 걸고, 43성을 모두 차지하면 천하통일 뒤 계속 통치·새 판·' +
+      '도전 단계 재도전 중 하나를 고를 수 있다.',
+    action: null, actionLabel: '',
+  },
+];
+
+function moreNavHtml() {
+  const btn = (id, label) =>
+    '<button class="more-section-btn' + (moreSection === id ? ' selected' : '') +
+    '" data-action="more-section" data-section="' + id + '">' + label + '</button>';
+  return '<nav class="more-section-nav" aria-label="더보기 구역">' +
+    btn('account', '👤 계정') + btn('tutorial', '📘 튜토리얼') +
+    btn('settings', '⚙️ 설정') + btn('help', '❓ 도움말') + '</nav>';
+}
+
+function accountSummaryHtml() {
+  const info = FACTION_INFO[state.playerFaction];
+  const rank = RANKS[state.rank];
+  const stats = (state.meta && state.meta.stats) || {};
+  const owned = ownedCastleIds(state, data, state.playerFaction).length;
+  const rulerName = state.character
+    ? escapeHtml(state.character.name) : '아직 만들지 않음';
+  const rows = [
+    ['군주', rulerName],
+    ['세력', info.flag + ' ' + info.name + '군'],
+    ['관직', rank.name + ' · 명성 ' + fmt(state.fame)],
+    ['보석', '💎 ' + fmt(state.gems || 0)],
+    ['금 · 군량', fmt(state.gold) + ' · ' + fmt(state.grain)],
+    ['보유 성', owned + '/' + data.fortresses.length + '곳'],
+    ['판 · 시즌', (state.campaign ? state.campaign.number : 1) + '번째 판 · 시즌 ' +
+      (state.meta && state.meta.season ? state.meta.season.number : 1) +
+      ' · 도전 단계 ' + (state.campaign ? state.campaign.challengeLevel || 0 : 0)],
+    ['기록 요약', '점령 ' + fmt(stats.captures || 0) + ' · 방어 ' +
+      fmt(stats.defenses || 0) + ' · 격파 ' + fmt(stats.kills || 0) +
+      ' · 천하통일 ' + fmt(stats.unifications || 0) + '회'],
+  ].map(([label, value]) =>
+    '<div class="account-row"><span>' + label + '</span><strong>' + value +
+    '</strong></div>').join('');
+  return '<section class="card account-card"><div class="card-head">' +
+    '<span class="card-icon">👤</span><h2>계정 정보</h2>' +
+    '<span class="muted">이 기기에 저장된 진행 상황</span></div>' +
+    '<div class="account-grid">' + rows + '</div></section>';
+}
+
+function tutorialHtml() {
+  const step = TUTORIAL_STEPS[tutorialStep];
+  const dots = TUTORIAL_STEPS.map((s, i) =>
+    '<span class="tutorial-dot' + (i === tutorialStep ? ' current' : '') +
+    '">' + (i + 1) + '</span>').join('');
+  return '<section class="card tutorial-card"><div class="card-head">' +
+    '<span class="card-icon">📘</span><h2>튜토리얼 다시 보기</h2>' +
+    '<span class="muted">' + (tutorialStep + 1) + '/' + TUTORIAL_STEPS.length +
+    ' 단계</span></div>' +
+    '<div class="tutorial-dots">' + dots + '</div>' +
+    '<h3 class="tutorial-title">' + step.title + '</h3>' +
+    '<p class="tutorial-body">' + step.body + '</p>' +
+    (step.action
+      ? '<button class="primary" data-action="' + step.action + '">' +
+        step.actionLabel + '</button>' : '') +
+    '<div class="tutorial-nav">' +
+    '<button data-action="tutorial-step" data-delta="-1"' +
+    (tutorialStep <= 0 ? ' disabled' : '') + '>◀ 이전</button>' +
+    (tutorialStep < TUTORIAL_STEPS.length - 1
+      ? '<button class="primary" data-action="tutorial-step" data-delta="1">다음 ▶</button>'
+      : '<button class="primary" data-action="tutorial-restart">처음부터 다시</button>') +
+    '</div></section>';
+}
+
+function moreSettingsHtml() {
+  return '<section class="card"><div class="card-head">' +
+    '<span class="card-icon">⚙️</span><h2>설정</h2></div>' +
+    '<button class="primary" data-action="toggle-sound">효과음 ' +
+    (state.settings.sound ? '켜짐' : '꺼짐') + '</button>' +
+    '<button class="primary" data-action="toggle-vibration">진동 피드백 ' +
+    (state.settings.vibration ? '켜짐' : '꺼짐') + '</button>' +
+    '<p class="muted">홈 화면에 추가하면 앱처럼 전체 화면으로 실행되고, ' +
+    '오프라인에서도 열립니다.</p>' +
+    '<button data-action="open-settings">💾 세이브 관리' +
+    '<span class="btn-sub">내보내기·가져오기·처음부터 다시 시작</span></button>' +
+    '</section>';
+}
+
+function helpHtml() {
+  const topic = (title, lines) =>
+    '<section class="card help-card"><h3>' + title + '</h3><ul class="help-list">' +
+    lines.map((line) => '<li>' + line + '</li>').join('') + '</ul></section>';
+  return topic('⚔ 행군과 전투', [
+    '5초 틱마다 자동 결산된다. 수비 병력이 0이 되면 점령, 동시 전멸이면 방어 측이 지킨다.',
+    '행군은 아군 성으로 이어진 길로만 가능하고 마지막 한 칸만 적 성이어도 공격할 수 있다.',
+    '즉시 급행은 바로 출발, 집결 진격은 집결지에서 모여 같은 시각에 함께 도착한다.',
+    '증원은 이동 시간이 걸려 도착하며 도착 전에는 전투력에 들어가지 않는다.',
+    '상성은 馬 기병 ▶ 弓 궁병 ▶ 扇 책사 ▶ 劍 보병 순으로 유리하다.',
+  ]) + topic('🪖 징병과 거점', [
+    '징병은 지도 탭 빠른 징병에서만 한다. 틱당 최대 300명, 대기열로 차례로 충원된다.',
+    '거점은 징병 기본 도시이자 철수 복귀 기준이며 풀 회복·충원이 25% 빠르다.',
+    '징병 도시는 풀 많은 성으로 따로 고정할 수 있다. 거점 이동은 메뉴 → 내 성·부대 위치에서 금 500, 쿨다운 10분.',
+    '철수한 부대는 거점으로 가지 않고 지금 머물던 성에 대기한다.',
+  ]) + topic('🏯 부대·진형·성 태세', [
+    '부대 상한은 관직과 부대장 통솔로 정해지고 편성 목표 인원을 조정할 수 있다.',
+    '진형은 출정 전에 고른다: 균형·돌격·방진·기동. 행군·집결 중에는 바꿀 수 없다.',
+    '성 운영 태세는 균형·수성·징병 중 고르며 수비와 징병 속도가 서로 맞바뀐다.',
+  ]) + topic('🕊 외교와 전술', [
+    '외교 사신은 6분 간격으로 휴전·동맹 제안을 가져온다. 협정 상대 성을 공격하면 배신으로 처리된다.',
+    '야습·기습은 교전 중일 때만 발동하는 쿨다운 전술 행동이다.',
+  ]) + topic('👑 천하통일', [
+    '35성부터 다른 세력이 30분 연합 견제를 건다.',
+    '43성을 모두 차지하면 통일 연출·보상·기록 보관 뒤 계속 통치, 새 판, 도전 단계 조정 재도전 중 고를 수 있다.',
+    '새 판은 병력을 회수하고 군주·장수·장비 성장은 유지한 채 지도만 초기화한다.',
+  ]) + topic('💎 재화와 뽑기', [
+    '금은 징병·등용·강화, 보석은 뽑기와 상점에 쓴다.',
+    '장수·장비 중복은 사라지지 않고 쌓여 별 올리기와 돌파 재료가 된다.',
+    '뽑기 확률과 천장은 장수·장비 탭 뽑기 카드에 표시된다.',
+  ]);
+}
+
+function moreHtml() {
+  let body = '';
+  if (moreSection === 'tutorial') body = tutorialHtml();
+  else if (moreSection === 'settings') body = moreSettingsHtml();
+  else if (moreSection === 'help') body = helpHtml();
+  else body = accountSummaryHtml() + myInfoHtml() + rankCardHtml();
+  return moreNavHtml() + body;
+}
+
 // ---------- 설정 모달 ----------
 
 function openModal(html, kind) {
@@ -3456,7 +3618,7 @@ function characterCreateHtml() {
       ? '포인트 ' + remaining + '를 더 나눠 주자'
       : '부대에는 나가지 않고 전체를 지휘한다') + '</span></button>' +
     '<button data-action="char-create-later">나중에 하기' +
-    '<span class="btn-sub">☰ 메뉴 → 군주 만들기에서 언제든 만들 수 있다</span></button>';
+    '<span class="btn-sub">더보기 탭 → 계정에서 언제든 만들 수 있다</span></button>';
 }
 
 export function openCharacterCreate() {
@@ -3478,12 +3640,8 @@ export function maybePromptCharacterCreation(isNewGame) {
 
 function settingsHtml() {
   return (
-    '<div class="modal-head"><h2>설정</h2>' +
-    '<button class="modal-close" data-action="close-modal" aria-label="설정 닫기">✕</button></div>' +
-    '<button class="primary" data-action="toggle-sound">효과음 ' +
-    (state.settings.sound ? '켜짐' : '꺼짐') + '</button>' +
-    '<button class="primary" data-action="toggle-vibration">진동 피드백 ' +
-    (state.settings.vibration ? '켜짐' : '꺼짐') + '</button>' +
+    '<div class="modal-head"><h2>세이브 관리</h2>' +
+    '<button class="modal-close" data-action="close-modal" aria-label="세이브 관리 닫기">✕</button></div>' +
     '<p class="muted">홈 화면에 추가하면 앱처럼 전체 화면으로 실행되고, ' +
     '오프라인에서도 열립니다.</p>' +
     '<h3>세이브 내보내기</h3>' +
@@ -3624,12 +3782,15 @@ export function render() {
         (state.troops <= 0 ? '<span class="tab-badge warn">징병</span>' : '');
     } else if (btn.dataset.tab === 'train') {
       btn.innerHTML = '<span class="tab-label">수련</span>';
+    } else if (btn.dataset.tab === 'more') {
+      btn.innerHTML = '<span class="tab-label">더보기</span>';
     }
   }
   const screen = el('screen');
   if (currentTab === 'map') screen.innerHTML = mapHtml();
   else if (currentTab === 'home') screen.innerHTML = homeHtml();
   else if (currentTab === 'train') screen.innerHTML = trainHtml();
+  else if (currentTab === 'more') screen.innerHTML = moreHtml();
   else screen.innerHTML = generalHtml();
   // 시트는 탭 밖(#sheet-root)에 그려 어느 탭에서든 헤더 버튼으로 열 수 있게 한다.
   const sheetRoot = el('sheet-root');
@@ -3695,6 +3856,18 @@ function onAction(action, target) {
   } else if (action === 'general-section') {
     generalSection = ['recruit', 'roster', 'equipment'].includes(target.dataset.section)
       ? target.dataset.section : 'recruit';
+    render();
+  } else if (action === 'more-section') {
+    moreSection = ['account', 'tutorial', 'settings', 'help']
+      .includes(target.dataset.section) ? target.dataset.section : 'account';
+    render();
+  } else if (action === 'tutorial-step') {
+    const delta = Number(target.dataset.delta) || 0;
+    tutorialStep = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1,
+      tutorialStep + delta));
+    render();
+  } else if (action === 'tutorial-restart') {
+    tutorialStep = 0;
     render();
   } else if (action === 'go-home') {
     currentTab = 'home';
@@ -4349,7 +4522,7 @@ function onAction(action, target) {
     syncCharDraftName();
     state.characterDeferred = true;
     closeModal();
-    showBanner('☰ 메뉴 → 군주 만들기에서 언제든 군주를 만들 수 있다.',
+    showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
       { onceKey: 'char-defer-hint' });
     hooks.save();
     render();
@@ -4380,7 +4553,7 @@ function onAction(action, target) {
       syncCharDraftName();
       state.characterDeferred = true;
       closeModal();
-      showBanner('☰ 메뉴 → 군주 만들기에서 언제든 군주를 만들 수 있다.',
+      showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
         { onceKey: 'char-defer-hint' });
       hooks.save();
       render();
@@ -4391,12 +4564,14 @@ function onAction(action, target) {
     state.settings.sound = !state.settings.sound;
     hooks.onSoundChange(state.settings.sound);
     hooks.save();
-    openModal(settingsHtml(), 'settings');
+    if (currentModalKind === 'settings') openModal(settingsHtml(), 'settings');
+    else render();
   } else if (action === 'toggle-vibration') {
     state.settings.vibration = !state.settings.vibration;
     if (state.settings.vibration && navigator.vibrate) navigator.vibrate(40);
     hooks.save();
-    openModal(settingsHtml(), 'settings');
+    if (currentModalKind === 'settings') openModal(settingsHtml(), 'settings');
+    else render();
   } else if (action === 'export-save') {
     const code = exportSave(state);
     const textarea = el('export-code');
@@ -4600,7 +4775,7 @@ export function mount(initialState, gameData, gameHooks) {
         syncCharDraftName();
         state.characterDeferred = true;
         closeModal();
-        showBanner('☰ 메뉴 → 군주 만들기에서 언제든 군주를 만들 수 있다.',
+        showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
           { onceKey: 'char-defer-hint' });
         hooks.save();
         render();
@@ -4621,6 +4796,8 @@ export function replaceState(newState) {
   selectedCastleId = null;
   selectedUnitId = 'unit-1';
   generalSection = 'recruit';
+  moreSection = 'account';
+  tutorialStep = 0;
   mapFocus = false;
   mapZoomLevel = 1;
   centerMapOnNextRender = true;

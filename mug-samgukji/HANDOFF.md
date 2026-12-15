@@ -21,7 +21,7 @@
 - `assets/map.webp` — 양피지 고지도 이미지. 지우거나 경로를 바꾸지 마라.
 - `src/` — ES Modules. main, state, data, economy, war, ui, audio, combat, hero, meta, missions, portraits와 신규 모듈 text(한국어 조사 유틸), traits(군주 특성), strategy(성 지형·외교·야습), retention(출석·리더보드·친구 공유), ui-features(신규 기능 UI), ui-helpers(UI 공통 헬퍼), war-config(전쟁 정적 설정·난이도 곡선), monetization(보석·상점·광고 보상 준비), multiplayer(Firebase 멀티 준비·로컬 폴백).
 - `data/` — generals, troopTypes, fortresses, members JSON.
-- `tests/` — node로 돌리는 테스트 파일 15개(아래 검증 항목 참조).
+- `tests/` — node로 돌리는 테스트 파일 16개(아래 검증 항목 참조).
 - `FIREBASE_MULTIPLAYER.md` — Firebase 실시간 멀티 설계 문서(아직 실제 연결 없음).
 - `.github/workflows/mug-samgukji-tests.yml` — CI 워크플로(라이브 저장소 기준 `.github/workflows/`).
 - `manifest.webmanifest`, `icon.svg`, `sw.js` — PWA. 서비스 워커 캐시 버전이 있다.
@@ -34,10 +34,10 @@
 4. 한국어 UI. 폰 세로 한 화면(390×844 기준)에서 핵심 동선(징병·파견·뽑기)이 스크롤 없이 보여야 한다. 카드가 겹치거나 텍스트가 한 글자씩 떨어지면 안 된다. flex 행에서 텍스트 영역에 min-width: 0을 주면 찌그러진다. 텍스트 열 최소 폭을 보장하라.
 5. TODO, 생략, 미완성 코드 금지. 비밀키·개인정보를 코드에 넣지 마라.
 6. 수정 후 검증: JS 전체 `node --check`, JSON 파싱, tests/ 전부 실행, 병력 0 빈 상태에서 징병→파견까지 걸어보기.
-   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, unit-cap-reinforcement, virtual-playtest-fix (전부 `.test.mjs`).
+   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, more-tab, unit-cap-reinforcement, virtual-playtest-fix (전부 `.test.mjs`).
    - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-15 기준, STATE_VERSION 22, 캐시 v27)
+## 현재 시스템 요약 (2026-12-16 기준, STATE_VERSION 22, 캐시 v28)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -66,6 +66,7 @@
 - 부대 진형: 균형·돌격(공격 +10%·방어 -8%)·방진(방어 +10%·공격 -8%)·기동(행군 +12%·전투력 -3%). 출정 전에 고르고 행군·집결 중 변경 불가. AI는 기병 기동진만 사용해 장기 쏠림을 막는다.
 - 천하통일 엔드게임: 35성부터 30분 연합 견제(선두 성 우선 타겟, 불가침 유지). 견제 성공 보상은 캠페인당 최대 3회, 100%→60%→30% 체감 지급. 43성 통일 보상은 캠페인당 1회만 지급되며 재통일해도 다시 나오지 않는다. 통일 후 계속 통치/저항·새 판·도전 단계 조정 재도전 선택. 새 판은 병력 회수·성장 유지·지도 초기화와 함께 거점 이동·훈련·휴식 쿨다운을 0으로 리셋한다. 계속 통치는 2시간마다 배당.
 - 2026-12-15 가상 플레이테스트 반영(STATE_VERSION 22): 추천 성은 선택 부대 출발지에서 행군 가능한 성만 고르고 '먼저 칠 성'이 자기 자신을 가리키지 않는다. 부대 1개면 즉시 급행이 기본 primary이고 집결 진격은 '여러 부대 동시 도착용' 종속 버튼이다. 예상 전투력 판정에 보낼 병력과 합류 중 아군이 포함된다. 첫 파견 전 주간 이벤트 띠를 숨기고, 가이드는 2부대 등용·전멸 시 증원 안내까지 이어진다. 징병 대기열 표시 시간은 거점 25%·태세 보너스를 반영한다. 군주 만들기는 첫 파견 직후가 아니라 첫 점령 직후 권유하고 추천 이름이 미리 채워지며, 나중에 하기는 ☰ 메뉴 → 군주 만들기다. 일괄철수는 부대 바·성 패널 2곳만 있고 문구는 '머물던 성에 대기'다. 부대 칩 탭은 선택만, 위치 이동은 칩 안 📍 버튼이다. 성 패널에 목표 인원 스테퍼(±100·최대)와 진형 순환 버튼이 있다. 내 성·부대 위치 시트 성 행마다 태세 3버튼이 있고 성 상세 시트 태세 중복은 없으며, 영지 탭 '내 성 관리'로 위치 시트를 연다(편성은 지도에 남긴다). 보상 모두 받기는 메뉴·다음 목표 줄 2곳만, 내 정보 시트 군주 특성 중복 제거, 일괄 파견 징병 경고에서 지도 빠른 징병으로 바로 간다. 용어는 장수 확정 등용/랜덤 뽑기로 분리하고 상성은 '馬 기병 ▶ 弓 궁병 ▶ 扇 책사 ▶ 劍 보병'으로 한글을 병기한다. normalizeState는 tickCount보다 비정상적으로 큰 쿨다운을 잘라내 옛 세이브 잠금을 풀어준다.
+- 하단 탭은 지도·영지·수련·장수·장비·더보기 5개다. 더보기 탭에 계정 정보(군주·관직·명성·보석·기록 요약), 튜토리얼 다시 보기(6단계, 단계 상태는 틱 재렌더에도 유지), 설정(효과음·진동 토글과 세이브 관리 진입), 도움말(행군·징병·거점·진형·태세·외교·천하통일·재화 규칙 요약)이 있다. 우상단 ☰ 메뉴는 임무·출석·특성·외교·기록·위치·로그·상점 같은 빠른 이동만 맡고, 내 정보·설정·군주 만들기는 더보기 탭으로 옮겨 중복 진입을 없앴다(2026-12-16).
 - PWA: 홈 화면 설치, 오프라인 실행. 코드 파일은 네트워크 우선으로 받아 항상 최신이 적용된다.
 
 ## 배포 방법
