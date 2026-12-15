@@ -14,6 +14,10 @@ import {
   CHECKIN_REWARDS, checkinStatus, exportFriendSnapshot, weeklyLeaderboard,
 } from './retention.js';
 import { FACTION_INFO, FACTIONS, factionName } from './war-config.js';
+import {
+  adRewardStatus, GEM_PACKS, SHOP_ITEMS,
+} from './monetization.js';
+import { multiplayerStatus } from './multiplayer.js';
 import { TICK_SECONDS } from './war.js';
 
 // ---------- 6-2: 군주 특성 카드 ----------
@@ -112,7 +116,7 @@ export function diplomacySheetHtml(state, data, now) {
       '</div>';
   }).join('');
   return '<h2>🕊 외교 · 협정</h2>' +
-    '<p class="muted">3분마다 적 세력 사신이 30초 제한 휴전·동맹 제안을 보냅니다. ' +
+    '<p class="muted">6분마다 적 세력 사신이 30초 제한 휴전·동맹 제안을 보냅니다. ' +
     '협정 중에는 상대가 우리 성을 공격하지 않으며, 원하면 기습 배신으로 ' +
     '금과 사기를 얻을 수 있습니다.</p>' +
     diplomacyOfferBannerHtml(state, now) +
@@ -160,12 +164,12 @@ export function checkinSheetHtml(state, now) {
       '<span class="checkin-day">' + r.icon + ' ' + r.label + '</span>' +
       '<strong>금 ' + fmt(r.gold) + '</strong>' +
       '<span class="muted">군량 ' + fmt(r.grain) + ' · 명성 ' + fmt(r.fame) +
-      bonusText + '</span>' +
+      ' · 보석 ' + fmt(r.gems || 0) + bonusText + '</span>' +
       (done ? '<span class="checkin-mark">완료 ✓</span>' : '') +
       '</div>';
   }).join('');
   return '<h2>📅 7일 연속 접속 보상</h2>' +
-    '<p class="muted">매일 접속해 출석 보상을 받으세요. 5일차에는 장비, ' +
+    '<p class="muted">매일 접속해 출석 보상을 받으세요. 보석도 함께 드립니다. 5일차에는 장비, ' +
     '7일차에는 자기 세력 장수 복사본을 추가로 드립니다. (누적 ' +
     fmt(status.totalClaims) + '회 출석)</p>' +
     '<div class="checkin-grid">' + cells + '</div>' +
@@ -227,4 +231,57 @@ export function friendShareSheetHtml(state, data, now, friendSnapshot) {
     '<textarea id="friend-input-code" rows="2" placeholder="MUG1-... 친구 코드를 붙여넣으세요"></textarea>' +
     '<button data-action="inspect-friend-code">🔍 친구 현황 보기</button>' +
     friendCard;
+}
+
+// ---------- 수익화 준비: 상점·보석·광고 보상 ----------
+
+export function shopSheetHtml(state, now) {
+  const ad = adRewardStatus(state, now);
+  const mp = multiplayerStatus(state);
+  const packRows = GEM_PACKS.map((pack) =>
+    '<div class="shop-row"><div class="shop-main"><strong>💎 ' + pack.name +
+    '</strong><span class="muted">보석 ' + fmt(pack.gems) + '개 · ' +
+    pack.priceLabel + '</span></div>' +
+    '<button data-action="buy-gem-pack" data-id="' + pack.id +
+    '">결제 준비 중</button></div>').join('');
+  const itemRows = SHOP_ITEMS.map((item) => {
+    const lack = item.gemCost - (state.gems || 0);
+    return '<div class="shop-row"><div class="shop-main"><strong>' +
+      item.icon + ' ' + item.name + '</strong>' +
+      '<span class="muted">' + item.desc + '</span></div>' +
+      '<button class="primary shop-buy-btn" data-action="buy-shop-item" ' +
+      'data-id="' + item.id + '"' + (lack > 0 ? ' disabled' : '') +
+      '>💎 ' + fmt(item.gemCost) +
+      '<span class="btn-sub">' + (lack > 0
+        ? '보석 ' + fmt(lack) + ' 부족' : '보석으로 구매') +
+      '</span></button></div>';
+  }).join('');
+  return '<h2>🛒 상점 · 보석</h2>' +
+    '<p class="muted">보석은 뽑기에서 금 대신 쓰고 상점 물품을 사는 ' +
+    '프리미엄 재화입니다. 업적·시즌·출석·주간 이벤트와 광고 보상으로 ' +
+    '모을 수 있습니다.</p>' +
+    '<p class="shop-balance">보유 보석 <strong>💎 ' + fmt(state.gems || 0) +
+    '</strong> · 보유 금 <strong>' + fmt(state.gold) + '</strong></p>' +
+    '<section class="card shop-card"><div class="card-head">' +
+    '<span class="card-icon">📺</span><h2>광고 보상</h2>' +
+    '<span class="muted">오늘 ' + ad.used + '/' +
+    (ad.used + ad.remaining) + '회</span></div>' +
+    '<p class="muted">실제 광고 연결 전이라 지금은 바로 지급됩니다. ' +
+    '하루 ' + (ad.used + ad.remaining) + '회까지, 한 번에 보석 ' +
+    ad.rewardGems + '개를 받습니다.</p>' +
+    '<button class="primary" data-action="claim-ad-reward"' +
+    (ad.canClaim ? '' : ' disabled') + '>' +
+    (ad.canClaim
+      ? '📺 광고 보상 받기 · 보석 +' + ad.rewardGems
+      : '✓ 오늘 광고 보상 완료 · 내일 다시') + '</button></section>' +
+    '<section class="card shop-card"><div class="card-head">' +
+    '<span class="card-icon">💎</span><h2>보석 구매</h2>' +
+    '<span class="muted">결제 연결 준비 중</span></div>' +
+    '<p class="muted">실제 결제는 아직 연결되지 않았습니다. ' +
+    '준비되면 여기서 보석을 살 수 있습니다.</p>' + packRows + '</section>' +
+    '<section class="card shop-card"><div class="card-head">' +
+    '<span class="card-icon">🎁</span><h2>보석 상점</h2></div>' +
+    itemRows + '</section>' +
+    '<p class="muted">멀티플레이: ' + mp.label +
+    '. 연결 전에는 로컬 싱글로 그대로 플레이할 수 있습니다.</p>';
 }

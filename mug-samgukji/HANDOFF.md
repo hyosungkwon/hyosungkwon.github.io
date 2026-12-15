@@ -19,9 +19,10 @@
 - `index.html` — 진입점. styles.css와 src/main.js에 버전 쿼리(`?v=NN`)가 붙어 있다.
 - `styles.css` — 전체 스타일(약 71KB). 지도 이미지는 CSS base64 내장에서 `assets/map.webp` 파일로 분리됐다. 상대 경로로 참조하며, 서비스 워커 프리캐시에 포함돼 있다.
 - `assets/map.webp` — 양피지 고지도 이미지. 지우거나 경로를 바꾸지 마라.
-- `src/` — ES Modules. main, state, data, economy, war, ui, audio, combat, hero, meta, missions, portraits와 신규 모듈 text(한국어 조사 유틸), traits(군주 특성), strategy(성 지형·외교·야습), retention(출석·리더보드·친구 공유), ui-features(신규 기능 UI), ui-helpers(UI 공통 헬퍼), war-config(전쟁 정적 설정·난이도 곡선).
+- `src/` — ES Modules. main, state, data, economy, war, ui, audio, combat, hero, meta, missions, portraits와 신규 모듈 text(한국어 조사 유틸), traits(군주 특성), strategy(성 지형·외교·야습), retention(출석·리더보드·친구 공유), ui-features(신규 기능 UI), ui-helpers(UI 공통 헬퍼), war-config(전쟁 정적 설정·난이도 곡선), monetization(보석·상점·광고 보상 준비), multiplayer(Firebase 멀티 준비·로컬 폴백).
 - `data/` — generals, troopTypes, fortresses, members JSON.
-- `tests/` — node로 돌리는 테스트 파일 11개(아래 검증 항목 참조).
+- `tests/` — node로 돌리는 테스트 파일 13개(아래 검증 항목 참조).
+- `FIREBASE_MULTIPLAYER.md` — Firebase 실시간 멀티 설계 문서(아직 실제 연결 없음).
 - `.github/workflows/mug-samgukji-tests.yml` — CI 워크플로(라이브 저장소 기준 `.github/workflows/`).
 - `manifest.webmanifest`, `icon.svg`, `sw.js` — PWA. 서비스 워커 캐시 버전이 있다.
 
@@ -33,10 +34,10 @@
 4. 한국어 UI. 폰 세로 한 화면(390×844 기준)에서 핵심 동선(징병·파견·뽑기)이 스크롤 없이 보여야 한다. 카드가 겹치거나 텍스트가 한 글자씩 떨어지면 안 된다. flex 행에서 텍스트 영역에 min-width: 0을 주면 찌그러진다. 텍스트 열 최소 폭을 보장하라.
 5. TODO, 생략, 미완성 코드 금지. 비밀키·개인정보를 코드에 넣지 마라.
 6. 수정 후 검증: JS 전체 `node --check`, JSON 파싱, tests/ 전부 실행, 병력 0 빈 상태에서 징병→파견까지 걸어보기.
-   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, troop-accounting, ui-playtest-fix, unit-cap-reinforcement (전부 `.test.mjs`).
+   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, troop-accounting, ui-playtest-fix, unit-cap-reinforcement (전부 `.test.mjs`).
    - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-15 기준, STATE_VERSION 19, 캐시 v23)
+## 현재 시스템 요약 (2026-12-15 기준, STATE_VERSION 20, 캐시 v24)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -59,6 +60,8 @@
 - 출석: 7일 연속 접속 보상. 주간 리더보드(로컬 AI 라이벌 기준, 서버 확장 가능한 스냅샷 구조). 친구 코드로 읽기 전용 세이브 스냅샷 공유·열람(src/retention.js).
 - 한국어 조사: src/text.js 유틸로 받침·ㄹ 예외·숫자까지 판정한다. 조사 하드코딩('성도으로' 같은 오류) 금지, 반드시 이 유틸을 써라.
 - 피클 라이브 점검 P1 4건(밝은 패널 대비, 조사 하드코딩, 지도 캔버스 크기, 행군 라벨 넘침)은 2026-12-14 수정 완료. 지도는 aspect-ratio 8/5.4로 390px 폭에서 높이 약 240px이다. 되돌리지 마라.
+- 보석(프리미엄 재화): 시작·옛 세이브 마이그레이션 시 30개 지급. 업적·시즌 목표·출석·임무 전부 완료·주간 이벤트 보상과 광고 보상(하루 3회, 회당 3개, 실제 광고 SDK 없이 흐름만 준비)으로 모은다. 장비 뽑기 보석 1회 8·10회 72, 장수 뽑기 보석 1회 10·10회 90으로 금과 골라 결제한다. 상점(메뉴 → 상점·보석)에서 보석으로 금·군량 상자를 살 수 있고, 보석 구매 상품은 '결제 연결 준비 중'으로 실제 결제는 연결되지 않았다(src/monetization.js).
+- Firebase 멀티 준비: 설계는 FIREBASE_MULTIPLAYER.md, 코드 자리는 src/multiplayer.js. 설정이 비어 있으면 항상 로컬 싱글 폴백이며 실제 프로젝트 연결·키 입력은 하지 않았다.
 - PWA: 홈 화면 설치, 오프라인 실행. 코드 파일은 네트워크 우선으로 받아 항상 최신이 적용된다.
 
 ## 배포 방법
@@ -79,6 +82,6 @@
 
 ## 다음 후보 (미결정)
 
-- Firebase 실시간 멀티플레이 (계정·방 방식 결정 필요, 천천히 하기로 함)
-- 수익화 (뽑기 재화 분리, 광고·결제)
+- Firebase 실시간 멀티 실제 연결 (설계 완료, 프로젝트 생성·SDK 도입 방식 결정 필요)
+- 실제 결제·광고 SDK 연결 (보석 상품·광고 보상 자리는 준비 완료)
 - 콘텐츠 추가, 밸런스 조정은 사용자 피드백 기준

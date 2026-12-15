@@ -182,6 +182,7 @@ export function weeklyEventReward(state, event) {
     gold: definition.reward.gold + difficulty.rank * 500,
     grain: definition.reward.grain + difficulty.rank * 150,
     fame: definition.reward.fame + difficulty.rank * 40,
+    gems: 12 + difficulty.rank * 2,
   };
 }
 
@@ -2784,6 +2785,7 @@ function processWeeklyEventBattle(state, data, events, quiet) {
   const reward = weeklyEventReward(state, event);
   const fame = fameGain(state, reward.fame);
   state.gold += reward.gold;
+  state.gems = (state.gems || 0) + (reward.gems || 0);
   state.grain += reward.grain;
   state.fame += fame;
   state.winStreak = Math.min(99, (state.winStreak || 0) + 1);
@@ -2797,11 +2799,13 @@ function processWeeklyEventBattle(state, data, events, quiet) {
   pushLog(state, events,
     definition.icon + ' ' + definition.name + ' 토벌 완료! 금 +' +
     fmt(reward.gold) + ' · 군량 +' + fmt(reward.grain) + ' · 명성 +' +
-    fmt(fame) + ' · 장비와 장수 복사본도 전리품으로 얻었다.', true);
+    fmt(fame) + ' · 보석 +' + fmt(reward.gems) +
+    ' · 장비와 장수 복사본도 전리품으로 얻었다.', true);
   events.push({
     type: 'banner',
     text: definition.name + ' 토벌 완료! 금 +' + fmt(reward.gold) +
-      ' · 군량 +' + fmt(reward.grain) + ' · 명성 +' + fmt(fame),
+      ' · 군량 +' + fmt(reward.grain) + ' · 명성 +' + fmt(fame) +
+      ' · 보석 +' + fmt(reward.gems),
   });
   events.push({ type: 'sound', name: 'victory' });
   events.push({

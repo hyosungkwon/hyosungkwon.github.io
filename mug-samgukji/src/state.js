@@ -1,4 +1,7 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
+// version 20부터 프리미엄 재화 보석(gems)과 수익화 준비 상태
+// (monetization: 광고 보상 횟수·상점 구매 수), 멀티 준비 상태
+// (multiplayer: 로컬 폴백 기본)를 담는다. 옛 세이브에는 시작 보석을 준다.
 // 세이브 키는 mug_samgukji_v1 그대로 쓴다. version 18부터 거점
 // (baseCastleId·baseMoveCooldownUntilTick)과 징병 도시 고정
 // (recruitCastleId, null이면 거점을 따라감), 멸망 세력 기록
@@ -43,10 +46,16 @@ import {
 import { subjectParticle, topicParticle } from './text.js';
 import { emptyRulerTraits, normalizeRulerTraits, traitEffects } from './traits.js';
 import { emptyCheckin, normalizeCheckin } from './retention.js';
+import {
+  emptyMonetization, EQUIPMENT_GACHA_GEM_COST,
+  EQUIPMENT_GACHA_GEM_TEN_COST, GENERAL_GACHA_GEM_COST,
+  GENERAL_GACHA_GEM_TEN_COST, normalizeMonetization, STARTING_GEMS,
+} from './monetization.js';
+import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 19;
+export const STATE_VERSION = 20;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -143,6 +152,7 @@ export function createNewState(data, now, factionId) {
     version: STATE_VERSION,
     playerFaction,
     gold: 6000,
+    gems: STARTING_GEMS, // 프리미엄 재화. 뽑기·상점에서 금 대신 쓴다
     grain: 1800,
     fame: 0,
     troops: 700,
@@ -154,6 +164,8 @@ export function createNewState(data, now, factionId) {
     characterDeferred: false, // '나중에 하기'를 고르면 자동 안내를 다시 띄우지 않는다
     rulerTraits: emptyRulerTraits(), // 관직별 2택 1 군주 특성·시즌 특성 포인트
     checkin: emptyCheckin(), // 7일 연속 접속 보상 기록
+    monetization: emptyMonetization(), // 광고 보상 횟수·상점 구매 수
+    multiplayer: emptyMultiplayer(), // 멀티 준비 상태 (기본 로컬 폴백)
     roster: [],
     training: null,
     equipment: [
@@ -227,6 +239,8 @@ export function normalizeState(raw, data, now) {
   const s = Object.assign({}, base, raw);
   s.playerFaction = factionId;
   s.gold = num(raw.gold, base.gold);
+  // 보석이 없던 옛 세이브에는 시작 보석을 한 번 준다.
+  s.gems = Math.floor(num(raw.gems, STARTING_GEMS));
   s.grain = num(raw.grain, base.grain);
   s.fame = num(raw.fame, base.fame);
   s.rank = Math.min(RANKS.length - 1, Math.floor(num(raw.rank, 0)));
@@ -247,6 +261,8 @@ export function normalizeState(raw, data, now) {
   s.characterDeferred = Boolean(raw.characterDeferred);
   s.rulerTraits = normalizeRulerTraits(raw.rulerTraits);
   s.checkin = normalizeCheckin(raw.checkin);
+  s.monetization = normalizeMonetization(raw.monetization);
+  s.multiplayer = normalizeMultiplayer(raw.multiplayer);
   // 장수단: 아는 장수만 남기고, 중복 기록은 copies로 합쳐 쌓는다.
   // 주장수와 같은 장수가 장수단에 있으면 주장수 copies에 더한다.
   const rosterById = new Map();
@@ -1042,16 +1058,25 @@ function rollGachaRarity(rng) {
   return 'legend';
 }
 
-// 장비 뽑기. 1회 800금, 10회 7,200금(10% 할인). 영웅 이상은 30회,
-// 전설은 80회 안에 확정이고 10회 뽑기는 희귀 이상 1개를 보장한다.
-export function drawEquipmentGacha(state, count, rng) {
+// 장비 뽑기. 금 1회 800·10회 7,200, 보석 1회 8·10회 72. 영웅 이상은
+// 30회, 전설은 80회 안에 확정이고 10회 뽑기는 희귀 이상 1개를 보장한다.
+// currency가 'gems'면 보석으로, 그 외에는 금으로 결제한다.
+export function drawEquipmentGacha(state, count, rng, currency) {
   if (![1, 10].includes(count)) return { ok: false, error: '뽑기 횟수가 잘못됐다.' };
-  const cost = count === 10 ? EQUIPMENT_GACHA_TEN_COST : EQUIPMENT_GACHA_COST;
-  if (state.gold < cost) {
-    return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+  const useGems = currency === 'gems';
+  const cost = useGems
+    ? (count === 10 ? EQUIPMENT_GACHA_GEM_TEN_COST : EQUIPMENT_GACHA_GEM_COST)
+    : (count === 10 ? EQUIPMENT_GACHA_TEN_COST : EQUIPMENT_GACHA_COST);
+  const balance = useGems ? (state.gems || 0) : state.gold;
+  if (balance < cost) {
+    return {
+      ok: false,
+      error: (useGems ? '보석이 ' : '금이 ') +
+        Math.ceil(cost - balance) + ' 부족하다.',
+    };
   }
   if (!state.gacha) state.gacha = { pityEpic: 0, pityLegend: 0, totalDraws: 0 };
-  state.gold -= cost;
+  if (useGems) state.gems -= cost; else state.gold -= cost;
   const results = [];
   for (let i = 0; i < count; i += 1) {
     let rarity = rollGachaRarity(rng);
@@ -1092,7 +1117,10 @@ export function drawEquipmentGacha(state, count, rng) {
   recordMetaEvent(state, 'gacha', count);
   pushHomeLog(state, '장비 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.item.rarity] + ' ' + best.item.name + '이다.');
-  return { ok: true, cost, results, gacha: state.gacha };
+  return {
+    ok: true, cost, currency: useGems ? 'gems' : 'gold', results,
+    gacha: state.gacha,
+  };
 }
 
 // ---------- 장수 뽑기 ----------
@@ -1132,20 +1160,29 @@ function rollGeneralGachaRarity(pool, rng) {
   return present[present.length - 1];
 }
 
-// 장수 뽑기. 1회 1,000금, 10회 9,000금(10% 할인). 풀에 영웅이 있으면
-// 영웅 이상이 30회 안에 확정이고, 10회 뽑기는 희귀 이상 1명을 보장한다.
-export function drawGeneralGacha(state, data, count, rng) {
+// 장수 뽑기. 금 1회 1,000·10회 9,000, 보석 1회 10·10회 90. 풀에
+// 영웅이 있으면 영웅 이상이 30회 안에 확정이고, 10회 뽑기는 희귀 이상
+// 1명을 보장한다. currency가 'gems'면 보석으로 결제한다.
+export function drawGeneralGacha(state, data, count, rng, currency) {
   if (![1, 10].includes(count)) return { ok: false, error: '뽑기 횟수가 잘못됐다.' };
   const pool = generalGachaPool(state, data);
   if (pool.length === 0) return { ok: false, error: '뽑을 장수가 없다.' };
-  const cost = count === 10 ? GENERAL_GACHA_TEN_COST : GENERAL_GACHA_COST;
-  if (state.gold < cost) {
-    return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+  const useGems = currency === 'gems';
+  const cost = useGems
+    ? (count === 10 ? GENERAL_GACHA_GEM_TEN_COST : GENERAL_GACHA_GEM_COST)
+    : (count === 10 ? GENERAL_GACHA_TEN_COST : GENERAL_GACHA_COST);
+  const balance = useGems ? (state.gems || 0) : state.gold;
+  if (balance < cost) {
+    return {
+      ok: false,
+      error: (useGems ? '보석이 ' : '금이 ') +
+        Math.ceil(cost - balance) + ' 부족하다.',
+    };
   }
   if (!state.generalGacha) state.generalGacha = { pityEpic: 0, totalDraws: 0 };
   const hasEpic = pool.some((g) => g.rarity === 'epic' || g.rarity === 'legend');
   const hasRare = pool.some((g) => g.rarity !== 'common');
-  state.gold -= cost;
+  if (useGems) state.gems -= cost; else state.gold -= cost;
   const results = [];
   for (let i = 0; i < count; i += 1) {
     let rarity = rollGeneralGachaRarity(pool, rng);
@@ -1181,5 +1218,8 @@ export function drawGeneralGacha(state, data, count, rng) {
   recordMetaEvent(state, 'generalGacha', count);
   pushHomeLog(state, '장수 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.general.rarity] + ' ' + best.general.name + '이다.');
-  return { ok: true, cost, results, generalGacha: state.generalGacha };
+  return {
+    ok: true, cost, currency: useGems ? 'gems' : 'gold', results,
+    generalGacha: state.generalGacha,
+  };
 }

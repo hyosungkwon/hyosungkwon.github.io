@@ -24,7 +24,7 @@ export const MISSIONS = [
   { id: 'upgrade', name: '시설 레벨업 1회', goal: 1, reward: { gold: 1000 } },
   { id: 'defend', name: '성 방어 성공 1회', goal: 1, reward: { gold: 800, fame: 80, grain: 300 } },
 ];
-export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000 };
+export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000, gems: 2 };
 
 // 주간 임무는 월요일 자정에 초기화된다.
 export function weekKey(now) {
@@ -46,7 +46,7 @@ export const WEEKLY_MISSIONS = [
   { id: 'recruit', name: '징병 10회', goal: 10, reward: { gold: 4000, grain: 3000 } },
   { id: 'upgrade', name: '시설 레벨업 3회', goal: 3, reward: { gold: 7000 } },
 ];
-export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000 };
+export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000, gems: 10 };
 
 export function ensureWeekly(state, now) {
   if (!state.weekly || state.weekly.week !== weekKey(now)) {
@@ -110,6 +110,7 @@ export function claimableCount(state) {
 function grantReward(state, reward) {
   const actual = Object.assign({}, reward);
   if (actual.gold) state.gold += actual.gold;
+  if (actual.gems) state.gems = (state.gems || 0) + actual.gems;
   if (actual.grain) state.grain += actual.grain;
   if (actual.fame) {
     actual.fame = fameGain(state, actual.fame);
@@ -126,6 +127,7 @@ export function rewardText(reward, state) {
   const fame = reward.fame && state ? fameGain(state, reward.fame) : reward.fame;
   const parts = [];
   if (reward.gold) parts.push('금 +' + reward.gold.toLocaleString('ko-KR'));
+  if (reward.gems) parts.push('보석 +' + reward.gems.toLocaleString('ko-KR'));
   if (reward.grain) parts.push('군량 +' + reward.grain.toLocaleString('ko-KR'));
   if (fame) parts.push('명성 +' + fame.toLocaleString('ko-KR'));
   if (reward.troops) parts.push('병력 +' + reward.troops.toLocaleString('ko-KR'));

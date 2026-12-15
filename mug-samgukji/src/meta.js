@@ -11,44 +11,44 @@ export const SEASON_MS = SEASON_DAYS * 24 * 60 * 60 * 1000;
 const HISTORY_LIMIT = 12;
 
 export const SEASON_GOALS = [
-  { id: 'captures', name: '세력 성 점령 5회', goal: 5, reward: { gold: 6000, fame: 300 } },
-  { id: 'defenses', name: '방어 성공 5회', goal: 5, reward: { gold: 5000, grain: 2000 } },
-  { id: 'kills', name: '전공 격파 3,000명', goal: 3000, reward: { gold: 6000, fame: 400 } },
-  { id: 'dispatch', name: '병력 파견 30회', goal: 30, reward: { gold: 4000, grain: 2000 } },
-  { id: 'peakFame', name: '명성 보유 3,000 달성', goal: 3000, reward: { gold: 8000, fame: 500 } },
-  { id: 'peakCastles', name: '보유 성 12곳 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500 } },
+  { id: 'captures', name: '세력 성 점령 5회', goal: 5, reward: { gold: 6000, fame: 300, gems: 5 } },
+  { id: 'defenses', name: '방어 성공 5회', goal: 5, reward: { gold: 5000, grain: 2000, gems: 5 } },
+  { id: 'kills', name: '전공 격파 3,000명', goal: 3000, reward: { gold: 6000, fame: 400, gems: 5 } },
+  { id: 'dispatch', name: '병력 파견 30회', goal: 30, reward: { gold: 4000, grain: 2000, gems: 3 } },
+  { id: 'peakFame', name: '명성 보유 3,000 달성', goal: 3000, reward: { gold: 8000, fame: 500, gems: 8 } },
+  { id: 'peakCastles', name: '보유 성 12곳 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500, gems: 10 } },
 ];
 // 목표를 전부 마치면 시즌 종료 정산 때 추가로 준다.
-export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000 };
+export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000, gems: 20 };
 
 // progressKey: stats의 어느 값을 진행도로 볼지. rank는 최고 관직 지수,
 // peakCastles·bestStreak는 최고 기록을 그대로 쓴다.
 export const ACHIEVEMENTS = [
-  { id: 'capture-1', name: '첫 점령', desc: '세력 성 점령 1회', key: 'captures', goal: 1, reward: { gold: 1000 } },
-  { id: 'capture-10', name: '공성 전문가', desc: '세력 성 점령 10회', key: 'captures', goal: 10, reward: { gold: 5000, fame: 200 } },
-  { id: 'capture-30', name: '백전의 장수', desc: '세력 성 점령 30회', key: 'captures', goal: 30, reward: { gold: 15000, fame: 600 } },
-  { id: 'capture-100', name: '천하를 흔드는 깃발', desc: '세력 성 점령 100회', key: 'captures', goal: 100, reward: { gold: 40000, fame: 2000 } },
-  { id: 'defend-1', name: '첫 수성', desc: '방어 성공 1회', key: 'defenses', goal: 1, reward: { gold: 1000 } },
-  { id: 'defend-10', name: '철벽 수비', desc: '방어 성공 10회', key: 'defenses', goal: 10, reward: { gold: 5000, grain: 2000 } },
-  { id: 'defend-30', name: '난공불락', desc: '방어 성공 30회', key: 'defenses', goal: 30, reward: { gold: 15000, fame: 600 } },
-  { id: 'kills-1000', name: '전공의 시작', desc: '누적 격파 1,000명', key: 'kills', goal: 1000, reward: { gold: 3000 } },
-  { id: 'kills-10000', name: '전장의 전설', desc: '누적 격파 10,000명', key: 'kills', goal: 10000, reward: { gold: 20000, fame: 1000 } },
-  { id: 'dispatch-50', name: '부지런한 지휘관', desc: '병력 파견 50회', key: 'dispatch', goal: 50, reward: { gold: 5000, grain: 2000 } },
-  { id: 'gacha-10', name: '뽑기의 맛', desc: '장비·장수 뽑기 합계 10회', key: 'gachaTotal', goal: 10, reward: { gold: 2000 } },
-  { id: 'gacha-50', name: '뽑기 장인', desc: '장비·장수 뽑기 합계 50회', key: 'gachaTotal', goal: 50, reward: { gold: 10000, fame: 300 } },
-  { id: 'star-1', name: '별의 시작', desc: '장수 별 올리기 1회', key: 'starUps', goal: 1, reward: { gold: 2000 } },
-  { id: 'star-5', name: '별을 모으는 자', desc: '장수 별 올리기 5회', key: 'starUps', goal: 5, reward: { gold: 10000, fame: 400 } },
-  { id: 'break-1', name: '첫 돌파', desc: '장비 돌파 1회', key: 'breakthroughs', goal: 1, reward: { gold: 2000 } },
-  { id: 'break-3', name: '명검의 주인', desc: '장비 돌파 3회', key: 'breakthroughs', goal: 3, reward: { gold: 8000, fame: 300 } },
-  { id: 'rank-3', name: '태수의 자리에', desc: '관직 태수 도달', key: 'peakRank', goal: 3, reward: { gold: 5000, fame: 300 } },
-  { id: 'rank-7', name: '주군의 자리에', desc: '관직 주군 도달', key: 'peakRank', goal: 7, reward: { gold: 30000, fame: 2000 } },
-  { id: 'castles-10', name: '열 성의 주인', desc: '보유 성 10곳 달성', key: 'peakCastles', goal: 10, reward: { gold: 8000, grain: 3000 } },
-  { id: 'castles-20', name: '절반의 천하', desc: '보유 성 20곳 달성', key: 'peakCastles', goal: 20, reward: { gold: 20000, fame: 1000 } },
-  { id: 'castles-43', name: '천하통일', desc: '보유 성 43곳 달성', key: 'peakCastles', goal: 43, reward: { gold: 100000, fame: 5000 } },
-  { id: 'streak-5', name: '5연승', desc: '전쟁 5연승 달성', key: 'bestStreak', goal: 5, reward: { gold: 4000 } },
-  { id: 'streak-10', name: '10연승', desc: '전쟁 10연승 달성', key: 'bestStreak', goal: 10, reward: { gold: 12000, fame: 500 } },
-  { id: 'event-1', name: '첫 토벌', desc: '주간 이벤트 토벌 1회', key: 'eventWins', goal: 1, reward: { gold: 3000, fame: 200 } },
-  { id: 'event-4', name: '토벌 전문가', desc: '주간 이벤트 토벌 4회', key: 'eventWins', goal: 4, reward: { gold: 12000, fame: 600 } },
+  { id: 'capture-1', name: '첫 점령', desc: '세력 성 점령 1회', key: 'captures', goal: 1, reward: { gold: 1000, gems: 3 } },
+  { id: 'capture-10', name: '공성 전문가', desc: '세력 성 점령 10회', key: 'captures', goal: 10, reward: { gold: 5000, fame: 200, gems: 10 } },
+  { id: 'capture-30', name: '백전의 장수', desc: '세력 성 점령 30회', key: 'captures', goal: 30, reward: { gold: 15000, fame: 600, gems: 20 } },
+  { id: 'capture-100', name: '천하를 흔드는 깃발', desc: '세력 성 점령 100회', key: 'captures', goal: 100, reward: { gold: 40000, fame: 2000, gems: 50 } },
+  { id: 'defend-1', name: '첫 수성', desc: '방어 성공 1회', key: 'defenses', goal: 1, reward: { gold: 1000, gems: 3 } },
+  { id: 'defend-10', name: '철벽 수비', desc: '방어 성공 10회', key: 'defenses', goal: 10, reward: { gold: 5000, grain: 2000, gems: 10 } },
+  { id: 'defend-30', name: '난공불락', desc: '방어 성공 30회', key: 'defenses', goal: 30, reward: { gold: 15000, fame: 600, gems: 20 } },
+  { id: 'kills-1000', name: '전공의 시작', desc: '누적 격파 1,000명', key: 'kills', goal: 1000, reward: { gold: 3000, gems: 5 } },
+  { id: 'kills-10000', name: '전장의 전설', desc: '누적 격파 10,000명', key: 'kills', goal: 10000, reward: { gold: 20000, fame: 1000, gems: 30 } },
+  { id: 'dispatch-50', name: '부지런한 지휘관', desc: '병력 파견 50회', key: 'dispatch', goal: 50, reward: { gold: 5000, grain: 2000, gems: 10 } },
+  { id: 'gacha-10', name: '뽑기의 맛', desc: '장비·장수 뽑기 합계 10회', key: 'gachaTotal', goal: 10, reward: { gold: 2000, gems: 5 } },
+  { id: 'gacha-50', name: '뽑기 장인', desc: '장비·장수 뽑기 합계 50회', key: 'gachaTotal', goal: 50, reward: { gold: 10000, fame: 300, gems: 15 } },
+  { id: 'star-1', name: '별의 시작', desc: '장수 별 올리기 1회', key: 'starUps', goal: 1, reward: { gold: 2000, gems: 5 } },
+  { id: 'star-5', name: '별을 모으는 자', desc: '장수 별 올리기 5회', key: 'starUps', goal: 5, reward: { gold: 10000, fame: 400, gems: 15 } },
+  { id: 'break-1', name: '첫 돌파', desc: '장비 돌파 1회', key: 'breakthroughs', goal: 1, reward: { gold: 2000, gems: 5 } },
+  { id: 'break-3', name: '명검의 주인', desc: '장비 돌파 3회', key: 'breakthroughs', goal: 3, reward: { gold: 8000, fame: 300, gems: 12 } },
+  { id: 'rank-3', name: '태수의 자리에', desc: '관직 태수 도달', key: 'peakRank', goal: 3, reward: { gold: 5000, fame: 300, gems: 10 } },
+  { id: 'rank-7', name: '주군의 자리에', desc: '관직 주군 도달', key: 'peakRank', goal: 7, reward: { gold: 30000, fame: 2000, gems: 50 } },
+  { id: 'castles-10', name: '열 성의 주인', desc: '보유 성 10곳 달성', key: 'peakCastles', goal: 10, reward: { gold: 8000, grain: 3000, gems: 15 } },
+  { id: 'castles-20', name: '절반의 천하', desc: '보유 성 20곳 달성', key: 'peakCastles', goal: 20, reward: { gold: 20000, fame: 1000, gems: 30 } },
+  { id: 'castles-43', name: '천하통일', desc: '보유 성 43곳 달성', key: 'peakCastles', goal: 43, reward: { gold: 100000, fame: 5000, gems: 100 } },
+  { id: 'streak-5', name: '5연승', desc: '전쟁 5연승 달성', key: 'bestStreak', goal: 5, reward: { gold: 4000, gems: 8 } },
+  { id: 'streak-10', name: '10연승', desc: '전쟁 10연승 달성', key: 'bestStreak', goal: 10, reward: { gold: 12000, fame: 500, gems: 20 } },
+  { id: 'event-1', name: '첫 토벌', desc: '주간 이벤트 토벌 1회', key: 'eventWins', goal: 1, reward: { gold: 3000, fame: 200, gems: 5 } },
+  { id: 'event-4', name: '토벌 전문가', desc: '주간 이벤트 토벌 4회', key: 'eventWins', goal: 4, reward: { gold: 12000, fame: 600, gems: 15 } },
 ];
 
 const STAT_KEYS = [
@@ -146,6 +146,7 @@ export function normalizeMeta(raw, now, seed) {
       peakCastles: Math.floor(num(h.peakCastles, 0)),
       goalsDone: Math.floor(num(h.goalsDone, 0)),
       rewardGold: Math.floor(num(h.rewardGold, 0)),
+      rewardGems: Math.floor(num(h.rewardGems, 0)),
     }));
   meta.stats = emptyStats(raw.stats && typeof raw.stats === 'object' ? raw.stats : seed);
   meta.achievementsClaimed =
@@ -164,6 +165,7 @@ export function ensureMeta(state, now) {
 function grantReward(state, reward) {
   const actual = Object.assign({}, reward);
   if (actual.gold) state.gold += actual.gold;
+  if (actual.gems) state.gems = (state.gems || 0) + actual.gems;
   if (actual.grain) state.grain += actual.grain;
   if (actual.fame) {
     actual.fame = fameGain(state, actual.fame);
@@ -210,25 +212,25 @@ export function ensureSeason(state, now) {
   while (now >= meta.season.endsAt && guard < 60) {
     guard += 1;
     const season = meta.season;
-    const reward = { gold: 0, grain: 0, fame: 0 };
+    const reward = { gold: 0, grain: 0, fame: 0, gems: 0 };
     let goalsDone = 0;
     for (const goal of SEASON_GOALS) {
       if ((season.progress[goal.id] || 0) >= goal.goal) {
         goalsDone += 1;
         if (!season.claimed[goal.id]) {
           season.claimed[goal.id] = true;
-          for (const key of ['gold', 'grain', 'fame']) {
+          for (const key of ['gold', 'grain', 'fame', 'gems']) {
             reward[key] += goal.reward[key] || 0;
           }
         }
       }
     }
     if (goalsDone === SEASON_GOALS.length) {
-      for (const key of ['gold', 'grain', 'fame']) {
+      for (const key of ['gold', 'grain', 'fame', 'gems']) {
         reward[key] += SEASON_ALL_CLEAR_REWARD[key] || 0;
       }
     }
-    const actual = (reward.gold || reward.grain || reward.fame)
+    const actual = (reward.gold || reward.grain || reward.fame || reward.gems)
       ? grantReward(state, reward) : reward;
     // 시즌 목표 3개 이상 달성 시 영구 군주 특성 포인트 +1 지급 (시즌↔영구 성장 연결).
     const traitPointsEarned = goalsDone >= 3 ? awardSeasonTraitPoints(state, 1) : 0;
@@ -241,6 +243,7 @@ export function ensureSeason(state, now) {
       peakCastles: season.progress.peakCastles || 0,
       goalsDone,
       rewardGold: actual.gold || 0,
+      rewardGems: actual.gems || 0,
       traitPointsEarned,
     };
     meta.seasonHistory.push(record);

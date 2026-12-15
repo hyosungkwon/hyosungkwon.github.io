@@ -79,8 +79,13 @@ import {
 import {
   battleTacticsHtml, castleTerrainLineHtml, checkinSheetHtml,
   diplomacyOfferBannerHtml, diplomacySheetHtml, friendShareSheetHtml,
-  leaderboardCardHtml, traitsCardHtml,
+  leaderboardCardHtml, shopSheetHtml, traitsCardHtml,
 } from './ui-features.js';
+import {
+  buyGemPack, buyShopItem, claimAdReward,
+  EQUIPMENT_GACHA_GEM_COST, EQUIPMENT_GACHA_GEM_TEN_COST,
+  GENERAL_GACHA_GEM_COST, GENERAL_GACHA_GEM_TEN_COST,
+} from './monetization.js';
 
 const STAT_NAMES = { force: '무력', wits: '지력', leadership: '통솔' };
 const TIER_NAMES = { small: '소성', medium: '중성', large: '대성', capital: '도성' };
@@ -201,7 +206,8 @@ function weeklyEventStripHtml() {
       ? '토벌 완료 · 다음 월요일 새 이벤트'
       : '이벤트 부대 ' + fmt(event.troops) + '/' + fmt(event.maxTroops) +
         '명 · ' + weeklyEventRemainingText(event, Date.now()) +
-        ' · 보상 금 ' + fmt(reward.gold) + ' + 장비·장수 복사본') +
+        ' · 보상 금 ' + fmt(reward.gold) + ' · 보석 ' + fmt(reward.gems) +
+        ' + 장비·장수 복사본') +
     '</span><span class="event-gauge"><span style="width:' + pct +
     '%"></span></span></button>';
 }
@@ -220,7 +226,8 @@ function weeklyEventPanelHtml(fortress) {
       ? ' · 토벌 완료'
       : ' · 내 부대를 이 성으로 보내면 자동 토벌 · 보상 금 ' +
         fmt(reward.gold) + ' · 군량 ' + fmt(reward.grain) + ' · 명성 ' +
-        fmt(reward.fame) + ' + 장비·장수 복사본') + '</p>';
+        fmt(reward.fame) + ' · 보석 ' + fmt(reward.gems) +
+        ' + 장비·장수 복사본') + '</p>';
 }
 
 export function showBanner(text, opts) {
@@ -270,6 +277,8 @@ function totalClaimable() {
 export function updateHeader() {
   settleReserveTroops(state);
   el('res-gold').textContent = fmt(state.gold);
+  const gemsEl = el('res-gems');
+  if (gemsEl) gemsEl.textContent = fmt(state.gems || 0);
   el('res-grain').textContent = fmt(state.grain);
   el('res-fame').textContent = fmt(state.fame);
   el('res-troops').textContent = fmt(state.troops) + '/' + fmt(troopCap(state));
@@ -311,7 +320,7 @@ function updateMissionBadge() {
 }
 
 function claimAllRewards() {
-  const total = { gold: 0, grain: 0, fame: 0, troops: 0 };
+  const total = { gold: 0, gems: 0, grain: 0, fame: 0, troops: 0 };
   let count = 0;
   const collect = (result) => {
     if (!result || !result.ok) return false;
@@ -2365,6 +2374,8 @@ function menuHtml() {
     item('info', '🎖', '내 정보·관직', '군주·주장수·승급', '') +
     item('locations', '📍', '내 성·부대 위치', '거점과 부대 실제 위치', '') +
     item('log', '⚔', '로그·채팅', '전투 소식과 세력 대화', '') +
+    item('shop', '🛒', '상점·보석', '보석 💎 ' + fmt(state.gems || 0) +
+      ' · 광고 보상·상점', '') +
     '<button class="menu-item" data-action="open-settings">' +
     '<span class="menu-icon">⚙️</span><span class="menu-main"><strong>설정</strong>' +
     '<span class="btn-sub">효과음·진동·세이브</span></span></button>' +
@@ -2391,6 +2402,7 @@ function sheetHtml() {
   else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml() + traitsCardHtml(state);
   else if (openSheet === 'castle') content = castleDetailHtml();
   else if (openSheet === 'bulk') content = bulkSheetHtml();
+  else if (openSheet === 'shop') content = shopSheetHtml(state, Date.now());
   return '<div class="sheet-overlay" data-action="close-sheet">' +
     '<div class="sheet" role="dialog">' +
     '<button class="sheet-close" data-action="close-sheet" data-close="1" aria-label="닫기">✕ 닫기</button>' +
@@ -2727,12 +2739,16 @@ function generalGachaCardHtml() {
     .map((rarity) => '<span class="stat-badge rarity-' + rarity + '">' +
       RARITY_NAMES[rarity] + ' ' + rates[rarity] + '%</span>').join('');
   const poolNames = pool.map((g) => g.name).join(' · ');
-  const drawButton = (count, cost) => {
-    const lack = cost - state.gold;
+  const drawButton = (count, cost, currency) => {
+    const balance = currency === 'gems' ? (state.gems || 0) : state.gold;
+    const lack = cost - balance;
+    const unit = currency === 'gems' ? '보석' : '금';
     return '<button class="primary gacha-btn" data-action="draw-general-gacha" ' +
-      'data-count="' + count + '"' + (lack > 0 ? ' disabled' : '') +
-      '>🎖 장수 ' + count + '회 뽑기<span class="btn-sub">금 ' + fmt(cost) +
-      (lack > 0 ? ' · 금 ' + fmt(Math.ceil(lack)) + ' 부족'
+      'data-count="' + count + '" data-currency="' + currency + '"' +
+      (lack > 0 ? ' disabled' : '') +
+      '>🎖 장수 ' + count + '회 뽑기<span class="btn-sub">' + unit + ' ' +
+      fmt(cost) +
+      (lack > 0 ? ' · ' + unit + ' ' + fmt(Math.ceil(lack)) + ' 부족'
         : count === 10 ? ' · 희귀 이상 1명 보장' : '') + '</span></button>';
   };
   const hasEpic = pool.some((g) => g.rarity === 'epic' || g.rarity === 'legend');
@@ -2748,9 +2764,13 @@ function generalGachaCardHtml() {
       ? '<p class="muted">천장: 영웅 이상 ' + GENERAL_GACHA_EPIC_PITY +
         '회 안 확정(현재 ' + gacha.pityEpic + '/' + GENERAL_GACHA_EPIC_PITY +
         ')</p>' : '') +
+    '<p class="muted">보유 금 ' + fmt(state.gold) + ' · 보석 💎 ' +
+    fmt(state.gems || 0) + ' — 금과 보석 중 골라 결제할 수 있습니다.</p>' +
     '<div class="gacha-actions">' +
-    drawButton(1, GENERAL_GACHA_COST) +
-    drawButton(10, GENERAL_GACHA_TEN_COST) + '</div></section>';
+    drawButton(1, GENERAL_GACHA_COST, 'gold') +
+    drawButton(10, GENERAL_GACHA_TEN_COST, 'gold') +
+    drawButton(1, GENERAL_GACHA_GEM_COST, 'gems') +
+    drawButton(10, GENERAL_GACHA_GEM_TEN_COST, 'gems') + '</div></section>';
 }
 
 function generalGachaResultHtml(result) {
@@ -2782,8 +2802,10 @@ function generalGachaResultHtml(result) {
   }).join('');
   return '<div class="modal-head"><h2>🎖 장수 뽑기 결과</h2>' +
     '<button class="modal-close" data-action="close-modal" aria-label="닫기">✕</button></div>' +
-    '<p class="muted">금 ' + fmt(result.cost) + ' 사용 · 보유 금 ' +
-    fmt(state.gold) + ' · 영웅 천장 ' + result.generalGacha.pityEpic + '/' +
+    '<p class="muted">' + (result.currency === 'gems' ? '보석' : '금') + ' ' +
+    fmt(result.cost) + ' 사용 · 보유 금 ' + fmt(state.gold) +
+    ' · 보석 💎 ' + fmt(state.gems || 0) + ' · 영웅 천장 ' +
+    result.generalGacha.pityEpic + '/' +
     GENERAL_GACHA_EPIC_PITY + '</p>' +
     '<div class="gacha-results">' + rows + '</div>' +
     '<button class="primary" data-action="close-modal">확인</button>';
@@ -2794,28 +2816,35 @@ function equipmentGachaCardHtml() {
   const rates = ['common', 'rare', 'epic', 'legend'].map((rarity) =>
     '<span class="stat-badge rarity-' + rarity + '">' + RARITY_NAMES[rarity] +
     ' ' + EQUIPMENT_GACHA_RATES[rarity] + '%</span>').join('');
-  const drawButton = (count, cost) => {
-    const lack = cost - state.gold;
+  const drawButton = (count, cost, currency) => {
+    const balance = currency === 'gems' ? (state.gems || 0) : state.gold;
+    const lack = cost - balance;
+    const unit = currency === 'gems' ? '보석' : '금';
     return '<button class="primary gacha-btn" data-action="draw-gacha" data-count="' +
-      count + '"' + (lack > 0 ? ' disabled' : '') + '>🎁 장비 ' + count +
-      '회 뽑기<span class="btn-sub">금 ' + fmt(cost) +
-      (lack > 0 ? ' · 금 ' + fmt(Math.ceil(lack)) + ' 부족'
+      count + '" data-currency="' + currency + '"' +
+      (lack > 0 ? ' disabled' : '') + '>🎁 장비 ' + count +
+      '회 뽑기<span class="btn-sub">' + unit + ' ' + fmt(cost) +
+      (lack > 0 ? ' · ' + unit + ' ' + fmt(Math.ceil(lack)) + ' 부족'
         : count === 10 ? ' · 희귀 이상 1개 보장' : '') + '</span></button>';
   };
   return '<section class="card equipment-gacha-card" id="equipment-gacha">' +
     '<div class="card-head"><span class="card-icon">🎁</span>' +
     '<h2>장비 뽑기</h2><span class="muted">누적 ' + fmt(gacha.totalDraws) +
     '회</span></div>' +
-    '<p class="muted">금으로 무기와 장비를 뽑습니다. 중복 장비는 사라지지 않고 ' +
+    '<p class="muted">금이나 보석으로 무기와 장비를 뽑습니다. 중복 장비는 사라지지 않고 ' +
     '보유 수량으로 쌓여 돌파 재료로 씁니다.</p>' +
     '<div class="general-badges">' + rates + '</div>' +
     '<p class="muted">천장: 영웅 이상 ' + EQUIPMENT_GACHA_EPIC_PITY +
     '회 안 확정(현재 ' + gacha.pityEpic + '/' + EQUIPMENT_GACHA_EPIC_PITY +
     ') · 전설 ' + EQUIPMENT_GACHA_LEGEND_PITY + '회 안 확정(현재 ' +
     gacha.pityLegend + '/' + EQUIPMENT_GACHA_LEGEND_PITY + ')</p>' +
+    '<p class="muted">보유 금 ' + fmt(state.gold) + ' · 보석 💎 ' +
+    fmt(state.gems || 0) + ' — 금과 보석 중 골라 결제할 수 있습니다.</p>' +
     '<div class="gacha-actions">' +
-    drawButton(1, EQUIPMENT_GACHA_COST) +
-    drawButton(10, EQUIPMENT_GACHA_TEN_COST) + '</div></section>';
+    drawButton(1, EQUIPMENT_GACHA_COST, 'gold') +
+    drawButton(10, EQUIPMENT_GACHA_TEN_COST, 'gold') +
+    drawButton(1, EQUIPMENT_GACHA_GEM_COST, 'gems') +
+    drawButton(10, EQUIPMENT_GACHA_GEM_TEN_COST, 'gems') + '</div></section>';
 }
 
 function equipmentGachaResultHtml(result) {
@@ -2842,8 +2871,10 @@ function equipmentGachaResultHtml(result) {
   }).join('');
   return '<div class="modal-head"><h2>🎁 장비 뽑기 결과</h2>' +
     '<button class="modal-close" data-action="close-modal" aria-label="닫기">✕</button></div>' +
-    '<p class="muted">금 ' + fmt(result.cost) + ' 사용 · 보유 금 ' +
-    fmt(state.gold) + ' · 영웅 천장 ' + result.gacha.pityEpic + '/' +
+    '<p class="muted">' + (result.currency === 'gems' ? '보석' : '금') + ' ' +
+    fmt(result.cost) + ' 사용 · 보유 금 ' + fmt(state.gold) +
+    ' · 보석 💎 ' + fmt(state.gems || 0) + ' · 영웅 천장 ' +
+    result.gacha.pityEpic + '/' +
     EQUIPMENT_GACHA_EPIC_PITY + ' · 전설 천장 ' + result.gacha.pityLegend +
     '/' + EQUIPMENT_GACHA_LEGEND_PITY + '</p>' +
     '<div class="gacha-results">' + rows + '</div>' +
@@ -3702,7 +3733,8 @@ function onAction(action, target) {
     hooks.save();
     render();
   } else if (action === 'draw-gacha') {
-    const result = drawEquipmentGacha(state, Number(target.dataset.count) || 1);
+    const result = drawEquipmentGacha(state, Number(target.dataset.count) || 1,
+      Math.random, target.dataset.currency);
     if (!result.ok) {
       showBanner(result.error);
       return;
@@ -3718,7 +3750,8 @@ function onAction(action, target) {
       playSound('coin');
     }
   } else if (action === 'draw-general-gacha') {
-    const result = drawGeneralGacha(state, data, Number(target.dataset.count) || 1);
+    const result = drawGeneralGacha(state, data, Number(target.dataset.count) || 1,
+      Math.random, target.dataset.currency);
     if (!result.ok) {
       showBanner(result.error);
       return;
@@ -4064,11 +4097,32 @@ function onAction(action, target) {
       if (reward) extra = ' · 장수 ' + reward.general.name;
     }
     showBanner('📅 ' + result.day + '일차 출석 완료! 금 +' + fmt(result.reward.gold) +
-      ' · 군량 +' + fmt(result.reward.grain) + ' · 명성 +' + fmt(result.reward.fame) + extra);
+      ' · 군량 +' + fmt(result.reward.grain) + ' · 명성 +' + fmt(result.reward.fame) +
+      ' · 보석 +' + fmt(result.reward.gems || 0) + extra);
     celebrate('reward', '📅 ' + result.day + '일차 출석 완료!');
     playSound('fanfare');
     hooks.save();
     render();
+  } else if (action === 'claim-ad-reward') {
+    const result = claimAdReward(state, Date.now());
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner('📺 광고 보상 완료! 보석 +' + result.gems +
+      ' (오늘 ' + result.remaining + '회 남음)');
+    celebrate('reward', '💎 보석 +' + result.gems);
+    playSound('coin');
+    hooks.save();
+    render();
+  } else if (action === 'buy-shop-item') {
+    const result = buyShopItem(state, target.dataset.id);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.item.icon + ' ' + result.item.name + ' 구매 완료! ' +
+      result.item.desc);
+    playSound('coin');
+    hooks.save();
+    render();
+  } else if (action === 'buy-gem-pack') {
+    const result = buyGemPack(state, target.dataset.id);
+    showBanner(result.error);
   } else if (action === 'copy-friend-code') {
     const code = exportFriendSnapshot(state, data, Date.now());
     const ta = el('friend-my-code');

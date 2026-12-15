@@ -9,13 +9,13 @@ import { generalById } from './data.js';
 // ---------- ① 7일 연속 접속 보상 ----------
 
 export const CHECKIN_REWARDS = [
-  { day: 1, label: '1일차', icon: '🪙', gold: 800, grain: 500, fame: 40, bonus: null },
-  { day: 2, label: '2일차', icon: '🌾', gold: 1000, grain: 800, fame: 60, bonus: null },
-  { day: 3, label: '3일차', icon: '🎖', gold: 1400, grain: 1000, fame: 100, bonus: null },
-  { day: 4, label: '4일차', icon: '⚔', gold: 1800, grain: 1200, fame: 140, bonus: null },
-  { day: 5, label: '5일차', icon: '🎁', gold: 2200, grain: 1500, fame: 180, bonus: 'equipment' },
-  { day: 6, label: '6일차', icon: '👑', gold: 2800, grain: 2000, fame: 240, bonus: null },
-  { day: 7, label: '7일차', icon: '🏆', gold: 4000, grain: 3000, fame: 400, bonus: 'general-copy' },
+  { day: 1, label: '1일차', icon: '🪙', gold: 800, grain: 500, fame: 40, gems: 1, bonus: null },
+  { day: 2, label: '2일차', icon: '🌾', gold: 1000, grain: 800, fame: 60, gems: 1, bonus: null },
+  { day: 3, label: '3일차', icon: '🎖', gold: 1400, grain: 1000, fame: 100, gems: 2, bonus: null },
+  { day: 4, label: '4일차', icon: '⚔', gold: 1800, grain: 1200, fame: 140, gems: 2, bonus: null },
+  { day: 5, label: '5일차', icon: '🎁', gold: 2200, grain: 1500, fame: 180, gems: 3, bonus: 'equipment' },
+  { day: 6, label: '6일차', icon: '👑', gold: 2800, grain: 2000, fame: 240, gems: 4, bonus: null },
+  { day: 7, label: '7일차', icon: '🏆', gold: 4000, grain: 3000, fame: 400, gems: 7, bonus: 'general-copy' },
 ];
 
 export function emptyCheckin() {
@@ -80,6 +80,7 @@ export function claimDailyCheckin(state, now) {
   state.checkin.lastClaimDate = status.today;
   state.checkin.totalClaims = (state.checkin.totalClaims || 0) + 1;
   state.gold += reward.gold;
+  state.gems = (state.gems || 0) + (reward.gems || 0);
   state.grain += reward.grain;
   state.fame += reward.fame;
   return { ok: true, day: status.nextDay, reward };

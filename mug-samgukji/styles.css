@@ -2511,3 +2511,15 @@ body { word-break: keep-all; overflow-wrap: break-word; }
 /* 하단 탭·시트가 기기 안전 영역(제스처 바)에 가리지 않게 한다. */
 #tabbar { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .sheet { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
+/* 수익화 준비: 상점·보석 */
+.shop-balance { font-size: 16px; }
+.shop-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 0; border-top: 1px solid var(--line);
+}
+.shop-main {
+  flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px;
+}
+.shop-row button { flex: 0 0 auto; min-height: 48px; white-space: nowrap; }
+.shop-buy-btn { min-width: 96px; }
