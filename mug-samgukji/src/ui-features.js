@@ -85,7 +85,7 @@ export function diplomacyOfferBannerHtml(state, now) {
     '<strong>' + (isAlly ? '🤝 동맹 제안' : '🕊 휴전 제안') + ' · ' + info.name + '군</strong>' +
     '<span class="dip-timer" id="dip-remain">' + remainSec + '초</span></div>' +
     '<p class="muted dip-offer-desc">' + (isAlly
-      ? '7분 30초간 불가침 + 제3세력 공격 전투력 +8%'
+      ? '7분 30초간 불가침 + 제3세력 공격 전투력 +6%'
       : '5분간 불가침 + 화친 예물 금 +' + fmt(offer.goldBonus)) +
     ' (거절 시 명성 +' + REJECT_FAME_BONUS + ')</p>' +
     '<div class="dip-offer-actions">' +
@@ -142,9 +142,9 @@ export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy) {
     'data-castle="' + castleId + '"' +
     (cd > 0 || state.gold < AMBUSH_GOLD || state.grain < AMBUSH_GRAIN ? ' disabled' : '') +
     '>⚡ 기습 매복' +
-    '<span class="btn-sub">' + (ambushActive ? '발동 중 · 전투력 +18%'
+    '<span class="btn-sub">' + (ambushActive ? '발동 중 · 전투력 +15%'
       : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
-      : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +18%') +
+      : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +15%') +
     '</span></button></div>';
 }
 

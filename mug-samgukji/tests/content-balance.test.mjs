@@ -105,10 +105,12 @@ check('난이도 곡선: 초반은 기존과 같고 관직·시즌 따라 완만
   assert.deepEqual(difficultyProfile(early), {
     rank: 0,
     season: 1,
+    challengeLevel: 0,
     aiPowerMultiplier: 1,
     aiRegenMultiplier: 1,
     garrisonPowerMultiplier: 1,
     garrisonRegenMultiplier: 1,
+    warRewardMultiplier: 1,
   });
   const middle = createNewState(data, NOW, 'wu');
   middle.rank = 4;
@@ -188,7 +190,7 @@ check('마이그레이션: v15 세이브에 이벤트와 토벌 기록 기본값
   delete old.meta.stats.eventWins;
   const migrated = normalizeState(JSON.parse(JSON.stringify(old)), data, NOW);
   assert.equal(migrated.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 20);
+  assert.equal(STATE_VERSION, 21);
   assert.ok(migrated.war.event);
   assert.equal(migrated.war.event.week, '2026-12-14');
   assert.equal(migrated.meta.stats.eventWins, 0);

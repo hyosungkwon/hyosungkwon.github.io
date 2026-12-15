@@ -51,6 +51,40 @@ export function powerFactor(troopType) {
   return POWER_FACTOR[troopType] || 1;
 }
 
+// 부대 진형: 출정 전에 고르고 행군·집결 중에는 바꾸지 않는다.
+// 공격/방어/기동 중 하나를 얻는 대신 다른 쪽을 조금 내주는 선택이다.
+export const FORMATIONS = {
+  balanced: {
+    id: 'balanced', name: '균형진', icon: '⚖',
+    desc: '공격·방어·행군 모두 표준',
+    attackMultiplier: 1, defenseMultiplier: 1, marchSpeedMultiplier: 1,
+  },
+  assault: {
+    id: 'assault', name: '돌격진', icon: '⚔',
+    desc: '공격 전투력 +10% · 방어 전투력 -8%',
+    attackMultiplier: 1.10, defenseMultiplier: 0.92, marchSpeedMultiplier: 1,
+  },
+  shield: {
+    id: 'shield', name: '방진', icon: '🛡',
+    desc: '방어 전투력 +10% · 공격 전투력 -8%',
+    attackMultiplier: 0.92, defenseMultiplier: 1.10, marchSpeedMultiplier: 1,
+  },
+  maneuver: {
+    id: 'maneuver', name: '기동진', icon: '🐎',
+    desc: '행군 속도 +12% · 공격·방어 전투력 -3%',
+    attackMultiplier: 0.97, defenseMultiplier: 0.97, marchSpeedMultiplier: 1.12,
+  },
+};
+
+export function formationOf(formation) {
+  return FORMATIONS[formation] || FORMATIONS.balanced;
+}
+
+export function formationMultiplier(formation, side) {
+  const def = formationOf(formation);
+  return side === 'defense' ? def.defenseMultiplier : def.attackMultiplier;
+}
+
 // 집결 목록에서 병력이 가장 많은 병종(주력 병종). 수비대는 garrison으로 함께 센다.
 // 상성 판정은 상대 주력 병종 기준으로 한다(틱 결산과 같은 방식).
 export function mainTroopType(contingents, garrison, garrisonType) {
@@ -74,14 +108,17 @@ export function mainTroopType(contingents, garrison, garrisonType) {
 
 // 상성·버프·병종 배율을 반영한 예상 전투력(틱당 피해에 비례하는 값).
 // enemyMainType이 없으면 상성 배율 1로 계산한다.
-export function effectivePower(troops, troopType, buff, enemyMainType, skill, stars) {
+export function effectivePower(
+  troops, troopType, buff, enemyMainType, skill, stars, extraMultiplier) {
   const counter = enemyMainType
     ? counterMultiplierForSkill(troopType, enemyMainType, skill, stars) : 1;
-  return troops * (1 + (buff || 0)) * powerFactor(troopType) * counter;
+  return troops * (1 + (buff || 0)) * powerFactor(troopType) * counter *
+    (extraMultiplier || 1);
 }
 
 // 집결 목록 전체의 예상 전투력 합계. 수비대는 난이도 배율
-// (options.garrisonMultiplier)이 있으면 함께 반영한다.
+// (options.garrisonMultiplier)이 있으면 함께 반영한다. options.side가
+// 'attack'|'defense'면 각 부대 진형 배율도 틱 결산과 같은 식으로 곱한다.
 export function contingentsPower(contingents, garrison, garrisonType, enemyMainType, options) {
   let sum = garrison > 0
     ? effectivePower(garrison, garrisonType, 0, enemyMainType, null) *
@@ -90,8 +127,10 @@ export function contingentsPower(contingents, garrison, garrisonType, enemyMainT
   for (const c of contingents || []) {
     const multiplier = options && options.powerMultiplierFor
       ? options.powerMultiplierFor(c) : 1;
+    const formation = options && options.side
+      ? formationMultiplier(c.formation, options.side) : 1;
     sum += effectivePower(c.troops, c.troopType, c.buff, enemyMainType, c.skill,
-      c.stars) * multiplier;
+      c.stars) * multiplier * formation;
   }
   return sum;
 }

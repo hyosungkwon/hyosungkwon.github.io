@@ -1,4 +1,6 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
+// version 21부터 성 운영 태세(war.castles[].stance), 부대 진형(units[].formation),
+// 천하통일 엔드게임(war.endgame)과 캠페인·도전 단계(campaign)를 담는다.
 // version 20부터 프리미엄 재화 보석(gems)과 수익화 준비 상태
 // (monetization: 광고 보상 횟수·상점 구매 수), 멀티 준비 상태
 // (multiplayer: 로컬 폴백 기본)를 담는다. 옛 세이브에는 시작 보석을 준다.
@@ -55,7 +57,7 @@ import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 20;
+export const STATE_VERSION = 21;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -166,6 +168,7 @@ export function createNewState(data, now, factionId) {
     checkin: emptyCheckin(), // 7일 연속 접속 보상 기록
     monetization: emptyMonetization(), // 광고 보상 횟수·상점 구매 수
     multiplayer: emptyMultiplayer(), // 멀티 준비 상태 (기본 로컬 폴백)
+    campaign: { number: 1, challengeLevel: 0, startedAt: now }, // 천하통일 뒤 새 판·도전 단계
     roster: [],
     training: null,
     equipment: [
@@ -189,7 +192,7 @@ export function createNewState(data, now, factionId) {
     uxProgress: { recruited: false, dispatched: false, guideDismissed: false },
     units: [Object.assign({
       id: 'unit-1', generalKey: 'main', troopType: g.troopType, size: 300,
-      station: FACTION_INFO[playerFaction].home,
+      formation: 'balanced', station: FACTION_INFO[playerFaction].home,
     }, newUnitCondition())],
     recruitTick: { tick: -1, amount: 0 },
     baseCastleId: FACTION_INFO[playerFaction].home, // 거점 (징병 기본 도시·철수 복귀 지점)
@@ -263,6 +266,14 @@ export function normalizeState(raw, data, now) {
   s.checkin = normalizeCheckin(raw.checkin);
   s.monetization = normalizeMonetization(raw.monetization);
   s.multiplayer = normalizeMultiplayer(raw.multiplayer);
+  const rawCampaign = raw.campaign && typeof raw.campaign === 'object'
+    ? raw.campaign : {};
+  s.campaign = {
+    number: Math.max(1, Math.floor(num(rawCampaign.number, 1, 1))),
+    challengeLevel: Math.min(5,
+      Math.floor(num(rawCampaign.challengeLevel, 0))),
+    startedAt: num(rawCampaign.startedAt, now),
+  };
   // 장수단: 아는 장수만 남기고, 중복 기록은 copies로 합쳐 쌓는다.
   // 주장수와 같은 장수가 장수단에 있으면 주장수 copies에 더한다.
   const rosterById = new Map();
@@ -513,6 +524,8 @@ export function normalizeState(raw, data, now) {
           : (record ? record.troopType : 'infantry'),
         size: Math.max(100, Math.min(4500,
           Math.round(num(u.size, 300) / 100) * 100 || 300)),
+        formation: ['balanced', 'assault', 'shield', 'maneuver']
+          .includes(u.formation) ? u.formation : 'balanced',
       };
       unit.station = stationOf(Object.assign({}, u, { id: unit.id }));
       Object.assign(unit, normalizeUnitCondition(u));
@@ -521,7 +534,7 @@ export function normalizeState(raw, data, now) {
   if (s.units.length === 0) {
     s.units = [Object.assign({
       id: 'unit-1', generalKey: 'main', troopType: s.general.troopType, size: 300,
-      station: homeId,
+      formation: 'balanced', station: homeId,
     }, newUnitCondition())];
   }
   // 집결 중이면 그 성, 행군 중이면 출발/집결 성을 station으로 맞춘다.

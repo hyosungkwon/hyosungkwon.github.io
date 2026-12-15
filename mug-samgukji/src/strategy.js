@@ -70,6 +70,42 @@ export function terrainGarrisonRegenMultiplier(castleId) {
   return castleTerrain(castleId).garrisonRegenMult || 1;
 }
 
+// ---------- 성 운영 태세 ----------
+// 내 성마다 균형·수성·징병 중 하나를 고른다. 전방 성은 수성으로 버티고,
+// 후방 큰 성은 징병으로 병력을 공급하는 식의 선택이 생긴다. 적 성 태세는
+// 성 패널에 정찰 정보로 보여줘 공략 판단에 쓸 수 있게 한다.
+export const CASTLE_STANCES = {
+  balanced: {
+    id: 'balanced', name: '균형', icon: '⚖',
+    desc: '수비·징병 모두 표준',
+    defenseMultiplier: 1, garrisonRegenMultiplier: 1,
+    poolRegenMultiplier: 1, queueMultiplier: 1,
+  },
+  fortress: {
+    id: 'fortress', name: '수성', icon: '🏯',
+    desc: '수비 전투력 +8% · 수비대 회복 +25% · 징병 풀 회복 -20%',
+    defenseMultiplier: 1.08, garrisonRegenMultiplier: 1.25,
+    poolRegenMultiplier: 0.8, queueMultiplier: 1,
+  },
+  recruit: {
+    id: 'recruit', name: '징병', icon: '🪖',
+    desc: '징병 풀 회복 +30% · 대기열 충원 +25% · 수비 전투력 -5%',
+    defenseMultiplier: 0.95, garrisonRegenMultiplier: 1,
+    poolRegenMultiplier: 1.3, queueMultiplier: 1.25,
+  },
+};
+
+export function castleStanceOf(castle) {
+  const id = castle && typeof castle === 'object' ? castle.stance : castle;
+  return CASTLE_STANCES[id] || CASTLE_STANCES.balanced;
+}
+
+export function defaultCastleStance(fortress) {
+  if (!fortress) return 'balanced';
+  if (fortress.tier === 'capital') return 'fortress';
+  return 'balanced';
+}
+
 // ---------- ② 외교 (휴전·동맹·배신 — 30초 결정 카드) ----------
 
 export const DIPLOMACY_OFFER_MS = 30 * 1000; // 30초 결정 제한
@@ -77,7 +113,7 @@ export const DIPLOMACY_INTERVAL_MS = 360 * 1000; // 6분마다 새 외교 사신
 export const TRUCE_DURATION_TICKS = 60; // 5분
 export const ALLY_DURATION_TICKS = 90; // 7.5분
 export const BETRAY_COOLDOWN_TICKS = 120; // 10분
-export const ALLY_ATTACK_BONUS = 0.08; // 동맹 유지 중 제3세력 공격력 +8%
+export const ALLY_ATTACK_BONUS = 0.06; // 동맹 유지 중 제3세력 공격력 +6% (진형·태세와 겹쳐 과해지지 않게 조정)
 export const TRUCE_TRIBUTE_GOLD = 180;
 export const BETRAY_SPOILS_GOLD = 450;
 export const BETRAY_FAME_PENALTY = 40;
@@ -216,7 +252,7 @@ export function respondDiplomacyOffer(state, decision, now) {
     const label = offer.kind === 'ally' ? '동맹' : '휴전';
     const text = name + '과 ' + label + objectParticle(label) + ' 맺었다.' +
       (offer.goldBonus > 0 ? ' 화친 예물 금 +' + offer.goldBonus + '.' :
-        ' 제3세력 공격 시 전투력 +8%가 붙는다.');
+        ' 제3세력 공격 시 전투력 +6%가 붙는다.');
     return { ok: true, status: offer.kind, faction: offer.faction, text };
   }
   state.fame += REJECT_FAME_BONUS;
@@ -256,7 +292,7 @@ export const NIGHT_RAID_GRAIN = 160;
 export const AMBUSH_GOLD = 120;
 export const AMBUSH_GRAIN = 120;
 export const AMBUSH_DURATION_TICKS = 6; // 30초
-export const AMBUSH_POWER_BONUS = 0.18;
+export const AMBUSH_POWER_BONUS = 0.15;
 
 export function emptyTactics() {
   return {
@@ -327,7 +363,7 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     state.war.tactics.cooldowns[castleId] = tick + TACTIC_COOLDOWN_TICKS;
     const roll = (rng || Math.random)();
     const success = roll >= 0.2;
-    const ratio = success ? 0.08 : 0.03; // 징병 단가 대비 과하지 않게 (2026-12-15)
+    const ratio = success ? 0.06 : 0.02; // 진형·태세 보정과 겹쳐도 한 번에 무너지지 않게 조정
     let inflicted = 0;
     if (attacking && castle.garrison > 0) {
       const loss = Math.min(castle.garrison, Math.max(10, Math.round(castle.garrison * ratio)));
@@ -359,7 +395,7 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     state.war.tactics.cooldowns[castleId] = tick + TACTIC_COOLDOWN_TICKS;
     state.war.tactics.ambushBuffs[castleId] = tick + AMBUSH_DURATION_TICKS;
     const text = '⚡ ' + fortress.name + directionParticle(fortress.name) +
-      ' 기습 매복을 펼쳤다! 30초간 내 부대 전투력 +18%.';
+      ' 기습 매복을 펼쳤다! 30초간 내 부대 전투력 +15%.';
     return { ok: true, kind: 'ambush', untilTick: tick + AMBUSH_DURATION_TICKS, text };
   }
   return { ok: false, error: '알 수 없는 전술이다.' };

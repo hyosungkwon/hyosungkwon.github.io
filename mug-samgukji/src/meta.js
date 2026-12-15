@@ -17,9 +17,10 @@ export const SEASON_GOALS = [
   { id: 'dispatch', name: '병력 파견 30회', goal: 30, reward: { gold: 4000, grain: 2000, gems: 3 } },
   { id: 'peakFame', name: '명성 보유 3,000 달성', goal: 3000, reward: { gold: 8000, fame: 500, gems: 8 } },
   { id: 'peakCastles', name: '보유 성 12곳 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500, gems: 10 } },
+  { id: 'strategy', name: '전략 행동 15회', goal: 15, reward: { gold: 7000, grain: 2500, fame: 400, gems: 8 } },
 ];
 // 목표를 전부 마치면 시즌 종료 정산 때 추가로 준다.
-export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000, gems: 20 };
+export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000, gems: 25 };
 
 // progressKey: stats의 어느 값을 진행도로 볼지. rank는 최고 관직 지수,
 // peakCastles·bestStreak는 최고 기록을 그대로 쓴다.
@@ -49,16 +50,23 @@ export const ACHIEVEMENTS = [
   { id: 'streak-10', name: '10연승', desc: '전쟁 10연승 달성', key: 'bestStreak', goal: 10, reward: { gold: 12000, fame: 500, gems: 20 } },
   { id: 'event-1', name: '첫 토벌', desc: '주간 이벤트 토벌 1회', key: 'eventWins', goal: 1, reward: { gold: 3000, fame: 200, gems: 5 } },
   { id: 'event-4', name: '토벌 전문가', desc: '주간 이벤트 토벌 4회', key: 'eventWins', goal: 4, reward: { gold: 12000, fame: 600, gems: 15 } },
+  { id: 'strategy-10', name: '판을 읽는 자', desc: '태세·진형·전술·외교 전략 행동 10회', key: 'strategyActions', goal: 10, reward: { gold: 6000, fame: 300, gems: 10 } },
+  { id: 'strategy-50', name: '천하의 설계자', desc: '전략 행동 50회', key: 'strategyActions', goal: 50, reward: { gold: 18000, fame: 800, gems: 25 } },
+  { id: 'check-1', name: '연합의 칼날', desc: '통일 직전 세력 견제 성공 1회', key: 'checkWins', goal: 1, reward: { gold: 15000, grain: 4000, fame: 800, gems: 20 } },
+  { id: 'unify-2', name: '두 번의 천하', desc: '천하통일 2회 달성', key: 'unifications', goal: 2, reward: { gold: 60000, fame: 3000, gems: 80 } },
+  { id: 'challenge-1', name: '더 높은 산', desc: '도전 단계 1 이상에서 천하통일', key: 'challengeClears', goal: 1, reward: { gold: 50000, fame: 2500, gems: 70 } },
 ];
 
 const STAT_KEYS = [
   'captures', 'defenses', 'losses', 'kills', 'dispatch', 'recruit', 'train',
   'upgrade', 'gacha', 'generalGacha', 'starUps', 'breakthroughs',
   'recruitGenerals', 'fameEarned', 'peakCastles', 'peakRank', 'bestStreak',
-  'eventWins',
+  'eventWins', 'strategyActions', 'checkWins', 'unifications',
+  'challengeClears',
 ];
 const SEASON_PROGRESS_KEYS = [
   'captures', 'defenses', 'kills', 'dispatch', 'peakFame', 'peakCastles',
+  'strategy',
 ];
 
 // 행동 id → stats/season 키 매핑
@@ -78,6 +86,10 @@ const EVENT_MAP = {
   recruitGeneral: 'recruitGenerals',
   fame: 'fameEarned',
   eventWin: 'eventWins',
+  strategy: 'strategyActions',
+  checkWin: 'checkWins',
+  unification: 'unifications',
+  challengeClear: 'challengeClears',
 };
 
 function num(value, fallback) {
@@ -107,6 +119,7 @@ export function createMeta(now, seed) {
       claimed: {},
     },
     seasonHistory: [],
+    unificationHistory: [],
     stats: emptyStats(seed),
     achievementsClaimed: {},
   };
@@ -147,6 +160,19 @@ export function normalizeMeta(raw, now, seed) {
       goalsDone: Math.floor(num(h.goalsDone, 0)),
       rewardGold: Math.floor(num(h.rewardGold, 0)),
       rewardGems: Math.floor(num(h.rewardGems, 0)),
+    }));
+  meta.unificationHistory = (Array.isArray(raw.unificationHistory)
+    ? raw.unificationHistory : [])
+    .filter((h) => h && typeof h === 'object')
+    .slice(-HISTORY_LIMIT)
+    .map((h) => ({
+      campaign: Math.max(1, Math.floor(num(h.campaign, 1))),
+      faction: typeof h.faction === 'string' ? h.faction : '',
+      factionName: typeof h.factionName === 'string' ? h.factionName : '',
+      challengeLevel: Math.max(0, Math.floor(num(h.challengeLevel, 0))),
+      tick: Math.floor(num(h.tick, 0)),
+      endedAt: num(h.endedAt, 0),
+      choice: typeof h.choice === 'string' ? h.choice : '',
     }));
   meta.stats = emptyStats(raw.stats && typeof raw.stats === 'object' ? raw.stats : seed);
   meta.achievementsClaimed =
@@ -276,8 +302,10 @@ export function recordMetaEvent(state, id, amount, opts) {
   const delta = Math.max(0, Math.floor(amount === undefined ? 1 : amount));
   if (key && delta > 0) {
     meta.stats[key] = (meta.stats[key] || 0) + delta;
-    if (SEASON_PROGRESS_KEYS.includes(key)) {
-      meta.season.progress[key] = (meta.season.progress[key] || 0) + delta;
+    const seasonKey = id === 'strategy' ? 'strategy' : key;
+    if (SEASON_PROGRESS_KEYS.includes(seasonKey)) {
+      meta.season.progress[seasonKey] =
+        (meta.season.progress[seasonKey] || 0) + delta;
     }
   }
   observeState(state, opts && opts.castles);

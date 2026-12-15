@@ -23,8 +23,9 @@ export const MISSIONS = [
   { id: 'recruit', name: '징병 2회', goal: 2, reward: { gold: 600, grain: 400 } },
   { id: 'upgrade', name: '시설 레벨업 1회', goal: 1, reward: { gold: 1000 } },
   { id: 'defend', name: '성 방어 성공 1회', goal: 1, reward: { gold: 800, fame: 80, grain: 300 } },
+  { id: 'strategy', name: '태세·진형·전술·외교 전략 행동 1회', goal: 1, reward: { gold: 700, grain: 300 } },
 ];
-export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000, gems: 2 };
+export const ALL_CLEAR_REWARD = { fame: 150, gold: 2000, gems: 3 };
 
 // 주간 임무는 월요일 자정에 초기화된다.
 export function weekKey(now) {
@@ -45,8 +46,9 @@ export const WEEKLY_MISSIONS = [
   { id: 'train', name: '수련 완료 10회', goal: 10, reward: { gold: 5000 } },
   { id: 'recruit', name: '징병 10회', goal: 10, reward: { gold: 4000, grain: 3000 } },
   { id: 'upgrade', name: '시설 레벨업 3회', goal: 3, reward: { gold: 7000 } },
+  { id: 'strategy', name: '전략 행동 5회', goal: 5, reward: { gold: 6000, grain: 2000, gems: 5 } },
 ];
-export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000, gems: 10 };
+export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000, gems: 12 };
 
 export function ensureWeekly(state, now) {
   if (!state.weekly || state.weekly.week !== weekKey(now)) {

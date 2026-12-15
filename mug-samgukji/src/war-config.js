@@ -50,19 +50,31 @@ export const UNIT_CAP_PER_RANK = 100;
 export const UNIT_CAP_PER_LEADERSHIP = 4;
 export const DEFAULT_UNIT_LEADERSHIP = 60;
 
+export const MAX_CHALLENGE_LEVEL = 5;
+
 export function difficultyProfile(state) {
   const rank = Math.max(0, Math.min(RANKS.length - 1, state.rank || 0));
   const season = Math.max(1,
     Math.floor(state.meta && state.meta.season
       ? state.meta.season.number || 1 : 1));
   const seasonStep = Math.min(6, season - 1);
+  // 천하통일 뒤 선택하는 도전 단계. 적만 세지는 게 아니라 전쟁 보상도
+  // 함께 올라, 성장한 군주·장수·장비를 들고 다시 도전할 이유가 된다.
+  const challengeLevel = Math.max(0, Math.min(MAX_CHALLENGE_LEVEL,
+    Math.floor(state.campaign && state.campaign.challengeLevel || 0)));
   return {
     rank,
     season,
-    aiPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.015, // 최대 ×1.23 (2026-12-15: 고난이도 쏠림 완화)
-    aiRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02,
-    garrisonPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.02,
-    garrisonRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02,
+    challengeLevel,
+    aiPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.015 +
+      challengeLevel * 0.04, // 기본 최대 ×1.23, 도전 5단계에서 +0.20
+    aiRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
+      challengeLevel * 0.05,
+    garrisonPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.02 +
+      challengeLevel * 0.04,
+    garrisonRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
+      challengeLevel * 0.05,
+    warRewardMultiplier: 1 + challengeLevel * 0.10,
   };
 }
 
@@ -90,6 +102,12 @@ export const WEEKLY_EVENTS = [
     troopType: 'cavalry', baseTroops: 800,
     desc: '북쪽에서 내려온 기병대가 성 주변을 맴돈다.',
     reward: { gold: 8500, grain: 2000, fame: 500 },
+  },
+  {
+    id: 'rebel-supply', name: '반군 보급대 습격', icon: '🧭',
+    troopType: 'strategist', baseTroops: 820,
+    desc: '책사를 앞세운 반군 보급대가 산길을 따라 이동 중이다.',
+    reward: { gold: 8200, grain: 3200, fame: 520 },
   },
 ];
 

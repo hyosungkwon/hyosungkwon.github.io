@@ -3,7 +3,8 @@
 // 성 43개·세력 8개. 상태 객체의 war 부분과 자원 일부를 직접 갱신하고,
 // 화면에 알릴 일은 events 배열로 돌려준다.
 import {
-  counterMultiplier, counterMultiplierForSkill, mainTroopType, powerFactor,
+  counterMultiplier, counterMultiplierForSkill, FORMATIONS, formationMultiplier,
+  formationOf, mainTroopType, powerFactor,
 } from './combat.js';
 import {
   addTroopsWithReserve, OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick,
@@ -25,21 +26,24 @@ import {
 } from './text.js';
 import { traitEffects } from './traits.js';
 import {
-  ambushPowerMultiplier, cleanupDiplomacy, diplomacyAttackMultiplier,
-  emptyDiplomacy, emptyTactics, isNonAggressionActive,
-  maybeCreateDiplomacyOffer, normalizeDiplomacy, normalizeTactics,
-  terrainGarrisonRegenMultiplier, terrainTroopMultiplier,
-  terrainWallMultiplier,
+  ambushPowerMultiplier, CASTLE_STANCES, castleStanceOf, cleanupDiplomacy,
+  defaultCastleStance, diplomacyAttackMultiplier, emptyDiplomacy,
+  emptyTactics, isNonAggressionActive, maybeCreateDiplomacyOffer,
+  normalizeDiplomacy, normalizeTactics, terrainGarrisonRegenMultiplier,
+  terrainTroopMultiplier, terrainWallMultiplier,
 } from './strategy.js';
 import {
   CHAT_LINES, DEFAULT_UNIT_LEADERSHIP, difficultyProfile, FACTION_INFO,
-  FACTIONS, factionName, RANKS, UNIT_CAP_BASE, UNIT_CAP_PER_LEADERSHIP,
-  UNIT_CAP_PER_RANK, WEEKLY_EVENTS, weeklyEventDefinition,
+  FACTIONS, factionName, MAX_CHALLENGE_LEVEL, RANKS, UNIT_CAP_BASE,
+  UNIT_CAP_PER_LEADERSHIP, UNIT_CAP_PER_RANK, WEEKLY_EVENTS,
+  weeklyEventDefinition,
 } from './war-config.js';
 export {
-  DEFAULT_UNIT_LEADERSHIP, difficultyProfile, FACTION_INFO, FACTIONS,
-  factionName, RANKS, subjectParticle, UNIT_CAP_BASE, UNIT_CAP_PER_LEADERSHIP,
-  UNIT_CAP_PER_RANK, WEEKLY_EVENTS, weeklyEventDefinition,
+  CASTLE_STANCES, castleStanceOf, DEFAULT_UNIT_LEADERSHIP, difficultyProfile,
+  FACTION_INFO, FACTIONS, factionName, FORMATIONS, formationOf,
+  MAX_CHALLENGE_LEVEL, RANKS, subjectParticle, UNIT_CAP_BASE,
+  UNIT_CAP_PER_LEADERSHIP, UNIT_CAP_PER_RANK, WEEKLY_EVENTS,
+  weeklyEventDefinition,
 };
 
 export const TICK_SECONDS = 5;
@@ -52,12 +56,13 @@ export const MARCH_SECONDS_BY_TROOP = {
 };
 export const RALLY_WAIT_TICKS = 3; // 기본 집결 대기 (15초, 군주 지력으로 단축)
 
-export function marchTicksPerStep(troopType, state) {
+export function marchTicksPerStep(troopType, state, formation) {
   const seconds = MARCH_SECONDS_BY_TROOP[troopType] || 15;
   const baseTicks = seconds / TICK_SECONDS;
-  if (!state) return baseTicks;
+  const formationMult = formationOf(formation).marchSpeedMultiplier;
+  if (!state) return baseTicks / formationMult;
   const mult = rulerEffects(state).marchSpeedMultiplier *
-    traitEffects(state).marchSpeedMultiplier;
+    traitEffects(state).marchSpeedMultiplier * formationMult;
   return baseTicks / mult;
 }
 
@@ -205,6 +210,50 @@ function fmt(n) {
   return Math.floor(n).toLocaleString('ko-KR');
 }
 
+export const DOMINANCE_CASTLES = 35; // 43성 중 35성부터 연합 견제
+export const PRESSURE_DURATION_TICKS = 360; // 견제 임무 30분
+export const PRESSURE_COOLDOWN_TICKS = 180; // 견제 재발동 간격 15분
+
+export function emptyEndgame() {
+  return {
+    status: 'none', // none | pending | ruling | resistance
+    winner: null,
+    achievedTick: 0,
+    rewardClaimed: false,
+    choice: '',
+    pressureFaction: null,
+    pressureStartedTick: 0,
+    pressureExpiresTick: 0,
+    pressureCooldownUntilTick: 0,
+    pressureRewardClaimed: false,
+    lastDividendTick: 0,
+  };
+}
+
+function normalizeEndgame(raw) {
+  const base = emptyEndgame();
+  if (!raw || typeof raw !== 'object') return base;
+  base.status = ['pending', 'ruling', 'resistance'].includes(raw.status)
+    ? raw.status : 'none';
+  base.winner = FACTIONS.includes(raw.winner) ? raw.winner : null;
+  base.achievedTick = Math.max(0, Math.floor(Number(raw.achievedTick) || 0));
+  base.rewardClaimed = Boolean(raw.rewardClaimed);
+  base.choice = typeof raw.choice === 'string' ? raw.choice : '';
+  base.pressureFaction = FACTIONS.includes(raw.pressureFaction)
+    ? raw.pressureFaction : null;
+  base.pressureStartedTick = Math.max(0,
+    Math.floor(Number(raw.pressureStartedTick) || 0));
+  base.pressureExpiresTick = Math.max(0,
+    Math.floor(Number(raw.pressureExpiresTick) || 0));
+  base.pressureCooldownUntilTick = Math.max(0,
+    Math.floor(Number(raw.pressureCooldownUntilTick) || 0));
+  base.pressureRewardClaimed = Boolean(raw.pressureRewardClaimed);
+  base.lastDividendTick = Math.max(0,
+    Math.floor(Number(raw.lastDividendTick) || 0));
+  if (base.status !== 'none' && !base.winner) base.status = 'none';
+  return base;
+}
+
 export function createWarState(data, now) {
   const castles = {};
   for (const f of data.fortresses) {
@@ -213,6 +262,7 @@ export function createWarState(data, now) {
       garrison: f.garrisonMax,
       recruitPool: poolMaxFor(f),
       recruitQueue: 0,
+      stance: defaultCastleStance(f),
       attackers: [],
       defenders: [],
       history: [],
@@ -242,6 +292,7 @@ export function createWarState(data, now) {
     chatLog: [],
     event: null,
     unified: false,
+    endgame: emptyEndgame(),
     fallenFactions: {}, // 성을 모두 잃은 세력 (멸망 공지를 한 번만 내기 위한 기록)
     diplomacy: emptyDiplomacy(), // 휴전·동맹·배신 외교 상태
     tactics: emptyTactics(), // 야습·기습 전술 쿨다운 및 버프
@@ -286,6 +337,7 @@ export function normalizeWar(raw, data, now) {
         skill: typeof x.skill === 'string' ? x.skill : null,
         stars: Math.min(5, Math.max(1, Math.floor(
           typeof x.stars === 'number' && Number.isFinite(x.stars) ? x.stars : 1))),
+        formation: FORMATIONS[x.formation] ? x.formation : 'balanced',
       }));
     war.castles[f.id] = {
       owner: FACTIONS.includes(c.owner) ? c.owner : f.owner,
@@ -297,6 +349,7 @@ export function normalizeWar(raw, data, now) {
           ? c.recruitQueue : 0)),
       garrison: Math.max(0, Math.min(f.garrisonMax,
         typeof c.garrison === 'number' && Number.isFinite(c.garrison) ? Math.floor(c.garrison) : f.garrisonMax)),
+      stance: CASTLE_STANCES[c.stance] ? c.stance : defaultCastleStance(f),
       attackers: mergeContingents(clean(c.attackers)),
       defenders: mergeContingents(clean(c.defenders)),
       history: Array.isArray(c.history) ? c.history.slice(-5).map(String) : [],
@@ -347,6 +400,7 @@ export function normalizeWar(raw, data, now) {
         skill: typeof m.skill === 'string' ? m.skill : null,
         stars: Math.min(5, Math.max(1, Math.floor(
           typeof m.stars === 'number' && Number.isFinite(m.stars) ? m.stars : 1))),
+        formation: FORMATIONS[m.formation] ? m.formation : 'balanced',
         leadership: typeof m.leadership === 'number' &&
           Number.isFinite(m.leadership) ? m.leadership : null,
         targetSize: typeof m.targetSize === 'number' &&
@@ -460,6 +514,7 @@ export function normalizeWar(raw, data, now) {
     if (war.event.troops <= 0) war.event.completed = true;
   }
   war.unified = Boolean(raw.unified);
+  war.endgame = normalizeEndgame(raw.endgame);
   war.fallenFactions = {};
   if (raw.fallenFactions && typeof raw.fallenFactions === 'object') {
     for (const faction of FACTIONS) {
@@ -623,6 +678,49 @@ export function setRecruitCastle(state, data, castleId) {
   }
   state.recruitCastleId = castleId;
   return { ok: true, castleId, followsBase: false, events: [] };
+}
+
+// 성 운영 태세 변경. 내 성만 바꿀 수 있고, 전투 중에도 바꿀 수 있어
+// 공격받는 전방 성을 수성으로 돌리거나 후방 성을 징병으로 돌리는 판단이 된다.
+export function setCastleStance(state, data, castleId, stanceId) {
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = state.war.castles[castleId];
+  const stance = CASTLE_STANCES[stanceId];
+  if (!fortress || !castle || !stance) {
+    return { ok: false, error: '없는 성이나 태세다.' };
+  }
+  if (castle.owner !== state.playerFaction) {
+    return { ok: false, error: '내 성의 운영 태세만 바꿀 수 있다.' };
+  }
+  if (castle.stance === stanceId) {
+    return { ok: false, error: '이미 ' + stance.name + ' 태세다.' };
+  }
+  castle.stance = stanceId;
+  const events = [];
+  pushLog(state, events, fortress.name + ' 운영 태세를 ' + stance.icon + ' ' +
+    stance.name + directionParticle(stance.name) + ' 바꿨다. ' + stance.desc + '.', true);
+  return { ok: true, castleId, stance, events };
+}
+
+// 부대 진형 변경. 행군·집결 중에는 바꿀 수 없어 출정 전 선택이 의미를 갖는다.
+export function setUnitFormation(state, data, unitId, formationId) {
+  const unit = unitById(state, unitId);
+  const formation = FORMATIONS[formationId];
+  if (!unit || !formation) return { ok: false, error: '없는 부대나 진형이다.' };
+  if (unitMarch(state, unitId) || unitCastleId(state, data, unitId)) {
+    return {
+      ok: false,
+      error: '행군·집결 중에는 진형을 바꿀 수 없다. 철수·회군 먼저 하자.',
+    };
+  }
+  if ((unit.formation || 'balanced') === formationId) {
+    return { ok: false, error: '이미 ' + formation.name + '이다.' };
+  }
+  unit.formation = formationId;
+  const events = [];
+  pushLog(state, events, '부대 진형을 ' + formation.icon + ' ' + formation.name +
+    directionParticle(formation.name) + ' 바꿨다. ' + formation.desc + '.');
+  return { ok: true, unit, formation, events };
 }
 
 // 기준 성에서 가장 가까운 아군 성. 전 성을 잃었으면 본거지를 돌려준다.
@@ -812,12 +910,13 @@ export function findMarchPath(state, data, faction, fromId, toId) {
 
 // 부대 station에서 목표 성까지의 행군 계획. UI 표시와 dispatchPlayer가 함께 쓴다.
 // rally(집결지)는 목표 직전의 아군 성, 목표가 아군 성이면 목표 자체다.
-export function marchPlan(state, data, faction, fromId, toId, troopType) {
+export function marchPlan(state, data, faction, fromId, toId, troopType, formation) {
   const path = findMarchPath(state, data, faction, fromId, toId);
   if (!path) return null;
   const steps = path.length - 1;
   const ticksPerStep = faction === state.playerFaction
-    ? marchTicksPerStep(troopType, state) : marchTicksPerStep(troopType, null);
+    ? marchTicksPerStep(troopType, state, formation)
+    : marchTicksPerStep(troopType, null, formation);
   const rallyWaitTicks = rulerEffects(state).rallyWaitTicks;
   const rally = steps === 0 ? toId
     : state.war.castles[toId].owner === faction ? toId : path[path.length - 2];
@@ -845,18 +944,19 @@ export function marchPlan(state, data, faction, fromId, toId, troopType) {
 // 가장 가까운 아군 성(공급 거점)에서 출발해 이동 시간만큼 걸려 도착한다.
 // 목표가 내 성이면 인접한 아군 성에서 오고, 길이 없거나 고립됐으면 목표
 // 성 자체에서 최소 1칸만큼의 준비·이동 시간을 둔다. 즉시 합류는 없다.
-export function reinforcementPlan(state, data, faction, toId, troopType) {
+export function reinforcementPlan(state, data, faction, toId, troopType, formation) {
   const fortressOf = (id) => data.fortresses.find((f) => f.id === id);
   const target = fortressOf(toId);
   if (!target) return null;
   const ticksPerStep = faction === state.playerFaction
-    ? marchTicksPerStep(troopType, state) : marchTicksPerStep(troopType, null);
+    ? marchTicksPerStep(troopType, state, formation)
+    : marchTicksPerStep(troopType, null, formation);
   // 공급 거점 후보: 목표에 인접한 아군 성 중 행군 경로가 가장 짧은 곳.
   let best = null;
   for (const neighborId of target.neighbors) {
     if (!state.war.castles[neighborId] ||
         state.war.castles[neighborId].owner !== faction) continue;
-    const plan = marchPlan(state, data, faction, neighborId, toId, troopType);
+    const plan = marchPlan(state, data, faction, neighborId, toId, troopType, formation);
     if (plan && (!best || plan.steps < best.plan.steps)) {
       best = { origin: neighborId, plan };
     }
@@ -873,7 +973,7 @@ export function reinforcementPlan(state, data, faction, toId, troopType) {
   // 인접 아군 성이 없으면 가장 가까운 아군 성에서 길을 찾는다.
   const nearest = nearestOwnedCastleId(state, data, toId, faction);
   if (nearest !== toId) {
-    const plan = marchPlan(state, data, faction, nearest, toId, troopType);
+    const plan = marchPlan(state, data, faction, nearest, toId, troopType, formation);
     if (plan) {
       return {
         origin: nearest,
@@ -941,6 +1041,9 @@ function addContingent(list, contingent) {
     }
     if (contingent.skill) existing.skill = contingent.skill;
     if (contingent.stars) existing.stars = contingent.stars;
+    if (FORMATIONS[contingent.formation]) {
+      existing.formation = contingent.formation;
+    }
   } else {
     list.push(contingent);
   }
@@ -1209,13 +1312,17 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
         ' 가는 중이다. 도착하거나 철수한 뒤 다시 보내자.',
     };
   }
-  const initialPlan = marchPlan(state, data, faction, station, castleId, ref.troopType);
+  const formation = FORMATIONS[ref.formation] ? ref.formation
+    : unit && FORMATIONS[unit.formation] ? unit.formation : 'balanced';
+  const initialPlan = marchPlan(
+    state, data, faction, station, castleId, ref.troopType, formation);
   const reinforcing = current.castleId === castleId ||
     (current.reinforcements || []).some((m) => m.to === castleId) ||
     Boolean(initialPlan && initialPlan.steps === 0);
   const plan = reinforcing ? null : initialPlan;
   const supplyPlan = reinforcing
-    ? reinforcementPlan(state, data, faction, castleId, ref.troopType) : null;
+    ? reinforcementPlan(state, data, faction, castleId, ref.troopType, formation)
+    : null;
   if (!reinforcing && !plan) {
     const stationFortress = data.fortresses.find((f) => f.id === station);
     return {
@@ -1316,6 +1423,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
+      formation,
       leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
       targetSize: unit ? targetSize : null,
       from: supplyPlan.origin,
@@ -1381,6 +1489,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
+      formation,
       leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
       targetSize: unit ? targetSize : null,
       from: station,
@@ -1414,6 +1523,7 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       conditionFactor,
       skill: ref.skill || null,
       stars: Math.min(5, Math.max(1, ref.stars || 1)),
+      formation,
       leadership: typeof ref.leadership === 'number' ? ref.leadership : null,
       targetSize: unit ? targetSize : null,
       from: station,
@@ -1487,13 +1597,16 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
     const station = unit ? effectiveStation(state, data, unit)
       : entry.station || FACTION_INFO[faction].home;
     const current = unitCurrentTroops(state, data, entry.unitId);
+    const formation = FORMATIONS[entry.formation] ? entry.formation
+      : unit && FORMATIONS[unit.formation] ? unit.formation : 'balanced';
     const initialPlan = marchPlan(
-      state, data, faction, station, castleId, entry.troopType);
+      state, data, faction, station, castleId, entry.troopType, formation);
     const reinforcing = current.castleId === castleId ||
       (current.reinforcements || []).some((m) => m.to === castleId) ||
       Boolean(initialPlan && initialPlan.steps === 0);
     const supplyPlan = reinforcing
-      ? reinforcementPlan(state, data, faction, castleId, entry.troopType) : null;
+      ? reinforcementPlan(state, data, faction, castleId, entry.troopType, formation)
+      : null;
     const plan = reinforcing ? null : initialPlan;
     const at = unitCastleId(state, data, entry.unitId);
     const unitCap = unitTroopCap(state, entry.leadership);
@@ -1534,6 +1647,7 @@ export function planBulkDispatch(state, data, castleId, entries, mode) {
       troopType: entry.troopType,
       skill: entry.skill || null,
       stars: Math.min(5, Math.max(1, entry.stars || 1)),
+      formation,
       station,
       size: targetSize,
       targetSize,
@@ -1656,6 +1770,7 @@ export function dispatchBulk(state, data, castleId, entries, mode) {
       troopType: row.troopType,
       skill: row.skill,
       stars: row.stars,
+      formation: row.formation,
       leadership: row.leadership,
     }, { mode: plan.mode, targetSize: row.targetSize });
     if (result.ok) {
@@ -2070,13 +2185,14 @@ export function promoteRank(state, data) {
 
 // ---------- AI와 틱 결산 ----------
 
-function weakestAdjacentEnemy(state, data, faction) {
+function weakestAdjacentEnemy(state, data, faction, preferredOwner) {
   const reachable = reachableCastleIds(state, data, faction);
   let best = null;
   let bestScore = Infinity;
   for (const id of reachable) {
     const castle = state.war.castles[id];
     if (castle.owner === faction) continue;
+    if (preferredOwner && castle.owner !== preferredOwner) continue;
     if (castle.protectedUntilTick && state.war.tickCount < castle.protectedUntilTick) continue;
     const fortress = data.fortresses.find((f) => f.id === id);
     const score = castleTotals(castle).defense + (fortress.tier === 'capital' ? 1500 : 0);
@@ -2097,8 +2213,14 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   // 플레이어가 직접 찍은 타겟은 AI가 덮지 않는다. 단 도달 불가능해지면 다시 정한다.
   if (currentValid && faction === state.playerFaction && war.playerSetTarget &&
       RANKS[state.rank].canSetTarget) return;
-  if (currentValid && war.tickCount % 90 !== 0) return;
-  const next = weakestAdjacentEnemy(state, data, faction);
+  const pressure = war.endgame && war.endgame.pressureFaction &&
+    war.tickCount < war.endgame.pressureExpiresTick
+    ? war.endgame.pressureFaction : null;
+  const pressureTarget = pressure && pressure !== faction
+    ? weakestAdjacentEnemy(state, data, faction, pressure) : null;
+  if (currentValid && war.tickCount % 90 !== 0 &&
+      (!pressureTarget || current === pressureTarget)) return;
+  const next = pressureTarget || weakestAdjacentEnemy(state, data, faction);
   if (!next || next === current) {
     if (!next) war.factionTargets[faction] = null;
     return;
@@ -2129,11 +2251,15 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
   if (!saved || !castle || !fortress) return null;
   const troops = Math.floor(saved.pool * fraction);
   if (troops < 100) return null;
+  const defendingCastle = castle.owner === member.faction;
+  // AI는 기병 기동진만 써서 진형이 장기 쏠림을 키우지 않게 한다.
+  // 돌격·방진의 큰 보정은 플레이어 선택의 몫으로 남긴다.
+  const formation = member.troopType === 'cavalry' ? 'maneuver' : 'balanced';
   const plan = reinforcementPlan(
-    state, data, member.faction, castleId, member.troopType);
+    state, data, member.faction, castleId, member.troopType, formation);
   if (!plan || plan.ticks < 1) return null;
   saved.pool -= troops;
-  const defending = castle.owner === member.faction;
+  const defending = defendingCastle;
   const buff = RANKS[member.rank].buff + 0.05 +
     (member.faction === state.playerFaction && state.rank >= 6 ? 0.05 : 0) +
     (member.faction === state.playerFaction
@@ -2155,6 +2281,7 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
     conditionFactor: 0,
     skill: null,
     stars: 1,
+    formation,
     leadership: null,
     targetSize: null,
     from: plan.origin,
@@ -2301,6 +2428,298 @@ function announceFactionFall(state, data, faction, events, quiet) {
   }
 }
 
+// ---------- 천하통일 엔드게임 ----------
+
+export function factionCastleCounts(state, data) {
+  const counts = {};
+  for (const faction of FACTIONS) counts[faction] = 0;
+  for (const f of data.fortresses) {
+    const owner = state.war.castles[f.id] && state.war.castles[f.id].owner;
+    if (counts[owner] !== undefined) counts[owner] += 1;
+  }
+  return counts;
+}
+
+export function dominantFaction(state, data) {
+  const counts = factionCastleCounts(state, data);
+  let faction = null;
+  let castles = -1;
+  for (const f of FACTIONS) {
+    if (counts[f] > castles) { faction = f; castles = counts[f]; }
+  }
+  return { faction, castles, total: data.fortresses.length, counts };
+}
+
+function ensureEndgame(state) {
+  if (!state.war.endgame || typeof state.war.endgame !== 'object') {
+    state.war.endgame = emptyEndgame();
+  }
+  return state.war.endgame;
+}
+
+export function endgameStatus(state, data) {
+  const dominant = dominantFaction(state, data);
+  const endgame = ensureEndgame(state);
+  const pressureActive = Boolean(endgame.pressureFaction &&
+    state.war.tickCount < endgame.pressureExpiresTick);
+  return {
+    ...dominant,
+    endgame,
+    pressureActive,
+    pressureRemainingTicks: pressureActive
+      ? endgame.pressureExpiresTick - state.war.tickCount : 0,
+    campaign: state.campaign || { number: 1, challengeLevel: 0 },
+  };
+}
+
+function updateUnificationHistoryChoice(state, choice) {
+  const history = state.meta && state.meta.unificationHistory;
+  if (!Array.isArray(history) || !history.length) return;
+  const last = history[history.length - 1];
+  if (last.campaign === (state.campaign && state.campaign.number || 1)) {
+    last.choice = choice;
+  }
+}
+
+function markUnification(state, data, winner, events, quiet) {
+  const endgame = ensureEndgame(state);
+  if (endgame.winner === winner &&
+      ['pending', 'ruling', 'resistance'].includes(endgame.status)) {
+    return false;
+  }
+  const isPlayer = winner === state.playerFaction;
+  endgame.status = 'pending';
+  endgame.winner = winner;
+  endgame.achievedTick = state.war.tickCount;
+  endgame.rewardClaimed = false;
+  endgame.choice = '';
+  endgame.pressureFaction = null;
+  endgame.pressureExpiresTick = 0;
+  endgame.pressureRewardClaimed = false;
+  endgame.lastDividendTick = state.war.tickCount;
+  state.war.unified = isPlayer;
+  if (!state.meta) state.meta = { unificationHistory: [] };
+  if (!Array.isArray(state.meta.unificationHistory)) {
+    state.meta.unificationHistory = [];
+  }
+  state.meta.unificationHistory.push({
+    campaign: state.campaign && state.campaign.number || 1,
+    faction: winner,
+    factionName: factionName(winner),
+    challengeLevel: state.campaign && state.campaign.challengeLevel || 0,
+    tick: state.war.tickCount,
+    endedAt: Date.now(),
+    choice: '',
+  });
+  state.meta.unificationHistory = state.meta.unificationHistory.slice(-20);
+  let rewardText = '';
+  if (isPlayer) {
+    const fame = fameGain(state, 5000);
+    state.fame += fame;
+    state.gold += 50000;
+    state.grain += 10000;
+    state.gems = (state.gems || 0) + 100;
+    endgame.rewardClaimed = true;
+    rewardText = ' 통일 보상 금 50,000·군량 10,000·명성 ' + fmt(fame) +
+      '·보석 100을 받았다.';
+    recordMetaEvent(state, 'unification', 1);
+    if ((state.campaign && state.campaign.challengeLevel || 0) > 0) {
+      recordMetaEvent(state, 'challengeClear', 1);
+    }
+  }
+  pushLog(state, events, '👑 천하통일! ' + factionName(winner) +
+    '군이 성 ' + data.fortresses.length + '곳을 모두 차지했다.' + rewardText +
+    ' 이제 계속 통치할지, 새 판을 시작할지 고를 수 있다.', true);
+  pushChat(state, events, '전령', factionName(winner) +
+    '군이 천하를 통일했다. 성문마다 같은 깃발이 올랐다.');
+  if (!quiet) {
+    events.push({ type: 'banner', text: '👑 천하통일! ' +
+      factionName(winner) + '군이 전 성을 차지했다.' });
+    events.push({ type: 'celebrate' });
+    events.push({ type: 'sound', name: isPlayer ? 'victory' : 'defeat' });
+    events.push({ type: 'endgame', winner });
+  }
+  return true;
+}
+
+function startPressure(state, data, leader, events, quiet) {
+  const endgame = ensureEndgame(state);
+  endgame.pressureFaction = leader;
+  endgame.pressureStartedTick = state.war.tickCount;
+  endgame.pressureExpiresTick = state.war.tickCount + PRESSURE_DURATION_TICKS;
+  endgame.pressureRewardClaimed = false;
+  const leaderCount = factionCastleCounts(state, data)[leader];
+  const isPlayerLeader = leader === state.playerFaction;
+  pushLog(state, events, '⚔ 연합 견제: ' + factionName(leader) + '군이 성 ' +
+    leaderCount + '곳으로 천하통일에 다가섰다. 다른 세력들이 약한 국경 성을 노린다.' +
+    (isPlayerLeader
+      ? ' 불가침 세력은 약속을 지키지만, 나머지는 국경을 압박한다.'
+      : ' 선두 세력에게서 성을 빼앗으면 견제 보상을 받는다.'), true);
+  pushChat(state, events, '전령', factionName(leader) +
+    '군의 기세가 천하를 덮고 있다. 연합 견제가 시작됐다.');
+  if (!quiet) {
+    events.push({ type: 'banner', text: '⚔ 연합 견제! ' + factionName(leader) +
+      '군 ' + leaderCount + '/' + data.fortresses.length + '성' });
+    events.push({ type: 'sound', name: 'alert' });
+  }
+  for (const faction of FACTIONS) {
+    if (faction === leader) continue;
+    if (faction === state.playerFaction && state.war.playerSetTarget &&
+        RANKS[state.rank].canSetTarget) continue;
+    const target = weakestAdjacentEnemy(state, data, faction, leader);
+    if (target) state.war.factionTargets[faction] = target;
+  }
+}
+
+export function updateEndgame(state, data, events, quiet) {
+  const endgame = ensureEndgame(state);
+  const dominant = dominantFaction(state, data);
+  if (dominant.castles >= dominant.total) {
+    markUnification(state, data, dominant.faction, events, quiet);
+  } else if (['pending', 'ruling', 'resistance'].includes(endgame.status) &&
+      endgame.winner) {
+    const winnerCount = dominant.counts[endgame.winner] || 0;
+    if (winnerCount < dominant.total) {
+      const wasPlayer = endgame.winner === state.playerFaction;
+      endgame.status = 'none';
+      endgame.winner = null;
+      endgame.rewardClaimed = false;
+      endgame.choice = '';
+      if (wasPlayer) state.war.unified = false;
+      pushLog(state, events, '통일 질서가 흔들린다. 성이 다시 갈라져 천하 쟁탈이 이어진다.', true);
+      if (!quiet) events.push({ type: 'banner', text: '⚔ 통일 질서가 흔들린다. 쟁탈이 다시 시작됐다.' });
+    }
+  }
+
+  if (dominant.castles >= DOMINANCE_CASTLES &&
+      dominant.castles < dominant.total) {
+    if (endgame.pressureFaction === dominant.faction &&
+        state.war.tickCount >= endgame.pressureExpiresTick) {
+      endgame.pressureFaction = null;
+      endgame.pressureExpiresTick = 0;
+      endgame.pressureCooldownUntilTick =
+        state.war.tickCount + PRESSURE_COOLDOWN_TICKS;
+      pushLog(state, events, '연합 견제가 일단락됐다. 선두 세력이 여전히 강하면 다시 연합이 모인다.', true);
+    } else if (endgame.pressureFaction !== dominant.faction &&
+        state.war.tickCount >= endgame.pressureCooldownUntilTick) {
+      startPressure(state, data, dominant.faction, events, quiet);
+    }
+  } else if (endgame.pressureFaction &&
+      (dominant.castles < DOMINANCE_CASTLES - 3 ||
+        dominant.faction !== endgame.pressureFaction)) {
+    endgame.pressureFaction = null;
+    endgame.pressureExpiresTick = 0;
+    endgame.pressureCooldownUntilTick =
+      state.war.tickCount + PRESSURE_COOLDOWN_TICKS;
+    pushLog(state, events, '선두 세력의 기세가 꺾여 연합 견제가 풀렸다.', true);
+  }
+
+  if (endgame.status === 'ruling' &&
+      endgame.winner === state.playerFaction &&
+      dominant.counts[state.playerFaction] >= dominant.total &&
+      state.war.tickCount - endgame.lastDividendTick >= 1440) {
+    endgame.lastDividendTick = state.war.tickCount;
+    state.gold += 5000;
+    state.grain += 2000;
+    state.gems = (state.gems || 0) + 5;
+    pushLog(state, events, '👑 통일 배당: 금 5,000·군량 2,000·보석 5를 받았다.', true);
+    if (!quiet) {
+      events.push({ type: 'banner', text: '👑 통일 배당 금 5,000·군량 2,000·보석 5' });
+    }
+  }
+}
+
+function returnPlayerTroopsForNewCampaign(state, data) {
+  let returned = 0;
+  for (const f of data.fortresses) {
+    const castle = state.war.castles[f.id];
+    if (!castle) continue;
+    for (const listName of ['attackers', 'defenders']) {
+      for (const c of castle[listName] || []) {
+        if (isPlayerContingent(c)) returned += Math.max(0, c.troops || 0);
+      }
+    }
+    returned += Math.max(0, castle.recruitQueue || 0);
+  }
+  for (const march of state.war.marches || []) {
+    returned += Math.max(0, march.troops || 0);
+  }
+  if (returned > 0) addTroopsWithReserve(state, returned);
+  return returned;
+}
+
+function startNewCampaign(state, data, now, challengeDelta, choice) {
+  const returnedTroops = returnPlayerTroopsForNewCampaign(state, data);
+  const previous = state.campaign || { number: 1, challengeLevel: 0 };
+  updateUnificationHistoryChoice(state, choice);
+  state.campaign = {
+    number: Math.max(1, Math.floor(previous.number || 1)) + 1,
+    challengeLevel: Math.max(0, Math.min(MAX_CHALLENGE_LEVEL,
+      Math.floor(previous.challengeLevel || 0) + challengeDelta)),
+    startedAt: now || Date.now(),
+  };
+  state.gold = Math.max(state.gold || 0, 6000);
+  state.grain = Math.max(state.grain || 0, 1800);
+  const totalTroops = (state.troops || 0) + reserveTroopsOf(state);
+  if (totalTroops < 700) addTroopsWithReserve(state, 700 - totalTroops);
+  const home = FACTION_INFO[state.playerFaction].home;
+  for (const unit of state.units || []) {
+    unit.station = home;
+    unit.morale = Math.max(60, unit.morale || 60);
+  }
+  state.baseCastleId = null;
+  state.baseMoveCooldownUntil = 0;
+  state.recruitCastleId = null;
+  state.winStreak = 0;
+  state.pendingOffline = null;
+  state.lastRecruitTick = 0;
+  state.war = createWarState(data, now || Date.now());
+  ensureWeeklyEvent(state, data, now || Date.now());
+  observeState(state);
+  const events = [];
+  pushLog(state, events, '새 판 ' + state.campaign.number + '번째 천하 쟁탈이 시작됐다.' +
+    ' 도전 단계 ' + state.campaign.challengeLevel + ' · 회수 병력 ' +
+    fmt(returnedTroops) + '명은 영지로 돌아왔다. 군주·장수·장비·시설·관직은 유지된다.', true);
+  events.push({ type: 'banner', text: '🏯 ' + state.campaign.number +
+    '번째 판 시작 · 도전 단계 ' + state.campaign.challengeLevel });
+  events.push({ type: 'celebrate' });
+  return { ok: true, choice, campaign: state.campaign, returnedTroops, events };
+}
+
+export function chooseEndgame(state, data, choice, now) {
+  const endgame = ensureEndgame(state);
+  if (!['pending', 'ruling', 'resistance'].includes(endgame.status) ||
+      !endgame.winner) {
+    return { ok: false, error: '아직 천하통일 선택지가 열리지 않았다.' };
+  }
+  const isPlayerWinner = endgame.winner === state.playerFaction;
+  if (choice === 'continue') {
+    endgame.status = isPlayerWinner ? 'ruling' : 'resistance';
+    endgame.choice = 'continue';
+    updateUnificationHistoryChoice(state, 'continue');
+    const events = [];
+    pushLog(state, events, isPlayerWinner
+      ? '계속 통치를 택했다. 2시간마다 통일 배당을 받고, 기록에서 언제든 새 판을 시작할 수 있다.'
+      : '계속 저항을 택했다. 흩어진 병사를 모아 본거지부터 되찾아 보자.', true);
+    events.push({ type: 'banner', text: isPlayerWinner
+      ? '👑 계속 통치 · 2시간마다 통일 배당' : '⚔ 계속 저항 · 본거지부터 되찾자' });
+    return { ok: true, choice, events };
+  }
+  if (choice === 'new-campaign') {
+    return startNewCampaign(state, data, now, 0, choice);
+  }
+  if (choice === 'challenge') {
+    if (isPlayerWinner &&
+        (state.campaign && state.campaign.challengeLevel || 0) >=
+          MAX_CHALLENGE_LEVEL) {
+      return { ok: false, error: '이미 최고 도전 단계다. 새 판으로 다시 시작하자.' };
+    }
+    return startNewCampaign(state, data, now, isPlayerWinner ? 1 : -1, choice);
+  }
+  return { ok: false, error: '알 수 없는 선택이다.' };
+}
+
+
 function captureCastle(state, data, fortress, castle, events, quiet) {
   const byFaction = {};
   for (const c of castle.attackers) {
@@ -2318,6 +2737,7 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     castle.recruitQueue = 0;
   }
   castle.recruitPool = Math.floor((castle.recruitPool || 0) * 0.5);
+  castle.stance = defaultCastleStance(fortress);
   castle.garrison = Math.floor(fortress.garrisonMax * 0.4);
   castle.protectedUntilTick = state.war.tickCount + 120;
   const remainingAttackers = [];
@@ -2378,7 +2798,8 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     // 직접 참여하지 않은 세력 점령은 작은 몫만 받는다. AI끼리 성이
     // 오가는 것만으로 금이 무한히 쌓이지 않게 하기 위해서다.
     const rewardFactor = playerPresent
-      ? warRewardMultiplier(state, castle.defenders) * (bonusCastle ? 1.25 : 1)
+      ? warRewardMultiplier(state, castle.defenders) * (bonusCastle ? 1.25 : 1) *
+        difficultyProfile(state).warRewardMultiplier
       : 0.005;
     const goldMult = playerPresent ? traitEffects(state).warGoldMultiplier : 1;
     const gold = Math.floor(fortress.reward.gold * rewardFactor * goldMult) + joined * 100;
@@ -2403,6 +2824,29 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
         rewardFactor.toFixed(2) : ' · 세력 점령 몫') +
       (bonusCastle ? ' · 타겟/지원 보너스 포함' : '') + '.', true);
     flushKillRewardLog(state, events, true);
+    const endgame = ensureEndgame(state);
+    if (playerPresent && previousOwner === endgame.pressureFaction &&
+        state.war.tickCount < endgame.pressureExpiresTick &&
+        !endgame.pressureRewardClaimed) {
+      endgame.pressureRewardClaimed = true;
+      endgame.pressureFaction = null;
+      endgame.pressureExpiresTick = 0;
+      endgame.pressureCooldownUntilTick =
+        state.war.tickCount + PRESSURE_COOLDOWN_TICKS;
+      state.gold += 12000;
+      state.grain += 4000;
+      const checkFame = fameGain(state, 800);
+      state.fame += checkFame;
+      state.gems = (state.gems || 0) + 20;
+      recordMetaEvent(state, 'checkWin', 1);
+      pushLog(state, events, '⚔ 연합 견제 성공! 선두 세력에게서 ' + fortress.name +
+        objectParticle(fortress.name) + ' 빼앗아 금 12,000·군량 4,000·명성 ' +
+        fmt(checkFame) + '·보석 20을 받았다.', true);
+      if (!quiet) {
+        events.push({ type: 'banner', text: '⚔ 연합 견제 성공! 보석 +20' });
+        events.push({ type: 'celebrate', kind: 'check', text: '⚔ 연합 견제 성공!' });
+      }
+    }
     events.push({
       type: 'banner',
       text: fortress.name + ' 점령! 금 +' + fmt(gold) + ' · 군량 +' +
@@ -2412,22 +2856,6 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     if (playerPresent) {
       events.push({ type: 'celebrate', kind: 'capture', text: '🏯 ' + fortress.name + ' 점령!' });
       events.push({ type: 'equipment-drop', fortressId: fortress.id });
-    }
-    if (ownedCastleIds(state, data, state.playerFaction).length === data.fortresses.length &&
-        !state.war.unified) {
-      state.war.unified = true;
-      const unifiedFame = fameGain(state, 5000);
-      state.fame += unifiedFame;
-      recordMetaEvent(state, 'fame', unifiedFame, {
-        castles: data.fortresses.length,
-      });
-      pushLog(state, events,
-        '마흔세 성이 모두 ' + factionName(state.playerFaction) +
-        '군 깃발 아래 섰다. 천하통일의 함성이 지도 끝까지 번진다.', true);
-      events.push({
-        type: 'banner',
-        text: '🏯 천하통일! 명성 +' + fmt(unifiedFame),
-      });
     }
   } else if (previousOwner === state.playerFaction) {
     state.winStreak = 0;
@@ -2472,7 +2900,8 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     if (castle.garrison < fortress.garrisonMax) {
       const regenMultiplier = (castle.owner === state.playerFaction
         ? 1 : difficultyProfile(state).garrisonRegenMultiplier) *
-        terrainGarrisonRegenMultiplier(fortress.id);
+        terrainGarrisonRegenMultiplier(fortress.id) *
+        castleStanceOf(castle).garrisonRegenMultiplier;
       const want = Math.ceil(
         fortress.garrisonMax * GARRISON_REGEN_RATE * regenMultiplier);
       const drawn = Math.min(want, Math.floor((castle.recruitPool || 0) * 2),
@@ -2527,6 +2956,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterFor(c, defMain) * powerFactor(c.troopType) *
       terrainTroopMultiplier(fortress.id, c.troopType) *
+      formationMultiplier(c.formation, 'attack') *
       rulerPowerMultiplierFor(state, c) *
       (isPlayer ? traits.attackPowerMultiplier * dipAtkMult * ambushMult : 1);
     atkDamage += damage;
@@ -2544,6 +2974,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterFor(c, atkMain) * powerFactor(c.troopType) *
       terrainTroopMultiplier(fortress.id, c.troopType) *
+      formationMultiplier(c.formation, 'defense') *
       rulerPowerMultiplierFor(state, c) *
       (isPlayer ? traits.defensePowerMultiplier * ambushMult : 1);
     defDamage += damage;
@@ -2553,7 +2984,8 @@ function battleTick(state, data, fortress, castle, events, quiet) {
   const rawDefDamage = defDamage;
   atkDamage = Math.max(1, Math.round(atkDamage * WALL_FACTOR *
     terrainWallMultiplier(fortress.id)));
-  defDamage = Math.max(1, Math.round(defDamage));
+  defDamage = Math.max(1, Math.round(defDamage *
+    castleStanceOf(castle).defenseMultiplier));
 
   // 수비 측 피해: 수비대와 집결 방어군에 비율 배분
   const garrisonShare = Math.round(atkDamage * (castle.garrison / totals.defense));
@@ -2620,7 +3052,8 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     const participating = castle.attackers.concat(castle.defenders)
       .filter(isPlayerContingent);
     const factor = warRewardMultiplier(state, participating) *
-      (isBonusCastle(state, fortress.id) ? 1.25 : 1);
+      (isBonusCastle(state, fortress.id) ? 1.25 : 1) *
+      difficultyProfile(state).warRewardMultiplier;
     const goldExact = ledger.goldCarry + playerKills * 0.8 * factor;
     const fameExact = ledger.fameCarry + playerKills * 0.02 * factor;
     const goldGain = Math.floor(goldExact);
@@ -2846,7 +3279,8 @@ function processRecruitQueues(state, data, events, quiet) {
     if (castle.owner !== state.playerFaction) { castle.recruitQueue = 0; continue; }
     const room = Math.max(0, troopCap(state) - state.troops);
     const perTick = Math.floor(recruitQueuePerTick(state) *
-      (fortress.id === playerHomeCastleId(state, data) ? BASE_QUEUE_BONUS : 1));
+      (fortress.id === playerHomeCastleId(state, data) ? BASE_QUEUE_BONUS : 1) *
+      castleStanceOf(castle).queueMultiplier);
     const delivered = Math.min(perTick, castle.recruitQueue, room);
     if (delivered <= 0) continue;
     castle.recruitQueue -= delivered;
@@ -3045,6 +3479,7 @@ function processMarchList(state, data, events, quiet, listName) {
           conditionFactor: march.conditionFactor || 0,
           skill: march.skill || null,
           stars: march.stars || 1,
+          formation: march.formation || 'balanced',
         });
       }
       if (fatigue > 0) march.fatigueNote = ' 긴 행군으로 사기 -' + fatigue + '.';
@@ -3087,9 +3522,9 @@ function tickOnce(state, data, events, quiet, rng) {
   const baseId = playerHomeCastleId(state, data);
   for (const fortress of data.fortresses) {
     const castle = state.war.castles[fortress.id];
-    const multiplier = castle.owner === state.playerFaction
+    const multiplier = (castle.owner === state.playerFaction
       ? poolMultiplier * (fortress.id === baseId ? BASE_POOL_REGEN_BONUS : 1)
-      : 1;
+      : 1) * castleStanceOf(castle).poolRegenMultiplier;
     castle.recruitPool = Math.min(poolMaxFor(fortress),
       (castle.recruitPool || 0) + poolRegenPerTick(fortress, multiplier));
   }
@@ -3124,6 +3559,7 @@ function tickOnce(state, data, events, quiet, rng) {
   }
   // 승패로 바뀐 사기를 집결 버프에 바로 반영해 표시와 결산이 어긋나지 않게 한다.
   refreshPlayerBuffs(state, data);
+  updateEndgame(state, data, events, quiet);
   settleReserveTroops(state);
 }
 
