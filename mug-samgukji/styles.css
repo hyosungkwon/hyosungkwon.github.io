@@ -2669,3 +2669,8 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
 .help-card h3 { margin-top: 0; }
 .help-list { margin: 6px 0; padding-left: 18px; line-height: 1.55; }
 .help-list li { margin: 4px 0; word-break: keep-all; }
+
+/* 새 판 세력·계승 장수 선택 */
+.endgame-setup { margin: 10px 0; }
+.endgame-setup .general-chips { margin-bottom: 8px; }
+.equip-owner-row { margin-bottom: 10px; }

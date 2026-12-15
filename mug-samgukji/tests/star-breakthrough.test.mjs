@@ -150,9 +150,10 @@ check('장수 뽑기 풀·공개 확률·비용·중복 쌓기', () => {
   const state = freshState('wu');
   const pool = generalGachaPool(state, data);
   assert.deepEqual(pool.map((g) => g.name),
-    ['태사자', '정보', '황개', '노숙', '감녕', '육손']);
+    ['태사자', '정보', '황개', '노숙', '감녕', '육손', '주유', '정봉']);
   // 희귀 4명·영웅 2명 풀: 가중치 30:12 정규화
-  assert.deepEqual(generalGachaRates(state, data), { rare: 71.4, epic: 28.6 });
+  assert.deepEqual(generalGachaRates(state, data),
+    { rare: 66.7, epic: 26.7, legend: 6.7 });
   state.gold = 10000;
   const one = drawGeneralGacha(state, data, 1, () => 0);
   assert.equal(one.ok, true);
@@ -177,9 +178,10 @@ check('장수 뽑기 천장과 10회 희귀 보장', () => {
   assert.equal(pity.results[0].pity, 'epic');
   assert.equal(pityState.generalGacha.pityEpic, 0);
 
-  // 공손찬 풀은 일반 4명 + 희귀 2명이라 10회 보장이 작동한다.
+  // 공손찬 풀은 일반 4명 + 희귀 3명 + 전설 1명이라 10회 보장이 작동한다.
   const tenState = freshState('gongsun');
-  assert.deepEqual(generalGachaRates(tenState, data), { common: 64.7, rare: 35.3 });
+  assert.deepEqual(generalGachaRates(tenState, data),
+    { common: 62.5, rare: 34.1, legend: 3.4 });
   tenState.gold = 20000;
   const ten = drawGeneralGacha(tenState, data, 10, () => 0);
   assert.equal(ten.cost, 9000);
@@ -192,7 +194,7 @@ check('장수 뽑기 분포와 별 재료 수급 속도', () => {
   const state = freshState('wu');
   state.gold = 100000000;
   const rng = seededRng(20261213);
-  const counts = { rare: 0, epic: 0 };
+  const counts = { rare: 0, epic: 0, legend: 0 };
   let draws = 0;
   while (draws < 10000) {
     const result = drawGeneralGacha(state, data, 10, rng);
@@ -200,10 +202,12 @@ check('장수 뽑기 분포와 별 재료 수급 속도', () => {
     for (const r of result.results) counts[r.general.rarity] += 1;
     draws += 10;
   }
-  // 공개 확률 희귀 71.4%·영웅 28.6%에 천장 효과가 조금 얹힌다.
-  assert.ok(counts.epic > 2600 && counts.epic < 3300, 'epic ' + counts.epic);
-  assert.equal(counts.rare + counts.epic, 10000);
-  // 10,000회면 풀 6명 모두 ★5 재료(여분 7개)를 한참 넘게 모은다.
+  // 공개 확률 희귀 66.7%·영웅 26.7%·전설 6.7%에 천장 효과가 조금 얹힌다.
+  assert.ok(counts.epic > 2300 && counts.epic < 3100, 'epic ' + counts.epic);
+  assert.ok(counts.legend > 400 && counts.legend < 1000,
+    'legend ' + counts.legend);
+  assert.equal(counts.rare + counts.epic + counts.legend, 10000);
+  // 10,000회면 풀 전원 ★5 재료(여분 7개)를 한참 넘게 모은다.
   for (const g of generalGachaPool(state, data)) {
     assert.ok(generalCopies(state, g.id) > 100, g.name);
   }
@@ -232,7 +236,7 @@ check('옛 세이브 마이그레이션: 별·돌파·장수 뽑기 기본값과
   });
   const loaded = normalizeState(raw, data, NOW);
   assert.equal(loaded.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 22);
+  assert.equal(STATE_VERSION, 23);
   assert.deepEqual(loaded.generalGacha, { pityEpic: 0, totalDraws: 0 });
   assert.equal(loaded.general.stars, 1);
   const hwanggae = loaded.roster.find((r) => r.id === 'hwanggae');

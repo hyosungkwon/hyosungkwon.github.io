@@ -15,7 +15,8 @@ import { observeState, recordMetaEvent } from './meta.js';
 import {
   applyBattleFatigue, applyConditionRecovery, applyMarchFatigue, applyUnitDefeat,
   applyUnitVictory, awardMerit, buffWithCondition, CAPTURE_MERIT_BY_TIER,
-  clampCondition, DEFENSE_MERIT, fameGain, rulerEffects, unitConditionFactor,
+  clampCondition, DEFENSE_MERIT, fameGain, newUnitCondition, rulerEffects,
+  unitConditionFactor,
   unitMorale,
   unitTraining, UNIT_CONDITION_COOLDOWN_TICKS, UNIT_REST_MORALE_CAP,
   UNIT_REST_MORALE_GAIN, UNIT_REST_TICKS, UNIT_REST_TRAINING_COST,
@@ -1295,6 +1296,16 @@ export function dispatchPlayer(state, data, castleId, amount, buff, generalRef, 
       ok: false,
       error: ref.name + topicParticle(ref.name) +
         ' 행군 중이다. 회군시키거나 도착을 기다리자.',
+    };
+  }
+  if (unit && unit.retrainingUntilTick &&
+      state.war.tickCount < unit.retrainingUntilTick) {
+    const seconds = (unit.retrainingUntilTick - state.war.tickCount) *
+      TICK_SECONDS;
+    return {
+      ok: false,
+      error: ref.name + topicParticle(ref.name) + ' 병종 재훈련 중이다. 약 ' +
+        seconds + '초 뒤 파견할 수 있다.',
     };
   }
   const elsewhere = generalCastleId(state, data, ref.memberId);
@@ -2682,70 +2693,129 @@ export function updateEndgame(state, data, events, quiet) {
   }
 }
 
-function returnPlayerTroopsForNewCampaign(state, data) {
-  let returned = 0;
-  for (const f of data.fortresses) {
-    const castle = state.war.castles[f.id];
-    if (!castle) continue;
-    for (const listName of ['attackers', 'defenders']) {
-      for (const c of castle[listName] || []) {
-        if (isPlayerContingent(c)) returned += Math.max(0, c.troops || 0);
-      }
-    }
-    returned += Math.max(0, castle.recruitQueue || 0);
-  }
-  for (const march of state.war.marches || []) {
-    returned += Math.max(0, march.troops || 0);
-  }
-  if (returned > 0) addTroopsWithReserve(state, returned);
-  return returned;
-}
-
-function startNewCampaign(state, data, now, challengeDelta, choice) {
-  const returnedTroops = returnPlayerTroopsForNewCampaign(state, data);
+// 새 판: 계정 성장(군주·장수 도감·장비·보석·기록·특성)은 영구 유지하고,
+// 판 성장(지도·병력·금·군량·관직·명성·장수 등용)은 초기화한다. 시설은
+// 절반 계승한다. 세력을 바꿀 수 있고, 도감 장수 중 계승 장수 2명까지
+// 처음부터 데려간다(나머지는 재등용). options: { faction, legacyIds }
+function startNewCampaign(state, data, now, challengeDelta, choice, options) {
+  const opts = options && typeof options === 'object' ? options : {};
   const previous = state.campaign || { number: 1, challengeLevel: 0 };
   updateUnificationHistoryChoice(state, choice);
+  // 도감 동기화: 지금 등용 중인 장수의 성장치를 도감에 남긴다.
+  if (!state.account || typeof state.account !== 'object') {
+    state.account = { generals: {} };
+  }
+  if (!state.account.generals) state.account.generals = {};
+  for (const record of [state.general, ...(state.roster || [])]) {
+    if (record && record.id) {
+      state.account.generals[record.id] = JSON.parse(JSON.stringify(record));
+    }
+  }
+  const faction = FACTION_INFO[opts.faction] ? opts.faction : state.playerFaction;
+  state.playerFaction = faction;
+  const home = FACTION_INFO[faction].home;
+  const startData = data.generals.find(
+    (g) => g.unlock === 'start' && g.faction === faction) || data.generals[0];
+  const recordFromAccount = (g) => {
+    const collected = state.account.generals[g.id];
+    if (collected) return JSON.parse(JSON.stringify(collected));
+    return {
+      id: g.id,
+      stats: { force: g.stats.force, wits: g.stats.wits, leadership: g.stats.leadership },
+      proficiency: { force: 0, wits: 0, leadership: 0 },
+      troopType: g.troopType, copies: 1, stars: 1,
+    };
+  };
+  state.general = recordFromAccount(startData);
+  state.account.generals[startData.id] =
+    JSON.parse(JSON.stringify(state.general));
+  const legacyIds = (Array.isArray(opts.legacyIds) ? opts.legacyIds : [])
+    .filter((id, index, list) => id !== startData.id &&
+      list.indexOf(id) === index && state.account.generals[id] &&
+      data.generals.some((g) => g.id === id))
+    .slice(0, 2);
+  state.roster = legacyIds.map((id) =>
+    JSON.parse(JSON.stringify(state.account.generals[id])));
   state.campaign = {
     number: Math.max(1, Math.floor(previous.number || 1)) + 1,
     challengeLevel: Math.max(0, Math.min(MAX_CHALLENGE_LEVEL,
       Math.floor(previous.challengeLevel || 0) + challengeDelta)),
     startedAt: now || Date.now(),
   };
-  state.gold = Math.max(state.gold || 0, 6000);
-  state.grain = Math.max(state.grain || 0, 1800);
-  const totalTroops = (state.troops || 0) + reserveTroopsOf(state);
-  if (totalTroops < 700) addTroopsWithReserve(state, 700 - totalTroops);
-  const home = FACTION_INFO[state.playerFaction].home;
-  for (const unit of state.units || []) {
-    unit.station = home;
-    unit.morale = Math.max(60, unit.morale || 60);
-    // 새 판은 tickCount가 0부터 다시 시작하므로 옛 틱 기준 쿨다운을 모두 비운다.
-    unit.nextTrainTick = 0;
-    unit.nextRestTick = 0;
-    unit.restingUntilTick = 0;
-  }
-  state.baseCastleId = home;
-  state.baseMoveCooldownUntilTick = 0;
-  delete state.baseMoveCooldownUntil;
-  state.recruitCastleId = null;
+  // 판 성장 초기화 (시설만 절반 계승)
+  state.gold = 6000;
+  state.grain = 1800;
+  state.fame = 0;
+  state.rank = 0;
+  state.troops = 700;
+  state.reserveTroops = 0;
+  const facilities = state.facilities || {};
+  state.facilities = {
+    market: Math.max(1, Math.round((facilities.market || 1) / 2)),
+    farm: Math.max(1, Math.round((facilities.farm || 1) / 2)),
+    barracks: Math.max(1, Math.round((facilities.barracks || 1) / 2)),
+    wall: Math.max(1, Math.round((facilities.wall || 1) / 2)),
+  };
+  state.training = null;
   state.winStreak = 0;
   state.pendingOffline = null;
   state.recruitTick = { tick: -1, amount: 0 };
   delete state.lastRecruitTick;
+  state.baseCastleId = home;
+  state.baseMoveCooldownUntilTick = 0;
+  delete state.baseMoveCooldownUntil;
+  state.recruitCastleId = null;
+  // 부대 재편성: 주장수 + 계승 장수. 병력은 시작 병력 700명에서 파견한다.
+  const unitGenerals = [
+    { key: 'main', record: state.general },
+    ...state.roster.map((record) => ({ key: record.id, record })),
+  ];
+  state.units = unitGenerals.map(({ key, record }, index) => Object.assign({
+    id: 'unit-' + (index + 1),
+    generalKey: key,
+    troopType: record.troopType || 'infantry',
+    size: 300,
+    formation: 'balanced',
+    station: home,
+    retrainingUntilTick: 0,
+  }, newUnitCondition()));
+  // 이번 판에 없는 장수 장비는 해제한다(장비 자체는 계정에 남는다).
+  const campaignOwners = new Set([
+    'character', 'main', ...state.roster.map((r) => r.id),
+  ]);
+  for (const item of state.equipment || []) {
+    if (item.equippedBy && !campaignOwners.has(item.equippedBy)) {
+      item.equipped = false;
+      item.equippedBy = null;
+    }
+  }
   state.war = createWarState(data, now || Date.now());
   ensureWeeklyEvent(state, data, now || Date.now());
   observeState(state);
+  const legacyNames = state.roster.map((record) => {
+    const g = data.generals.find((x) => x.id === record.id);
+    return g ? g.name : record.id;
+  });
   const events = [];
-  pushLog(state, events, '새 판 ' + state.campaign.number + '번째 천하 쟁탈이 시작됐다.' +
-    ' 도전 단계 ' + state.campaign.challengeLevel + ' · 회수 병력 ' +
-    fmt(returnedTroops) + '명은 영지로 돌아왔다. 군주·장수·장비·시설·관직은 유지된다.', true);
+  pushLog(state, events, '새 판 ' + state.campaign.number + '번째 천하 쟁탈이 ' +
+    factionName(faction) + '군으로 시작됐다. 도전 단계 ' +
+    state.campaign.challengeLevel +
+    ' · 군주·도감·장비·보석은 계승되고 병력·금·군량·관직·명성은 초기화됐다.' +
+    (legacyNames.length > 0
+      ? ' 계승 장수 ' + legacyNames.join('·') + subjectParticle(legacyNames[legacyNames.length - 1]) +
+        ' 처음부터 함께한다.'
+      : ' 나머지 장수는 도감에서 재등용할 수 있다.'), true);
   events.push({ type: 'banner', text: '🏯 ' + state.campaign.number +
-    '번째 판 시작 · 도전 단계 ' + state.campaign.challengeLevel });
+    '번째 판 시작 · ' + factionName(faction) + '군 · 도전 단계 ' +
+    state.campaign.challengeLevel });
   events.push({ type: 'celebrate' });
-  return { ok: true, choice, campaign: state.campaign, returnedTroops, events };
+  return {
+    ok: true, choice, campaign: state.campaign, faction,
+    legacyIds, events,
+  };
 }
 
-export function chooseEndgame(state, data, choice, now) {
+export function chooseEndgame(state, data, choice, now, options) {
   const endgame = ensureEndgame(state);
   if (!['pending', 'ruling', 'resistance'].includes(endgame.status) ||
       !endgame.winner) {
@@ -2765,7 +2835,7 @@ export function chooseEndgame(state, data, choice, now) {
     return { ok: true, choice, events };
   }
   if (choice === 'new-campaign') {
-    return startNewCampaign(state, data, now, 0, choice);
+    return startNewCampaign(state, data, now, 0, choice, options);
   }
   if (choice === 'challenge') {
     if (isPlayerWinner &&
@@ -2773,7 +2843,7 @@ export function chooseEndgame(state, data, choice, now) {
           MAX_CHALLENGE_LEVEL) {
       return { ok: false, error: '이미 최고 도전 단계다. 새 판으로 다시 시작하자.' };
     }
-    return startNewCampaign(state, data, now, isPlayerWinner ? 1 : -1, choice);
+    return startNewCampaign(state, data, now, isPlayerWinner ? 1 : -1, choice, options);
   }
   return { ok: false, error: '알 수 없는 선택이다.' };
 }

@@ -56,17 +56,24 @@ function quietAi(state) {
   }
 }
 
-check('장수 50명: 세력별 추가·뽑기 풀·초상화 반영', () => {
-  assert.equal(data.generals.length, 50);
+check('장수 66명: 전설·궁병 추가·뽑기 풀·초상화 반영', () => {
+  assert.equal(data.generals.length, 66);
   const counts = {};
   for (const general of data.generals) {
     counts[general.faction] = (counts[general.faction] || 0) + 1;
     assert.ok(GENERAL_PORTRAITS[general.id], general.name + ' 초상화 누락');
   }
   assert.deepEqual(counts, {
-    wei: 6, shu: 6, wu: 8, yuan: 6,
-    gongsun: 6, mateng: 6, dong: 6, tao: 6,
+    wei: 8, shu: 8, wu: 10, yuan: 8,
+    gongsun: 8, mateng: 8, dong: 8, tao: 8,
   });
+  // 전설 세력별 1명, 궁병 세력별 1명 이상
+  for (const faction of FACTIONS) {
+    assert.equal(data.generals.filter(
+      (g) => g.faction === faction && g.rarity === 'legend').length, 1);
+    assert.ok(data.generals.some(
+      (g) => g.faction === faction && g.troopType === 'archer'));
+  }
   const names = data.generals.map((g) => g.name);
   for (const name of ['하후연', '곽가', '조운', '마초', '감녕', '육손',
     '안량', '문추', '공손월', '전예', '방덕', '마휴', '서영', '이숙',
@@ -190,7 +197,7 @@ check('마이그레이션: v15 세이브에 이벤트와 토벌 기록 기본값
   delete old.meta.stats.eventWins;
   const migrated = normalizeState(JSON.parse(JSON.stringify(old)), data, NOW);
   assert.equal(migrated.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 22);
+  assert.equal(STATE_VERSION, 23);
   assert.ok(migrated.war.event);
   assert.equal(migrated.war.event.week, '2026-12-14');
   assert.equal(migrated.meta.stats.eventWins, 0);

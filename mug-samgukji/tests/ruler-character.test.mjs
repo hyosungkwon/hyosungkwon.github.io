@@ -196,7 +196,7 @@ check('일일 임무 명성도 군주 지력 보정을 받아 실제값으로 �
   assert.equal(state.fame - before, 114);
 });
 
-check('전역 효과는 장비 포함 실효 스탯 120에서 잘린다', () => {
+check('전역 효과는 120 캡 + 초과분 전환 효과로 계산된다', () => {
   const state = freshState();
   makeRuler(state);
   setStats(state, 100, 100, 100);
@@ -208,8 +208,10 @@ check('전역 효과는 장비 포함 실효 스탯 120에서 잘린다', () => 
   const effects = rulerEffects(state);
   assert.deepEqual(effects.stats, { force: 120, wits: 120, leadership: 120 });
   assert.equal(effects.troopCapBonus, 480);
-  assert.equal(Math.round(effects.powerBonusPct * 10) / 10, 9.6);
-  assert.equal(Math.round(effects.recruitBonusPct * 10) / 10, 24);
+  // 원스탯 250(기본 100 + 장비 50×3.0), 초과 130이 전환 효과로 바뀐다.
+  assert.deepEqual(effects.overflow, { force: 130, wits: 130, leadership: 130 });
+  assert.equal(Math.round(effects.powerBonusPct * 10) / 10, 14.8);
+  assert.equal(Math.round(effects.recruitBonusPct * 10) / 10, 37);
   assert.equal(effects.rallyWaitTicks, 1);
 });
 

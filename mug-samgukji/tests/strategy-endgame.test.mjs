@@ -43,8 +43,8 @@ function setOwners(state, faction, count) {
   });
 }
 
-check('STATE_VERSION 22 마이그레이션: 태세·진형·캠페인 기본값', () => {
-  assert.equal(STATE_VERSION, 22);
+check('STATE_VERSION 23 마이그레이션: 태세·진형·캠페인 기본값', () => {
+  assert.equal(STATE_VERSION, 23);
   const state = createNewState(data, NOW, 'wu');
   const raw = JSON.parse(JSON.stringify(state));
   raw.version = 20;
@@ -53,7 +53,7 @@ check('STATE_VERSION 22 마이그레이션: 태세·진형·캠페인 기본값'
   for (const castle of Object.values(raw.war.castles)) delete castle.stance;
   delete raw.war.endgame;
   const loaded = normalizeState(raw, data, NOW + 1000);
-  assert.equal(loaded.version, 22);
+  assert.equal(loaded.version, 23);
   assert.deepEqual(loaded.campaign.number, 1);
   assert.equal(loaded.campaign.challengeLevel, 0);
   assert.equal(loaded.units[0].formation, 'balanced');
@@ -147,7 +147,7 @@ check('플레이어 천하통일: 보상·기록·계속 통치·배당', () => 
   assert.equal(state.gems, gems + 105);
 });
 
-check('새 판·도전 재시작: 병력 회수·성장 유지·세이브 무결성', () => {
+check('새 판·도전 재시작: 판 성장 초기화·계정 유지·세이브 무결성', () => {
   const state = createNewState(data, NOW, 'wu');
   quietAi(state);
   setOwners(state, 'wu', 43);
@@ -164,12 +164,15 @@ check('새 판·도전 재시작: 병력 회수·성장 유지·세이브 무결
     id: 'm1', kind: 'reinforce', unitId: 'unit-1', troops: 50,
     to: home, arriveAtTick: state.war.tickCount + 10,
   });
-  const before = playerTroopTotals(state, data).total;
   const result = chooseEndgame(state, data, 'challenge', NOW + 1000);
   assert.equal(result.ok, true);
   assert.equal(state.campaign.number, 2);
   assert.equal(state.campaign.challengeLevel, 1);
-  assert.equal(playerTroopTotals(state, data).total, before);
+  // 판 성장 초기화: 병력 700·금 6,000·관직·명성 0부터 다시 시작한다.
+  assert.equal(playerTroopTotals(state, data).total, 700);
+  assert.equal(state.gold, 6000);
+  assert.equal(state.rank, 0);
+  assert.equal(state.fame, 0);
   assert.equal(state.war.endgame.status, 'none');
   assert.ok(Object.values(state.war.castles)
     .some((c) => c.owner !== 'wu'));

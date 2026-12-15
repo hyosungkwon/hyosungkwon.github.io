@@ -66,14 +66,16 @@ export function difficultyProfile(state) {
     rank,
     season,
     challengeLevel,
+    // 도전 단계는 계정 성장(군주·도감·장비)을 들고 오는 2회차용이라
+    // 단계당 적 전투력 +9%·회복 +10%로 강하게 잡는다(5단계 +45%/+50%).
     aiPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.015 +
-      challengeLevel * 0.04, // 기본 최대 ×1.23, 도전 5단계에서 +0.20
+      challengeLevel * 0.09,
     aiRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
-      challengeLevel * 0.05,
+      challengeLevel * 0.10,
     garrisonPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.02 +
-      challengeLevel * 0.04,
+      challengeLevel * 0.09,
     garrisonRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
-      challengeLevel * 0.05,
+      challengeLevel * 0.10,
     warRewardMultiplier: 1 + challengeLevel * 0.10,
   };
 }

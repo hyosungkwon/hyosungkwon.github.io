@@ -152,36 +152,72 @@ function cappedRulerStat(value) {
 // 군주 전역 효과의 단일 계산 지점. state.equipment의 장착 보너스까지 합친
 // 실효 스탯을 쓰되, 표시와 실제 결산이 반드시 같은 값을 공유하게 한다.
 // 캐릭터가 없으면 모든 효과가 중립이다.
-export function rulerEffectiveStats(state) {
+// 캡을 적용하기 전 군주 실효 스탯(장비 강화·돌파 포함). 표시와 실제 효과가
+// 같은 값을 공유하고, 120 캡 초과분은 rulerEffects에서 다른 효과로 전환한다.
+export function rulerRawStats(state) {
   const character = state && state.character;
   if (!character) return { force: 0, wits: 0, leadership: 0 };
   const bonuses = { force: 0, wits: 0, leadership: 0 };
   for (const item of (state.equipment || [])) {
     if (!item || !item.equipped) continue;
+    // 장수 장비(무기·방어구)는 군주 전역 효과에 들어가지 않는다.
+    // equippedBy가 없는 옛 세이브 장비는 군주 장비로 본다.
+    // 군주가 있으면 주장수(main) 장비는 그 장수 전용이라 전역에서 뺀다.
+    if (item.equippedBy && item.equippedBy !== CHARACTER_KEY &&
+        (item.equippedBy !== 'main' || state.character)) continue;
     const level = Math.max(0, Math.floor(item.level || 0));
+    const breakthrough = Math.max(0, Math.floor(item.breakthrough || 0));
+    // state.js의 equipmentBonus와 같은 식: 강화 +20%/레벨, 돌파 +10%/단계 곱연산.
+    const factor = (1 + 0.2 * level) * (1 + 0.1 * breakthrough);
     for (const key of STAT_KEYS) {
       const base = item.bonus && typeof item.bonus[key] === 'number'
         ? item.bonus[key] : 0;
-      // 장비 강화 보너스는 state.js의 equipmentBonus와 같은 식(+20%/레벨).
-      bonuses[key] += Math.round(base * (1 + 0.2 * level));
+      bonuses[key] += Math.round(base * factor);
     }
   }
   const stats = {};
   for (const key of STAT_KEYS) {
-    stats[key] = cappedRulerStat((character.stats[key] || 0) + bonuses[key]);
+    stats[key] = Math.max(0, (character.stats[key] || 0) + bonuses[key]);
   }
   return stats;
 }
 
+export function rulerEffectiveStats(state) {
+  const raw = rulerRawStats(state);
+  const stats = {};
+  for (const key of STAT_KEYS) stats[key] = cappedRulerStat(raw[key]);
+  return stats;
+}
+
+// 120 캡 초과분. 버리지 않고 완만한 전환 효과로 바꾼다.
+export function rulerOverflowStats(state) {
+  const raw = rulerRawStats(state);
+  const overflow = {};
+  for (const key of STAT_KEYS) {
+    overflow[key] = Math.max(0, raw[key] - RULER_EFFECT_STAT_CAP);
+  }
+  return overflow;
+}
+
 export function rulerEffects(state) {
   const stats = rulerEffectiveStats(state);
-  const recruitMultiplier = 1 + stats.leadership * RULER_RECRUIT_RATE_PER_LEADERSHIP;
-  const powerMultiplier = 1 + stats.force * RULER_POWER_RATE_PER_FORCE;
-  const marchSpeedMultiplier = 1 + stats.wits * RULER_MARCH_RATE_PER_WITS;
-  const fameMultiplier = 1 + stats.wits * RULER_FAME_RATE_PER_WITS;
+  const overflow = rulerOverflowStats(state);
+  // 캡 초과분 전환: 통솔 초과 1점당 충원·풀 회복 +0.1%, 무력 초과 1점당
+  // 전체 전투력 +0.04%, 지력 초과 1점당 행군·명성 +0.1%. 캡 아래 효과의
+  // 절반 수준이라 장비 투자가 버려지지 않으면서 폭주하지 않는다.
+  const recruitMultiplier = 1 + stats.leadership * RULER_RECRUIT_RATE_PER_LEADERSHIP +
+    overflow.leadership * 0.001;
+  const powerMultiplier = 1 + stats.force * RULER_POWER_RATE_PER_FORCE +
+    overflow.force * 0.0004;
+  const marchSpeedMultiplier = 1 + stats.wits * RULER_MARCH_RATE_PER_WITS +
+    overflow.wits * 0.001;
+  const fameMultiplier = 1 + stats.wits * RULER_FAME_RATE_PER_WITS +
+    overflow.wits * 0.001;
   return {
     hasRuler: Boolean(state && state.character),
     stats,
+    rawStats: rulerRawStats(state),
+    overflow,
     troopCapBonus: Math.floor(stats.leadership * RULER_TROOP_CAP_PER_LEADERSHIP),
     recruitMultiplier,
     recruitBonusPct: (recruitMultiplier - 1) * 100,

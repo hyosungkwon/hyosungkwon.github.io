@@ -1,4 +1,9 @@
 // 상태 생성·세이브/로드·normalizeState·오프라인 정산·장수단·장비.
+// version 23부터 계정/판 2층 구조: account.generals에 장수 도감(별·복사본·
+// 수련 스탯)을 영구 보관하고, general·roster는 이번 판 등용 상태다. 새 판에서
+// 등용은 초기화되지만 도감은 남고, 계승 장수 2명까지 처음부터 데려간다.
+// 장비는 equippedBy(군주 character·주장수 main·장수 id)로 소유자를 기록해
+// 군주 장비(전역)와 장수 장비(무기·방어구 2슬롯)를 분리한다.
 // version 22부터 통일 보상 캠페인당 1회 플래그
 // (war.endgame.unificationRewardCampaign)와 견제 보상 수령 횟수
 // (war.endgame.pressureRewardClaims)를 담고, tickCount보다 비정상적으로 큰
@@ -62,7 +67,7 @@ import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 22;
+export const STATE_VERSION = 23;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -174,12 +179,15 @@ export function createNewState(data, now, factionId) {
     monetization: emptyMonetization(), // 광고 보상 횟수·상점 구매 수
     multiplayer: emptyMultiplayer(), // 멀티 준비 상태 (기본 로컬 폴백)
     campaign: { number: 1, challengeLevel: 0, startedAt: now }, // 천하통일 뒤 새 판·도전 단계
+    // 계정 도감: 판이 바뀌어도 남는 장수 수집(별·복사본·수련 스탯).
+    account: { generals: { [g.id]: generalRecord(g) } },
     roster: [],
     training: null,
     equipment: [
       {
         id: 'eq-iron-sword', name: '철검', slot: '무기', rarity: 'common',
-        bonus: { force: 3 }, equipped: true, level: 0, proficiency: 0, copies: 1,
+        bonus: { force: 3 }, equipped: true, equippedBy: 'main',
+        level: 0, proficiency: 0, copies: 1,
         breakthrough: 0,
       },
     ],
@@ -303,6 +311,38 @@ export function normalizeState(raw, data, now) {
     }
   }
   s.roster = Array.from(rosterById.values());
+  // 계정 도감 마이그레이션: 옛 세이브는 지금 등용 중인 장수를 도감으로
+  // 이관한다. 도감과 이번 판 기록이 갈라지면 더 큰 쪽(별·복사본·스탯)을 남긴다.
+  const accountGenerals = {};
+  const rawAccount = raw.account && typeof raw.account === 'object' &&
+    raw.account.generals && typeof raw.account.generals === 'object'
+    ? raw.account.generals : {};
+  for (const [id, record] of Object.entries(rawAccount)) {
+    const normalized = normalizeGeneralRecord(
+      Object.assign({}, record, { id }), data, null);
+    if (normalized) accountGenerals[id] = normalized;
+  }
+  for (const record of [s.general, ...s.roster]) {
+    const existing = accountGenerals[record.id];
+    if (!existing) {
+      accountGenerals[record.id] = JSON.parse(JSON.stringify(record));
+    } else {
+      existing.copies = Math.max(existing.copies || 1, record.copies || 1);
+      existing.stars = Math.max(existing.stars || 1, record.stars || 1);
+      for (const stat of ['force', 'wits', 'leadership']) {
+        existing.stats[stat] = Math.max(existing.stats[stat], record.stats[stat]);
+        existing.proficiency[stat] = Math.max(
+          existing.proficiency[stat], record.proficiency[stat]);
+      }
+      // 이번 판 기록도 도감의 성장치를 따라간다(별·복사본이 줄지 않게).
+      record.copies = existing.copies;
+      record.stars = existing.stars;
+      for (const stat of ['force', 'wits', 'leadership']) {
+        record.stats[stat] = Math.max(record.stats[stat], existing.stats[stat]);
+      }
+    }
+  }
+  s.account = { generals: accountGenerals };
   s.training =
     raw.training && typeof raw.training === 'object' && raw.training.stat && raw.training.endsAt
       ? {
@@ -319,6 +359,8 @@ export function normalizeState(raw, data, now) {
         rarity: RARITY_NAMES[e.rarity] ? e.rarity : 'common',
         bonus: e.bonus && typeof e.bonus === 'object' ? e.bonus : {},
         equipped: Boolean(e.equipped),
+        equippedBy: typeof e.equippedBy === 'string' && e.equippedBy
+          ? e.equippedBy : null,
         level: Math.min(EQUIPMENT_MAX_LEVEL, Math.floor(num(e.level, 0))),
         proficiency: Math.min(99, num(e.proficiency, 0)),
         copies: Math.max(1, Math.floor(num(e.copies, 1, 1))),
@@ -340,9 +382,38 @@ export function normalizeState(raw, data, now) {
       existing.level = Math.max(existing.level, item.level);
       existing.proficiency = Math.max(existing.proficiency, item.proficiency);
       existing.equipped = existing.equipped || item.equipped;
+      if (!existing.equippedBy && item.equippedBy) {
+        existing.equippedBy = item.equippedBy;
+      }
     }
   }
   s.equipment = Array.from(equipmentById.values());
+  // 장비 소유자 정리: equippedBy가 없는 옛 장착 장비는 군주(없으면 주장수)
+  // 장비로 이관하고, 이번 판에 없는 장수 장비는 해제한다(장비 자체는 계정 유지).
+  // 같은 소유자·같은 슬롯이 겹치면 먼저 것만 장착 상태로 남긴다.
+  const validOwners = new Set([
+    CHARACTER_KEY, 'main', ...s.roster.map((r) => r.id),
+  ]);
+  const takenSlots = new Set();
+  // 같은 소유자·슬롯이 겹치면 강화·돌파가 높은 쪽을 장착 상태로 남긴다.
+  s.equipment.sort((a, b) =>
+    ((b.level || 0) + (b.breakthrough || 0)) -
+    ((a.level || 0) + (a.breakthrough || 0)));
+  for (const item of s.equipment) {
+    let owner = item.equippedBy;
+    if (owner === s.general.id) owner = 'main';
+    if (item.equipped && !owner) owner = s.character ? CHARACTER_KEY : 'main';
+    if (!item.equipped || !validOwners.has(owner)) owner = null;
+    if (owner && owner !== CHARACTER_KEY && s.character &&
+        !['무기', '방어구'].includes(item.slot)) {
+      owner = null; // 장수는 무기·방어구 2슬롯만
+    }
+    const slotKey = owner ? owner + '|' + item.slot : null;
+    if (slotKey && takenSlots.has(slotKey)) owner = null;
+    if (slotKey && owner) takenSlots.add(slotKey);
+    item.equippedBy = owner;
+    item.equipped = Boolean(owner);
+  }
   const rawGacha = raw.gacha && typeof raw.gacha === 'object' ? raw.gacha : {};
   s.gacha = {
     pityEpic: Math.min(EQUIPMENT_GACHA_EPIC_PITY - 1,
@@ -532,6 +603,8 @@ export function normalizeState(raw, data, now) {
         formation: ['balanced', 'assault', 'shield', 'maneuver']
           .includes(u.formation) ? u.formation : 'balanced',
       };
+      unit.retrainingUntilTick = Math.max(0,
+        Math.floor(num(u.retrainingUntilTick, 0)));
       unit.station = stationOf(Object.assign({}, u, { id: unit.id }));
       Object.assign(unit, normalizeUnitCondition(u));
       return unit;
@@ -642,6 +715,7 @@ export function normalizeState(raw, data, now) {
     unit.nextRestTick = clampTick(
       unit.nextRestTick, UNIT_CONDITION_COOLDOWN_TICKS);
     unit.restingUntilTick = clampTick(unit.restingUntilTick, UNIT_REST_TICKS);
+    unit.retrainingUntilTick = clampTick(unit.retrainingUntilTick, 36);
   }
   if (s.recruitTick && s.recruitTick.tick > tick) {
     s.recruitTick = { tick: -1, amount: 0 };
@@ -799,22 +873,47 @@ export function ownsGeneral(state, generalId) {
   return state.general.id === generalId || state.roster.some((r) => r.id === generalId);
 }
 
+// 계정 도감에 수집된 장수 기록. 판이 바뀌어도 별·복사본·수련 스탯이 남는다.
+export function accountGeneralRecord(state, generalId) {
+  const generals = state.account && state.account.generals;
+  return generals && generals[generalId] ? generals[generalId] : null;
+}
+
+export function collectedGeneral(state, generalId) {
+  return Boolean(accountGeneralRecord(state, generalId));
+}
+
+// 이번 판 기록을 도감에 반영한다(별 올리기 복사본 소모 포함 현재값이 기준).
+export function syncAccountGeneral(state, record) {
+  if (!record || !record.id || record.id === CHARACTER_KEY) return;
+  if (!state.account || typeof state.account !== 'object') {
+    state.account = { generals: {} };
+  }
+  if (!state.account.generals) state.account.generals = {};
+  state.account.generals[record.id] = JSON.parse(JSON.stringify(record));
+}
+
 export function generalCopies(state, generalId) {
   if (state.general.id === generalId) return state.general.copies || 1;
   const record = state.roster.find((r) => r.id === generalId);
   return record ? (record.copies || 1) : 0;
 }
 
-// 장수 획득 공통 처리(등용·뽑기). 이미 있으면 copies만 쌓인다.
+// 장수 획득 공통 처리(등용·뽑기). 이미 있으면 copies만 쌓인다. 도감에만
+// 있고 이번 판에 없던 장수는 도감 기록(별·스탯) 그대로 막하에 돌아온다.
 export function addGeneralCopy(state, g) {
   const duplicate = ownsGeneral(state, g.id);
   let record = state.general.id === g.id
     ? state.general : state.roster.find((r) => r.id === g.id);
   if (record) record.copies = (record.copies || 1) + 1;
   else {
-    record = generalRecord(g);
+    const collected = accountGeneralRecord(state, g.id);
+    record = collected
+      ? JSON.parse(JSON.stringify(collected)) : generalRecord(g);
+    record.copies = (record.copies || 1) + (collected ? 1 : 0);
     state.roster.push(record);
   }
+  syncAccountGeneral(state, record);
   return { record, duplicate, copies: record.copies };
 }
 
@@ -864,28 +963,67 @@ export function starUpGeneral(state, data, key) {
   }
   record.copies -= need;
   record.stars = generalStars(record) + 1;
+  syncAccountGeneral(state, record);
   recordMetaEvent(state, 'starUp');
   pushHomeLog(state, name + ' ★' + record.stars +
     ' 달성! 전 능력치 +' + STAR_STAT_BONUS + ', 특기도 강해졌다.');
   return { ok: true, record, stars: record.stars, copies: record.copies, spent: need };
 }
 
+// 등용 비용 계산. 이번 판에 없는 도감 장수는 재등용이라 별이 높을수록
+// 비싸다(기본 비용 × (1 + 별×0.5)). 시작 장수는 기본 비용을 따로 잡는다.
+export function recruitCostFor(state, g) {
+  const inCampaign = ownsGeneral(state, g.id);
+  const collected = accountGeneralRecord(state, g.id);
+  const rejoin = !inCampaign && Boolean(collected);
+  const baseGold = g.costGold > 0 ? g.costGold : 2000;
+  const baseFame = (g.costFame || 0) > 0 ? g.costFame : (g.unlock === 'start' ? 200 : 0);
+  const mult = rejoin ? 1 + generalStars(collected) * 0.5 : 1;
+  return {
+    gold: Math.ceil(baseGold * mult),
+    fame: Math.ceil(baseFame * mult),
+    rejoin,
+    duplicate: inCampaign,
+    stars: collected ? generalStars(collected) : 1,
+  };
+}
+
 // 등용: 금·명성을 내고 장수단에 넣는다. 이미 있는 장수도 다시 등용할 수
-// 있고, 중복은 copies로 쌓여 별 올리기 재료로 쓴다.
+// 있고 중복은 copies로 쌓인다. 도감 장수는 세력이 달라도 재등용할 수 있지만,
+// 아직 수집하지 못한 다른 세력 장수는 그 세력으로 새 판을 해야 모을 수 있다.
 export function recruitGeneral(state, data, generalId) {
   const g = data.generals.find((x) => x.id === generalId);
-  if (!g || g.unlock !== 'recruit') return { ok: false, error: '등용할 수 없는 장수다.' };
-  if (g.faction !== state.playerFaction) {
-    return { ok: false, error: '다른 세력 장수는 등용할 수 없다.' };
+  if (!g) return { ok: false, error: '등용할 수 없는 장수다.' };
+  const cost = recruitCostFor(state, g);
+  if (cost.duplicate && g.unlock !== 'recruit') {
+    return { ok: false, error: '시작 장수는 뽑기로 복사본을 모으자.' };
   }
-  if (state.gold < g.costGold) {
-    return { ok: false, error: '금이 ' + Math.ceil(g.costGold - state.gold) + ' 부족하다.' };
+  if (!cost.duplicate && !cost.rejoin) {
+    if (g.unlock !== 'recruit') return { ok: false, error: '등용할 수 없는 장수다.' };
+    if (g.faction !== state.playerFaction) {
+      return {
+        ok: false,
+        error: '다른 세력 장수는 아직 수집하지 못했다. 새 판에서 그 세력을 골라 모으자.',
+      };
+    }
   }
-  if (state.fame < (g.costFame || 0)) {
-    return { ok: false, error: '명성이 ' + Math.ceil(g.costFame - state.fame) + ' 부족하다.' };
+  if (state.gold < cost.gold) {
+    return { ok: false, error: '금이 ' + Math.ceil(cost.gold - state.gold) + ' 부족하다.' };
   }
-  state.gold -= g.costGold;
-  state.fame -= g.costFame || 0;
+  if (state.fame < cost.fame) {
+    return { ok: false, error: '명성이 ' + Math.ceil(cost.fame - state.fame) + ' 부족하다.' };
+  }
+  state.gold -= cost.gold;
+  state.fame -= cost.fame;
+  if (cost.rejoin) {
+    const record = JSON.parse(JSON.stringify(accountGeneralRecord(state, g.id)));
+    state.roster.push(record);
+    recordMetaEvent(state, 'recruitGeneral');
+    pushHomeLog(state, g.name + subjectParticle(g.name) +
+      ' 다시 막하에 들었다. 도감의 ★' + generalStars(record) +
+      ' 성장 그대로다.');
+    return { ok: true, general: g, duplicate: false, rejoin: true, copies: record.copies };
+  }
   const added = addGeneralCopy(state, g);
   recordMetaEvent(state, 'recruitGeneral');
   pushHomeLog(state, added.duplicate
@@ -945,10 +1083,52 @@ export function breakthroughEquipment(state, itemId) {
   };
 }
 
-function statsWithEquipment(state, record) {
+export const GENERAL_EQUIPMENT_SLOTS = ['무기', '방어구'];
+
+// 장비 장착: 군주는 4슬롯 전역 장비, 장수는 무기·방어구 2슬롯만. 같은
+// 장비를 군주와 장수가 동시에 낄 수 없고, 같은 소유자·슬롯은 교체된다.
+export function equipItem(state, itemId, ownerKey) {
+  const item = state.equipment.find((e) => e.id === itemId);
+  if (!item) return { ok: false, error: '없는 장비다.' };
+  const owner = ownerKey || equipmentOwnerKey(state);
+  if (owner === CHARACTER_KEY && !state.character) {
+    return { ok: false, error: '군주를 먼저 만들자.' };
+  }
+  if (owner !== CHARACTER_KEY && !findGeneralRecord(state, owner)) {
+    return { ok: false, error: '이번 판에 없는 장수다.' };
+  }
+  const isRulerSlot = owner === CHARACTER_KEY ||
+    (owner === 'main' && !state.character);
+  if (!isRulerSlot && !GENERAL_EQUIPMENT_SLOTS.includes(item.slot)) {
+    return {
+      ok: false,
+      error: '장수는 무기·방어구만 장착한다. 서책·탈것은 군주 장비다.',
+    };
+  }
+  for (const other of state.equipment) {
+    if (other !== item && other.equippedBy === owner &&
+        other.slot === item.slot) {
+      other.equipped = false;
+      other.equippedBy = null;
+    }
+  }
+  item.equipped = true;
+  item.equippedBy = owner;
+  return { ok: true, item, ownerKey: owner };
+}
+
+export function unequipItem(state, itemId) {
+  const item = state.equipment.find((e) => e.id === itemId);
+  if (!item) return { ok: false, error: '없는 장비다.' };
+  item.equipped = false;
+  item.equippedBy = null;
+  return { ok: true, item };
+}
+
+function statsWithEquipment(state, record, ownerKey) {
   const stats = Object.assign({}, record.stats);
   for (const item of state.equipment) {
-    if (!item.equipped) continue;
+    if (!item.equipped || item.equippedBy !== ownerKey) continue;
     const bonus = equipmentBonus(item);
     for (const key of Object.keys(bonus)) {
       if (key in stats) stats[key] += bonus[key];
@@ -971,20 +1151,19 @@ function statsWithStars(record, stats) {
   return out;
 }
 
-// 장비·별 보너스를 반영한 주장수 능력치 (캐릭터 생성 후에는 장비 보너스 제외)
+// 장비·별 보너스를 반영한 주장수 능력치. 주장수 장비(무기·방어구)만 더한다.
 export function effectiveStats(state) {
-  const base = state.character
-    ? Object.assign({}, state.general.stats)
-    : statsWithEquipment(state, state.general);
-  return statsWithStars(state.general, base);
+  return statsWithStars(state.general,
+    statsWithEquipment(state, state.general, 'main'));
 }
 
-// 장비 보너스를 반영한 군주 능력치 (없으면 null)
+// 장비 보너스를 반영한 군주 능력치 (없으면 null). 캡 적용 전 표시값이다.
 export function characterEffectiveStats(state) {
-  return state.character ? statsWithEquipment(state, state.character) : null;
+  return state.character
+    ? statsWithEquipment(state, state.character, CHARACTER_KEY) : null;
 }
 
-// 한 명의 실효 능력치 (장비는 군주, 없으면 주장수에게만 반영)
+// 한 명의 실효 능력치 (군주 장비는 전역, 장수 장비는 그 장수에게만 반영)
 export function generalEffectiveStats(state, key) {
   if (key === CHARACTER_KEY) {
     return characterEffectiveStats(state) || { force: 0, wits: 0, leadership: 0 };
@@ -992,7 +1171,7 @@ export function generalEffectiveStats(state, key) {
   if (key === 'main') return effectiveStats(state);
   const record = findGeneralRecord(state, key);
   return record
-    ? statsWithStars(record, Object.assign({}, record.stats))
+    ? statsWithStars(record, statsWithEquipment(state, record, key))
     : { force: 0, wits: 0, leadership: 0 };
 }
 
@@ -1084,15 +1263,19 @@ export function completeTraining(state) {
     return { stat, value: null, capped: true, generalId: generalId || 'main' };
   }
   record.proficiency[stat] = Math.min(100, record.proficiency[stat] + 25);
+  let result;
   if (record.proficiency[stat] >= 100) {
     record.proficiency[stat] = 0;
     record.stats[stat] += 1;
     if (isCharacter) {
       record.stats[stat] = Math.min(CHARACTER_STAT_CAP, record.stats[stat]);
     }
-    return { stat, value: record.stats[stat], generalId: generalId || 'main' };
+    result = { stat, value: record.stats[stat], generalId: generalId || 'main' };
+  } else {
+    result = { stat, value: null, generalId: generalId || 'main' };
   }
-  return { stat, value: null, generalId: generalId || 'main' };
+  if (!isCharacter) syncAccountGeneral(state, record);
+  return result;
 }
 
 // 장비 획득 공통 처리. 이미 있으면 새 줄을 만들지 않고 copies만 쌓는다.
@@ -1103,7 +1286,8 @@ export function addEquipment(state, picked) {
     item.copies = (item.copies || 1) + 1;
   } else {
     item = Object.assign({}, picked, {
-      equipped: false, level: 0, proficiency: 0, copies: 1, breakthrough: 0,
+      equipped: false, equippedBy: null, level: 0, proficiency: 0,
+      copies: 1, breakthrough: 0,
     });
     state.equipment.push(item);
   }

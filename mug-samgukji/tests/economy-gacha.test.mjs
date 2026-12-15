@@ -158,7 +158,7 @@ check('옛 세이브 중복 장수·장비가 copies로 합쳐지고 새 필드�
   ];
   const loaded = normalizeState(raw, data, NOW);
   assert.equal(loaded.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 22);
+  assert.equal(STATE_VERSION, 23);
   assert.deepEqual(loaded.gacha, { pityEpic: 0, pityLegend: 0, totalDraws: 0 });
   assert.equal(loaded.winStreak, 0);
   assert.equal(generalCopies(loaded, 'hwanggae'), 5);
@@ -233,9 +233,9 @@ check('연승·사기 보상 배율 상한', () => {
     warRewardMultiplier(state, [playerContingent(100)]), 1.47);
 });
 
-check('장수 50명 전원 초상화가 있다', () => {
-  assert.equal(data.generals.length, 50);
-  assert.equal(Object.keys(GENERAL_PORTRAITS).length, 50);
+check('장수 66명 전원 초상화가 있다', () => {
+  assert.equal(data.generals.length, 66);
+  assert.equal(Object.keys(GENERAL_PORTRAITS).length, 66);
   for (const general of data.generals) {
     assert.ok(GENERAL_PORTRAITS[general.id]?.startsWith('data:image/webp;base64,'),
       general.name + ' 초상화 누락');

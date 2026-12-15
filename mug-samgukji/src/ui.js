@@ -1,10 +1,11 @@
 // 화면 렌더·탭 전환·전국 지도(성 43개·세력 8개)·집결 현황·로그/채팅 패널·세력 선택.
 import {
-  BORROW_GRAIN_PER_TROOP, FACILITY_MAX_LEVEL, facilityRateAt, facilityUpgradeCost,
+  BORROW_GRAIN_PER_TROOP, convertUnitTroopType, FACILITY_MAX_LEVEL,
+  facilityRateAt, facilityUpgradeCost,
   farmRatePerHour, marketRatePerHour, poolMaxFor, poolRegenPerMinute,
   RECRUIT_AMOUNT, recruitCostGold, recruitPerSecond, recruitQueuePerTick,
   RECRUIT_PER_TICK_CAP, reserveTroopsOf, settleReserveTroops,
-  TRAIN_COST_GOLD, TRAIN_SECONDS, troopCap,
+  TRAIN_COST_GOLD, TRAIN_SECONDS, troopCap, troopConversionPlan,
 } from './economy.js';
 import {
   contingentsPower, counterBadge, effectivePower, FORMATIONS,
@@ -12,18 +13,21 @@ import {
 } from './combat.js';
 import { generalById, troopTypeById } from './data.js';
 import {
-  allGenerals, breakthroughCost, breakthroughEquipment,
+  accountGeneralRecord, allGenerals, breakthroughCost, breakthroughEquipment,
   characterEffectiveStats, claimOffline, createCharacter,
-  drawEquipmentGacha, drawGeneralGacha, effectiveStats, enhanceCost,
+  collectedGeneral, drawEquipmentGacha, drawGeneralGacha, effectiveStats,
+  enhanceCost, equipItem,
   enhanceEquipment, equipmentBonus, EQUIPMENT_GACHA_COST,
   EQUIPMENT_GACHA_EPIC_PITY, EQUIPMENT_GACHA_LEGEND_PITY,
   EQUIPMENT_GACHA_RATES, EQUIPMENT_GACHA_TEN_COST, EQUIPMENT_MAX_BREAKTHROUGH,
   EQUIPMENT_MAX_LEVEL, exportSave, findGeneralRecord, generalCopies,
   generalEffectiveStats, generalGachaPool, generalGachaRates, generalStars,
   grantEventGeneralReward,
-  GENERAL_GACHA_COST, GENERAL_GACHA_EPIC_PITY, GENERAL_GACHA_TEN_COST,
-  GENERAL_MAX_STARS, ownsGeneral, pushHomeLog, RARITY_NAMES, recruitGeneral,
-  rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral, unitGenerals,
+  GENERAL_EQUIPMENT_SLOTS, GENERAL_GACHA_COST, GENERAL_GACHA_EPIC_PITY,
+  GENERAL_GACHA_TEN_COST, GENERAL_MAX_STARS, ownsGeneral, pushHomeLog,
+  RARITY_NAMES, recruitCostFor, recruitGeneral,
+  rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral, unequipItem,
+  unitGenerals,
 } from './state.js';
 import { GENERAL_PORTRAITS } from './portraits.js';
 import {
@@ -132,6 +136,9 @@ let lastOpenSheet = null;
 let trainGeneralKey = 'main'; // 수련할 장수
 let withdrawAllArmed = false; // 일괄철수 1차 클릭 후 확인 상태
 let endgameArmedChoice = null; // 새 판·도전 재시작 1차 클릭 확인 상태
+let endgameFaction = null; // 새 판 세력 선택 (null이면 현재 세력)
+let endgameLegacyIds = null; // 새 판 계승 장수 선택 (최대 2명, null이면 자동 추천)
+let equipOwnerKey = null; // 장비 탭에서 장착 대상 (군주·장수)
 // 군주 생성 모달 초안 (틱 재렌더와 무관하게 모달 안에서만 산다)
 let charDraft = null; // { name, alloc:{force,wits,leadership} }
 // 행군 표시는 state.war.marches를 그대로 그린다 (연출용 별도 상태 없음)
@@ -586,17 +593,21 @@ function recruitButtonsHtml() {
 }
 
 function recruitCandidates() {
-  // 이미 있는 장수도 중복 등용할 수 있다. 미보유 장수를 먼저 보여준다.
+  // 자기 세력 등용 가능 장수 + 도감에 수집했지만 이번 판에 없는 장수(재등용).
+  // 미보유 → 재등용 → 중복 순으로 보여준다.
+  const rankOf = (g) => ownsGeneral(state, g.id) ? 2
+    : collectedGeneral(state, g.id) ? 1 : 0;
   return data.generals
-    .filter((g) => g.unlock === 'recruit' && g.faction === state.playerFaction)
-    .sort((a, b) => Number(ownsGeneral(state, a.id)) -
-      Number(ownsGeneral(state, b.id)) ||
-      (a.costGold + (a.costFame || 0) * 5) -
-      (b.costGold + (b.costFame || 0) * 5));
+    .filter((g) => (g.unlock === 'recruit' && g.faction === state.playerFaction) ||
+      (collectedGeneral(state, g.id) && !ownsGeneral(state, g.id)))
+    .sort((a, b) => rankOf(a) - rankOf(b) ||
+      (recruitCostFor(state, a).gold + recruitCostFor(state, a).fame * 5) -
+      (recruitCostFor(state, b).gold + recruitCostFor(state, b).fame * 5));
 }
 
 function canAffordGeneral(g) {
-  return state.gold >= g.costGold && state.fame >= (g.costFame || 0);
+  const cost = recruitCostFor(state, g);
+  return state.gold >= cost.gold && state.fame >= cost.fame;
 }
 
 function affordableGenerals() {
@@ -609,17 +620,20 @@ function generalRecruitEntryHtml() {
   if (candidates.length === 0) return '';
   const usable = candidates.filter(canAffordGeneral);
   const cheapest = candidates[0];
+  const cheapestCost = recruitCostFor(state, cheapest);
   let sub;
   if (usable.length > 0) {
-    sub = usable[0].name + ' 금 ' + fmt(usable[0].costGold) +
-      ((usable[0].costFame || 0) > 0 ? ' · 명성 ' + fmt(usable[0].costFame) : '');
+    const cost = recruitCostFor(state, usable[0]);
+    sub = usable[0].name + ' 금 ' + fmt(cost.gold) +
+      (cost.fame > 0 ? ' · 명성 ' + fmt(cost.fame) : '') +
+      (cost.rejoin ? ' · 재등용' : '');
   } else {
     const lacks = [];
-    if (state.gold < cheapest.costGold) {
-      lacks.push('금 ' + fmt(Math.ceil(cheapest.costGold - state.gold)));
+    if (state.gold < cheapestCost.gold) {
+      lacks.push('금 ' + fmt(Math.ceil(cheapestCost.gold - state.gold)));
     }
-    if (state.fame < (cheapest.costFame || 0)) {
-      lacks.push('명성 ' + fmt(Math.ceil(cheapest.costFame - state.fame)));
+    if (state.fame < cheapestCost.fame) {
+      lacks.push('명성 ' + fmt(Math.ceil(cheapestCost.fame - state.fame)));
     }
     sub = cheapest.name + ' · ' + lacks.join(' · ') + ' 부족';
   }
@@ -1187,13 +1201,23 @@ function unitSheetHtml() {
         : '통솔 ' + generalEffectiveStats(state, key).leadership) +
       '</span></button>';
   }).join('');
-  const typeOptions = data.troopTypes.map((t) =>
-    '<button class="general-chip' + (unit.troopType === t.id ? ' selected' : '') +
+  const retraining = unit.retrainingUntilTick &&
+    state.war.tickCount < unit.retrainingUntilTick;
+  const typeOptions = data.troopTypes.map((t) => {
+    const plan = unit.troopType === t.id ? null
+      : troopConversionPlan(state, unit, t.id);
+    const lack = plan && plan.ok && state.gold < plan.cost;
+    return '<button class="general-chip' + (unit.troopType === t.id ? ' selected' : '') +
     '" data-action="unit-type" data-type="' + t.id + '"' +
-    (busy ? ' disabled' : '') + '>' + t.icon + ' ' + t.name +
-    '<span class="btn-sub">' + (busy ? '행군·집결 중 변경 불가 · ' : '') +
+    (busy || retraining || lack ? ' disabled' : '') + '>' + t.icon + ' ' + t.name +
+    '<span class="btn-sub">' + (busy ? '행군·집결 중 변경 불가 · '
+      : retraining ? '재훈련 중 · '
+      : plan && plan.ok ? '전환 금 ' + fmt(plan.cost) + ' · 재훈련 ' +
+        (plan.retrainTicks * TICK_SECONDS) + '초' +
+        (lack ? ' · 금 부족' : '') + ' · ' : '') +
     '단가 ×' + t.costFactor + ' · 전투력 ' + t.powerFactor +
-    ' · 기본 행군 ' + t.marchSeconds + '초/칸</span></button>').join('');
+    ' · 기본 행군 ' + t.marchSeconds + '초/칸</span></button>';
+  }).join('');
   const formationOptions = Object.values(FORMATIONS).map((f) =>
     '<button class="general-chip' +
     ((unit.formation || 'balanced') === f.id ? ' selected' : '') +
@@ -1226,8 +1250,11 @@ function unitSheetHtml() {
     '% (컨디션 보정 ' + factorText(unitConditionFactor(unit)) + ' 포함) · ' +
     unitStatusText(unit) + '</p>' +
     conditionPanelHtml(unit) +
-    '<p class="muted">징병 단가는 선택한 부대 병종 기준이다. 비싼 병종은 같은 ' +
-    '병력으로 세게 치고, 기병은 기본 한 칸을 10초에 간다(나머지 15초).' +
+    '<p class="muted">장수 장비: ' + generalEquipmentSummary(unit.generalKey) +
+    ' (장착은 장수·장비 탭 장비 구역에서)</p>' +
+    '<p class="muted">징병 단가는 선택한 부대 병종 기준이다. 병종을 바꾸면 편성 ' +
+    '목표 기준 단가 차액과 재훈련 시간이 들고, 재훈련 중에는 파견할 수 없다. ' +
+    '비싼 병종은 같은 병력으로 세게 치고, 기병은 기본 한 칸을 10초에 간다(나머지 15초).' +
     (state.character
       ? ' 군주 무력으로 전체 부대 전투력 ' +
         pctText(rulerEffects(state).powerBonusPct) + '가 적용된다.'
@@ -2129,7 +2156,8 @@ function characterCardHtml() {
   const stats = characterEffectiveStats(state);
   const effects = rulerEffects(state);
   const progress = meritProgress(character);
-  const equipped = state.equipment.filter((item) => item.equipped);
+  const equipped = state.equipment.filter(
+    (item) => item.equippedBy === CHARACTER_KEY);
   const equippedText = equipped.length > 0
     ? equipped.map((item) => item.name +
         (item.level > 0 ? ' +' + item.level : '') + '(' + item.slot + ')').join(' · ')
@@ -2160,7 +2188,13 @@ function characterCardHtml() {
     '<p class="character-stats">' + statLine + '</p>' +
     '<p class="muted">능력치 상한 ' + CHARACTER_STAT_CAP +
     ' · 수련 숙련도 100%에서 확정 +1, 실패 없음 · 전역 효과는 장비 포함 ' +
-    '실효 스탯 120까지 반영</p>' +
+    '실효 스탯 120까지 반영하고, 넘는 만큼은 충원·전투력·행군 전환 효과로 ' +
+    '바뀐다' +
+    ((effects.overflow.force + effects.overflow.wits +
+      effects.overflow.leadership) > 0
+      ? ' (현재 초과 무력 ' + effects.overflow.force + ' · 지력 ' +
+        effects.overflow.wits + ' · 통솔 ' + effects.overflow.leadership + ')'
+      : '') + '</p>' +
     '<p class="contingent-title">전역 효과</p>' +
     '<ul class="ruler-effect-list">' + effectRows + '</ul>' +
     '<p>공훈 <strong>' + fmt(progress.merit) + '</strong> · 다음 레벨까지 ' +
@@ -2666,6 +2700,49 @@ function sheetHtml() {
     content + '</div></div>';
 }
 
+function endgameSetupHtml() {
+  const faction = FACTION_INFO[endgameFaction] ? endgameFaction
+    : state.playerFaction;
+  const startData = data.generals.find(
+    (g) => g.unlock === 'start' && g.faction === faction);
+  const collected = Object.values(state.account && state.account.generals || {})
+    .filter((record) => !startData || record.id !== startData.id)
+    .sort((a, b) => (b.stars || 1) - (a.stars || 1) ||
+      (b.copies || 1) - (a.copies || 1));
+  if (endgameLegacyIds === null) {
+    endgameLegacyIds = new Set(collected.slice(0, 2).map((r) => r.id));
+  }
+  const factionChips = FACTIONS.map((id) => {
+    const info = FACTION_INFO[id];
+    return '<button class="general-chip' + (faction === id ? ' selected' : '') +
+      '" data-action="endgame-faction" data-faction="' + id + '">' +
+      info.flag + ' ' + info.name + '군' +
+      '<span class="btn-sub">' + info.leader +
+      (id === state.playerFaction ? ' · 현재 세력' : ' · 세력 변경') +
+      '</span></button>';
+  }).join('');
+  const legacyChips = collected.length === 0
+    ? '<p class="muted">도감에 계승할 장수가 아직 없다.</p>'
+    : collected.map((record) => {
+        const g = generalById(data, record.id);
+        const selected = endgameLegacyIds.has(record.id);
+        return '<button class="general-chip' + (selected ? ' selected' : '') +
+          '" data-action="endgame-legacy" data-id="' + record.id + '">' +
+          portraitHtml(record.id, 'portrait-chip', g ? g.name : record.id) +
+          (g ? g.name : record.id) + ' ★' + (record.stars || 1) +
+          '<span class="btn-sub">' + (selected ? '계승 선택됨' : '계승 후보') +
+          ' · 보유 ×' + (record.copies || 1) + '</span></button>';
+      }).join('');
+  return '<div class="endgame-setup">' +
+    '<p class="contingent-title">새 판 세력 (바꾸면 그 세력 장수를 새로 모을 수 있다)</p>' +
+    '<div class="general-chips">' + factionChips + '</div>' +
+    '<p class="contingent-title">계승 장수 최대 2명 (도감 성장 그대로 처음부터 함께)</p>' +
+    '<div class="general-chips">' + legacyChips + '</div>' +
+    '<p class="muted">계정 유지: 군주·장수 도감(별·복사본)·장비·보석·기록. ' +
+    '새 판 초기화: 지도·병력 700·금 6,000·군량 1,800·관직·명성·장수 등용. ' +
+    '시설은 절반 계승한다. 나머지 도감 장수는 별이 높을수록 비싼 재등용으로 돌아온다.</p></div>';
+}
+
 function endgameButtonsHtml(status) {
   const endgame = status.endgame;
   if (!['pending', 'ruling', 'resistance'].includes(endgame.status)) return '';
@@ -2686,8 +2763,8 @@ function endgameButtonsHtml(status) {
       armText('challenge', isPlayerWinner ? '🔥 난이도 올려 재도전' : '🌱 난이도 낮춰 재도전') +
       '<span class="btn-sub">지도 초기화 · 도전 단계 ' + challenge + ' → ' +
       Math.max(0, Math.min(MAX_CHALLENGE_LEVEL, challenge + (isPlayerWinner ? 1 : -1))) +
-      ' · 군주·장수·장비 유지</span></button>';
-  return '<div class="endgame-actions">' + continueBtn +
+      ' · 계정 성장 유지·판 성장 초기화</span></button>';
+  return endgameSetupHtml() + '<div class="endgame-actions">' + continueBtn +
     '<button data-action="endgame-choice" data-choice="new-campaign">' +
     armText('new-campaign', '🏯 새 판 시작') +
     '<span class="btn-sub">지도 초기화 · 도전 단계 유지 · 기록 보관됨</span></button>' +
@@ -2997,6 +3074,23 @@ function trainHtml() {
   return html;
 }
 
+// 장수 장비 요약 한 줄 (편성 화면·장수 카드 공용, 관리는 장비 구역에서)
+function generalEquipmentSummary(key) {
+  const items = state.equipment.filter((item) => item.equippedBy === key);
+  if (items.length === 0) return '없음';
+  return items.map((item) => item.slot + ' ' + item.name +
+    (item.level > 0 ? ' +' + item.level : '')).join(' · ');
+}
+
+function equipmentOwnerName(ownerKey) {
+  if (!ownerKey) return '미장착';
+  if (ownerKey === CHARACTER_KEY) {
+    return '👑 ' + (state.character ? state.character.name : '군주');
+  }
+  const record = findGeneralRecord(state, ownerKey);
+  return record ? generalName(ownerKey, record) : '미장착';
+}
+
 function generalCardHtml(key, record, isMain) {
   const isCharacter = key === CHARACTER_KEY;
   const g = isCharacter ? null : generalById(data, record.id);
@@ -3028,6 +3122,8 @@ function generalCardHtml(key, record, isMain) {
       : ' · 파견 버프 +' + Math.round(generalBuff(key) * 100) + '%') +
     '</span>' +
     (skill ? '<span class="muted">특기 ' + SKILLS[skill].name + ' — ' + SKILLS[skill].desc + '</span>' : '') +
+    (isCharacter ? '' : '<span class="muted">장비 ' +
+      generalEquipmentSummary(key) + '</span>') +
     '<span class="muted">' + (isCharacter ? '전체 부대·징병 지휘 중'
       : unit ? unitStatusText(unit)
       : atFortress ? atFortress.name + ' 배치 중' : '대기 중') +
@@ -3235,6 +3331,7 @@ function generalHtml() {
     '</div>' +
     '<p class="muted">금·명성을 내고 원하는 장수를 확정으로 영입합니다. 이미 있는 ' +
     '장수도 다시 등용할 수 있고, 중복은 보유 수량으로 쌓여 별 올리기 재료로 씁니다. ' +
+    '도감에 수집한 장수는 세력이 달라도 재등용할 수 있고 별이 높을수록 비쌉니다. ' +
     '싸게 랜덤으로 모으려면 아래 장수 랜덤 뽑기를 쓰세요.</p>' +
     '<p>보유 금 <strong>' + fmt(state.gold) + '</strong> · 명성 <strong>' +
     fmt(state.fame) + '</strong></p>';
@@ -3245,10 +3342,14 @@ function generalHtml() {
   for (const g of candidates) {
     const troop = troopTypeById(data, g.troopType);
     const skill = g.skills && g.skills[0];
-    const lackGold = g.costGold - state.gold;
-    const lackFame = (g.costFame || 0) - state.fame;
+    const cost = recruitCostFor(state, g);
+    const lackGold = cost.gold - state.gold;
+    const lackFame = cost.fame - state.fame;
     const disabled = lackGold > 0 || lackFame > 0;
-    const copies = generalCopies(state, g.id);
+    const accountRecord = accountGeneralRecord(state, g.id);
+    const copies = ownsGeneral(state, g.id)
+      ? generalCopies(state, g.id)
+      : accountRecord ? (accountRecord.copies || 1) : 0;
     const detailOpen = expandedRecruitIds.has(g.id);
     const lackParts = [];
     if (lackGold > 0) lackParts.push('금 ' + fmt(Math.ceil(lackGold)));
@@ -3259,12 +3360,15 @@ function generalHtml() {
       '<div class="general-main">' +
       '<div class="general-title"><strong class="rarity-' + g.rarity + '">' + g.name +
       (copies > 0
-        ? starBadgeHtml(findGeneralRecord(state,
-            state.general.id === g.id ? 'main' : g.id)) +
-          ' <span class="copy-badge">보유 ×' + copies + '</span>' : '') +
+        ? starBadgeHtml(ownsGeneral(state, g.id)
+            ? findGeneralRecord(state, state.general.id === g.id ? 'main' : g.id)
+            : accountRecord) +
+          ' <span class="copy-badge">' + (cost.rejoin ? '도감 ×' : '보유 ×') +
+          copies + '</span>' : '') +
       '</strong> ' +
       '<span class="muted">' + g.hanja + ' · ' + RARITY_NAMES[g.rarity] + ' · ' +
-      troop.icon + ' ' + troop.name + '</span></div>' +
+      troop.icon + ' ' + troop.name +
+      (cost.rejoin ? ' · 재등용' : '') + '</span></div>' +
       '<div class="general-badges compact">' +
       '<span class="stat-badge">무 ' + g.stats.force + '</span>' +
       '<span class="stat-badge">지 ' + g.stats.wits + '</span>' +
@@ -3282,8 +3386,9 @@ function generalHtml() {
       '</div></div>' +
       '<button class="primary recruit-general-btn" data-action="recruit-general" data-id="' +
       g.id + '"' + (disabled ? ' disabled' : '') + '>' +
-      (copies > 0 ? '중복 등용' : '등용하기') + ' · 금 ' + fmt(g.costGold) +
-      ((g.costFame || 0) > 0 ? ' · 명성 ' + fmt(g.costFame) : '') +
+      (cost.rejoin ? '재등용하기' : copies > 0 ? '중복 등용' : '등용하기') +
+      ' · 금 ' + fmt(cost.gold) +
+      (cost.fame > 0 ? ' · 명성 ' + fmt(cost.fame) : '') +
       '</button></div>';
   }
   recruitHtml += '</section>';
@@ -3312,15 +3417,33 @@ function generalHtml() {
       ' · 기본 행군 ' + t.marchSeconds + '초/칸 · ' + t.description +
       '</span></p>').join('') +
     '</section>';
+  if (!equipOwnerKey || (equipOwnerKey !== CHARACTER_KEY &&
+      !findGeneralRecord(state, equipOwnerKey))) {
+    equipOwnerKey = state.character ? CHARACTER_KEY : 'main';
+  }
+  const ownerChips = [
+    ...(state.character
+      ? [{ key: CHARACTER_KEY, label: '👑 ' + state.character.name + ' 군주',
+          sub: '전역 장비 4슬롯' }] : []),
+    ...unitGenerals(state).map(({ key, record }) => ({
+      key,
+      label: generalName(key, record),
+      sub: '무기·방어구 · ' + generalEquipmentSummary(key),
+    })),
+  ].map((owner) =>
+    '<button class="general-chip' + (equipOwnerKey === owner.key ? ' selected' : '') +
+    '" data-action="equip-owner" data-key="' + owner.key + '">' +
+    escapeHtml(owner.label) +
+    '<span class="btn-sub">' + escapeHtml(owner.sub) + '</span></button>').join('');
   let equipmentHtml = equipmentGachaCardHtml() +
     '<section class="card" id="equipment-card"><h2>장비</h2>' +
-    '<p class="muted">' + (state.character
-      ? '군주 ' + escapeHtml(state.character.name) +
-        subjectParticle(state.character.name) + ' 장착해 전역 효과를 높인다.'
-      : '군주를 만들기 전에는 주장수가 장착한다.') +
-    ' 강화는 실패 없이 숙련도 100에서 +1단계, 단계마다 보너스 +20%. ' +
+    '<p class="muted">군주 장비는 전역 효과를 높이고, 장수 장비(무기·방어구 ' +
+    '2슬롯)는 그 장수 능력치를 높인다. 같은 장비를 동시에 낄 수 없다. ' +
+    '강화는 실패 없이 숙련도 100에서 +1단계, 단계마다 보너스 +20%. ' +
     '중복 장비를 소모하는 돌파는 단계마다 보너스 +10%(최대 ' +
-    EQUIPMENT_MAX_BREAKTHROUGH + '단계)입니다.</p>';
+    EQUIPMENT_MAX_BREAKTHROUGH + '단계)입니다.</p>' +
+    '<p class="contingent-title">장착 대상</p>' +
+    '<div class="general-chips equip-owner-row">' + ownerChips + '</div>';
   if (state.equipment.length === 0) {
     equipmentHtml += '<p class="muted">보유 장비가 없다. 성을 점령하면 전리품이 나온다.</p>';
   }
@@ -3342,7 +3465,9 @@ function generalHtml() {
         ? ' <span class="bt-badge">돌파 ' + item.breakthrough + '</span>' : '') +
       ' <span class="copy-badge">×' + (item.copies || 1) + '</span></strong> ' +
       '<span class="muted">' + RARITY_NAMES[item.rarity] + ' · ' + item.slot + ' · ' +
-      bonusText + (item.equipped ? ' · 장착 중' : '') + '</span>' +
+      bonusText + (item.equipped
+        ? ' · ' + escapeHtml(equipmentOwnerName(item.equippedBy)) + ' 장착 중'
+        : '') + '</span>' +
       (maxed
         ? '<span class="muted">강화 최고 단계</span>'
         : '<span class="muted">강화 숙련도 ' + (item.proficiency || 0) + '%</span>' +
@@ -3350,8 +3475,18 @@ function generalHtml() {
           (item.proficiency || 0) + '%"></div></div>') +
       '</div>' +
       '<div class="equipment-btns">' +
-      '<button data-action="equip-toggle" data-id="' + item.id + '">' +
-      (item.equipped ? '해제' : '장착') + '</button>' +
+      (() => {
+        const mine = item.equippedBy === equipOwnerKey;
+        const slotBlocked = equipOwnerKey !== CHARACTER_KEY &&
+          Boolean(state.character) &&
+          !GENERAL_EQUIPMENT_SLOTS.includes(item.slot);
+        return '<button data-action="equip-toggle" data-id="' + item.id + '"' +
+          (slotBlocked ? ' disabled' : '') + '>' +
+          (mine ? '해제'
+            : slotBlocked ? '군주 전용 슬롯'
+            : escapeHtml(equipmentOwnerName(equipOwnerKey)) + '에게 장착') +
+          '</button>';
+      })() +
       (maxed ? '' : '<button data-action="enhance" data-id="' + item.id + '"' +
         (state.gold < cost ? ' disabled' : '') + '>강화 · 금 ' + fmt(cost) + '</button>') +
       breakthroughButtonHtml(item) +
@@ -3526,7 +3661,7 @@ function helpHtml() {
   ]) + topic('👑 천하통일', [
     '35성부터 다른 세력이 30분 연합 견제를 건다.',
     '43성을 모두 차지하면 통일 연출·보상·기록 보관 뒤 계속 통치, 새 판, 도전 단계 조정 재도전 중 고를 수 있다.',
-    '새 판은 병력을 회수하고 군주·장수·장비 성장은 유지한 채 지도만 초기화한다.',
+    '새 판은 군주·장수 도감·장비·보석·기록을 계승하고 지도·병력·금·군량·관직·명성·장수 등용을 초기화한다. 시설은 절반 계승, 세력 변경과 계승 장수 2명 선택이 가능하다.',
   ]) + topic('💎 재화와 뽑기', [
     '금은 징병·등용·강화, 보석은 뽑기와 상점에 쓴다.',
     '장수·장비 중복은 사라지지 않고 쌓여 별 올리기와 돌파 재료가 된다.',
@@ -4051,8 +4186,31 @@ function onAction(action, target) {
     if (unitCastleId(state, data, unit.id) || unitMarch(state, unit.id)) {
       showBanner('행군·집결 중에는 병종을 바꿀 수 없다. 철수·회군 먼저 하자.'); return;
     }
-    unit.troopType = target.dataset.type;
+    const result = convertUnitTroopType(
+      state, unit, target.dataset.type, state.war.tickCount);
+    if (!result.ok) { showBanner(result.error); return; }
+    const troop = troopTypeById(data, unit.troopType);
+    showBanner(unitLabel(unit) + ' 병종 전환 ' + troop.icon + ' ' + troop.name +
+      ' · 금 ' + fmt(result.cost) + ' · 재훈련 ' +
+      (result.retrainTicks * TICK_SECONDS) + '초 뒤 파견 가능');
     hooks.save();
+    render();
+  } else if (action === 'endgame-faction') {
+    endgameFaction = target.dataset.faction;
+    endgameArmedChoice = null;
+    // 새 세력 시작 장수는 계승 목록에서 뺀다.
+    const startData = data.generals.find(
+      (g) => g.unlock === 'start' && g.faction === endgameFaction);
+    if (endgameLegacyIds && startData) endgameLegacyIds.delete(startData.id);
+    render();
+  } else if (action === 'endgame-legacy') {
+    if (endgameLegacyIds === null) endgameLegacyIds = new Set();
+    const id = target.dataset.id;
+    if (endgameLegacyIds.has(id)) endgameLegacyIds.delete(id);
+    else if (endgameLegacyIds.size >= 2) {
+      showBanner('계승 장수는 최대 2명까지 고를 수 있다.'); return;
+    } else endgameLegacyIds.add(id);
+    endgameArmedChoice = null;
     render();
   } else if (action === 'unit-formation') {
     const unit = selectedUnit();
@@ -4079,12 +4237,19 @@ function onAction(action, target) {
     const choice = target.dataset.choice;
     if (choice !== 'continue' && endgameArmedChoice !== choice) {
       endgameArmedChoice = choice;
-      showBanner('지도가 초기화되고 새 판이 시작된다. 군주·장수·장비·시설·관직은 유지된다. 한 번 더 누르면 실행한다.');
+      showBanner('새 판이 시작된다. 군주·도감·장비·보석은 계승되고 병력·금·군량·관직·명성·등용은 초기화된다(시설 절반 계승). 한 번 더 누르면 실행한다.');
       render();
       return;
     }
     endgameArmedChoice = null;
-    const result = chooseEndgame(state, data, choice, Date.now());
+    const result = chooseEndgame(state, data, choice, Date.now(), {
+      faction: FACTION_INFO[endgameFaction] ? endgameFaction
+        : state.playerFaction,
+      legacyIds: endgameLegacyIds ? Array.from(endgameLegacyIds) : [],
+    });
+    endgameFaction = null;
+    endgameLegacyIds = null;
+    selectedUnitId = state.units[0] ? state.units[0].id : 'unit-1';
     if (!result.ok) { showBanner(result.error); return; }
     openSheet = null;
     currentTab = 'map';
@@ -4377,11 +4542,11 @@ function onAction(action, target) {
     const item = state.equipment.find((e) => e.id === target.dataset.id);
     if (!item) return;
     if (!item.equipped) {
-      for (const other of state.equipment) {
-        if (other.slot === item.slot) other.equipped = false;
+      const result = equipItem(state, item.id,
+        state.character ? CHARACTER_KEY : 'main');
+      if (result.ok) {
+        pushHomeLog(state, item.name + objectParticle(item.name) + ' 장착했다.');
       }
-      item.equipped = true;
-      pushHomeLog(state, item.name + objectParticle(item.name) + ' 장착했다.');
     }
     closeModal();
     currentTab = 'general';
@@ -4498,17 +4663,22 @@ function onAction(action, target) {
     };
     hooks.save();
     render();
+  } else if (action === 'equip-owner') {
+    equipOwnerKey = target.dataset.key;
+    render();
   } else if (action === 'equip-toggle') {
     const item = state.equipment.find((e) => e.id === target.dataset.id);
     if (!item) return;
-    if (!item.equipped) {
-      for (const other of state.equipment) {
-        if (other.slot === item.slot) other.equipped = false;
-      }
-      item.equipped = true;
-    } else {
-      item.equipped = false;
-    }
+    const owner = equipOwnerKey ||
+      (state.character ? CHARACTER_KEY : 'main');
+    const result = item.equippedBy === owner
+      ? unequipItem(state, item.id)
+      : equipItem(state, item.id, owner);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(item.name + (item.equipped
+      ? objectParticle(item.name) + ' ' + equipmentOwnerName(owner) +
+        '에게 장착했다.'
+      : ' 장착을 해제했다.'));
     hooks.save();
     render();
   } else if (action === 'train-unit' || action === 'rest-unit') {
