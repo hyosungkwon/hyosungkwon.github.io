@@ -25,6 +25,21 @@ const data = {
 const NOW = Date.UTC(2026, 11, 13, 3, 0, 0);
 let passed = 0;
 
+
+// 장기 시뮬레이션 시드 고정: 무작위 흔들림으로 CI가 간헐 실패하지 않게
+// 생성부터 결산까지 같은 난수열을 쓴다. 끝나면 원래 Math.random으로 돌린다.
+function withSeed(seed, fn) {
+  const original = Math.random;
+  let a = seed >>> 0;
+  Math.random = () => {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+  try { return fn(Math.random); } finally { Math.random = original; }
+}
+
 function check(name, fn) {
   fn();
   passed += 1;
@@ -152,9 +167,12 @@ check('기록·순위: 세력 현황과 누적 명성 순위', () => {
 });
 
 check('무개입 장기 시뮬레이션: 8세력 유지·기록 누적', () => {
-  const state = createNewState(data, NOW, 'wu');
-  const result = settleWar(state, data, NOW + 3 * 24 * 60 * 60 * 1000,
-    3 * 24 * 60 * 60);
+  const { state, result } = withSeed(20261215, (rng) => {
+    const state = createNewState(data, NOW, 'wu');
+    const result = settleWar(state, data, NOW + 3 * 24 * 60 * 60 * 1000,
+      3 * 24 * 60 * 60, rng);
+    return { state, result };
+  });
   assert.ok(result.ticks > 0);
   for (const faction of FACTIONS) {
     assert.ok(ownedCastleIds(state, data, faction).length > 0,

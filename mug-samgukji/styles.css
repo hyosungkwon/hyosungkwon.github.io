@@ -376,7 +376,7 @@ button.danger {
   -webkit-overflow-scrolling: touch;
 }
 
-/* 지도 배경: push-files가 UTF-8만 받아 assets/map.webp를 base64로 내장했다 */
+/* 지도 배경: assets/map.webp 파일을 상대 경로로 참조한다 */
 .map-inner {
   position: relative;
   width: 100%;
@@ -2480,3 +2480,34 @@ body { word-break: keep-all; overflow-wrap: break-word; }
   padding: 8px;
   font-size: 12px;
 }
+
+/* 2026-12-15 화면 잔여 점검: 터치 영역·잘림·안전 영역 보정
+   전수 점검에서 남은 것만 고친다. P1(대비·조사·지도 크기·행군 라벨)은
+   기존 규칙이 적용돼 있음을 확인했고 되돌리지 않는다. */
+/* 지도 성 노드는 보이는 크기(26px)보다 넓게 눌리게 한다. 겹치는 이웃
+   노드와 과하게 다투지 않도록 확장폭은 7px로 제한한다. */
+.castle-node::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+/* 작은 보조 버튼도 손가락으로 누를 수 있는 높이로 올린다. */
+.zoom-btn, body.map-mode .zoom-btn { min-height: 38px; }
+.mini-recruit, body.map-mode .mini-recruit { min-height: 30px; padding: 2px 9px; }
+.facility-cell button { min-height: 40px; }
+.detail-toggle-btn { min-height: 34px; padding: 4px 10px; }
+/* 배너 문장이 길면 말줄임으로 잘리지 않고 두 줄까지 접힌다. */
+#banner {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  border-radius: 16px;
+  word-break: keep-all;
+}
+/* 외교 행: 배신 버튼이 텍스트 열을 한 글자 폭으로 누르지 않게 한다. */
+.dip-main { min-width: 150px; }
+.dip-row { flex-wrap: wrap; }
+/* 하단 탭·시트가 기기 안전 영역(제스처 바)에 가리지 않게 한다. */
+#tabbar { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.sheet { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }

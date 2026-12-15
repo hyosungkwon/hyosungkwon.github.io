@@ -236,7 +236,9 @@ check('장수단 카드: 텍스트 열 폭 보장 그리드와 한국어 줄바�
   assert.match(css, /\.equipment-row, \.gacha-result \{[^}]*display: grid/);
   assert.match(css, /\.mission-row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/);
   assert.match(css, /\.unit-chip \{[^}]*min-width: 168px/);
-  assert.match(sw, /mug-samgukji-v22/);
+  // 캐시 버전은 배포마다 오르므로 숫자를 고정하지 않고 index 쿼리와
+  // 같은 버전인지 대조한다.
+  const cacheVersion = sw.match(/mug-samgukji-v(\d+)/)[1];
   // 배포 후 옛 CSS가 남지 않게: 코드 파일 네트워크 우선, 설치 시 HTTP
   // 캐시 우회, index 버전 쿼리, 새 워커 활성화 시 자동 새로고침.
   assert.match(sw, /cache: 'reload'/);
@@ -244,8 +246,10 @@ check('장수단 카드: 텍스트 열 폭 보장 그리드와 한국어 줄바�
   assert.match(sw, /\.\/src\/text\.js/);
   assert.match(sw, /\.\/assets\/map\.webp/);
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /styles\.css\?v=22/);
-  assert.match(html, /src\/main\.js\?v=22/);
+  assert.ok(html.includes('styles.css?v=' + cacheVersion),
+    'styles.css 쿼리가 캐시 버전과 같다');
+  assert.ok(html.includes('src/main.js?v=' + cacheVersion),
+    'main.js 쿼리가 캐시 버전과 같다');
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /updateViaCache: 'none'/);
   assert.match(main, /controllerchange/);

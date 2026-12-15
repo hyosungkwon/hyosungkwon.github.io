@@ -73,15 +73,15 @@ export function terrainGarrisonRegenMultiplier(castleId) {
 // ---------- ② 외교 (휴전·동맹·배신 — 30초 결정 카드) ----------
 
 export const DIPLOMACY_OFFER_MS = 30 * 1000; // 30초 결정 제한
-export const DIPLOMACY_INTERVAL_MS = 180 * 1000; // 3분마다 새 외교 사신 도착
+export const DIPLOMACY_INTERVAL_MS = 360 * 1000; // 6분마다 새 외교 사신 도착 (거절 명성·예물 파밍 방지, 2026-12-15)
 export const TRUCE_DURATION_TICKS = 60; // 5분
 export const ALLY_DURATION_TICKS = 90; // 7.5분
 export const BETRAY_COOLDOWN_TICKS = 120; // 10분
 export const ALLY_ATTACK_BONUS = 0.08; // 동맹 유지 중 제3세력 공격력 +8%
-export const TRUCE_TRIBUTE_GOLD = 250;
-export const BETRAY_SPOILS_GOLD = 600;
-export const BETRAY_FAME_PENALTY = 30;
-export const REJECT_FAME_BONUS = 15;
+export const TRUCE_TRIBUTE_GOLD = 180;
+export const BETRAY_SPOILS_GOLD = 450;
+export const BETRAY_FAME_PENALTY = 40;
+export const REJECT_FAME_BONUS = 8;
 
 export function emptyDiplomacy() {
   return {
@@ -252,9 +252,9 @@ export function betrayDiplomacy(state, faction) {
 // ---------- ③ 야습·기습 소규모 전술 선택지 ----------
 
 export const TACTIC_COOLDOWN_TICKS = 24; // 성별 2분 쿨다운
-export const NIGHT_RAID_GRAIN = 120;
-export const AMBUSH_GOLD = 80;
-export const AMBUSH_GRAIN = 80;
+export const NIGHT_RAID_GRAIN = 160;
+export const AMBUSH_GOLD = 120;
+export const AMBUSH_GRAIN = 120;
 export const AMBUSH_DURATION_TICKS = 6; // 30초
 export const AMBUSH_POWER_BONUS = 0.18;
 
@@ -327,7 +327,7 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     state.war.tactics.cooldowns[castleId] = tick + TACTIC_COOLDOWN_TICKS;
     const roll = (rng || Math.random)();
     const success = roll >= 0.2;
-    const ratio = success ? 0.10 : 0.04;
+    const ratio = success ? 0.08 : 0.03; // 징병 단가 대비 과하지 않게 (2026-12-15)
     let inflicted = 0;
     if (attacking && castle.garrison > 0) {
       const loss = Math.min(castle.garrison, Math.max(10, Math.round(castle.garrison * ratio)));

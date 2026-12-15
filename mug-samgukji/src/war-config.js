@@ -59,8 +59,8 @@ export function difficultyProfile(state) {
   return {
     rank,
     season,
-    aiPowerMultiplier: 1 + rank * 0.025 + seasonStep * 0.02,
-    aiRegenMultiplier: 1 + rank * 0.04 + seasonStep * 0.025,
+    aiPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.015, // 최대 ×1.23 (2026-12-15: 고난이도 쏠림 완화)
+    aiRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02,
     garrisonPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.02,
     garrisonRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02,
   };

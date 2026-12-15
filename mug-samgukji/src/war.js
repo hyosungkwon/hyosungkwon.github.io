@@ -3125,7 +3125,7 @@ function tickOnce(state, data, events, quiet, rng) {
 
 // 마지막 결산 시각부터 경과한 만큼 틱을 한꺼번에 결산한다.
 // capSeconds를 넘긴 시간은 버린다(오프라인 상한 8시간과 같은 식).
-export function settleWar(state, data, now, capSeconds) {
+export function settleWar(state, data, now, capSeconds, rngFn) {
   const cap = capSeconds === undefined ? OFFLINE_CAP_SECONDS : capSeconds;
   const elapsedSeconds = Math.max(0, (now - state.war.lastTickAt) / 1000);
   const cappedSeconds = Math.min(elapsedSeconds, cap);
@@ -3133,7 +3133,8 @@ export function settleWar(state, data, now, capSeconds) {
   const events = [];
   if (ticks <= 0) return { ticks: 0, events, capped: elapsedSeconds > cap };
   const quiet = ticks > 24; // 오래 비운 결산은 큰 사건만 남긴다
-  const rng = Math.random;
+  // rngFn은 테스트에서 시드를 고정해 장기 시뮬레이션 흔들림을 없애는 용도다.
+  const rng = rngFn || Math.random;
   for (let i = 0; i < ticks; i += 1) tickOnce(state, data, events, quiet, rng);
   state.war.lastTickAt += ticks * TICK_SECONDS * 1000;
   if (elapsedSeconds > cap) state.war.lastTickAt = now; // 상한을 넘긴 시간은 버린다

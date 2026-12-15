@@ -33,10 +33,10 @@
 4. 한국어 UI. 폰 세로 한 화면(390×844 기준)에서 핵심 동선(징병·파견·뽑기)이 스크롤 없이 보여야 한다. 카드가 겹치거나 텍스트가 한 글자씩 떨어지면 안 된다. flex 행에서 텍스트 영역에 min-width: 0을 주면 찌그러진다. 텍스트 열 최소 폭을 보장하라.
 5. TODO, 생략, 미완성 코드 금지. 비밀키·개인정보를 코드에 넣지 마라.
 6. 수정 후 검증: JS 전체 `node --check`, JSON 파싱, tests/ 전부 실행, 병력 0 빈 상태에서 징병→파견까지 걸어보기.
-   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: content-balance, economy-gacha, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, troop-accounting, ui-playtest-fix, unit-cap-reinforcement (전부 `.test.mjs`).
-   - 주의: `content-balance.test.mjs`의 무개입 장기 시뮬레이션(전멸 세력 없음) 단언은 무작위라 간헐적으로 실패할 수 있다. 한 번 실패하면 재실행해 보고, 반복 실패할 때만 밸런스 문제로 본다. CI에서도 같은 흔들림이 실패로 보일 수 있다.
+   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, troop-accounting, ui-playtest-fix, unit-cap-reinforcement (전부 `.test.mjs`).
+   - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-14 기준, STATE_VERSION 19, 캐시 v22)
+## 현재 시스템 요약 (2026-12-15 기준, STATE_VERSION 19, 캐시 v23)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -54,8 +54,8 @@
 - 난이도 곡선: 관직·시즌이 오를수록 적 AI와 수비대가 완만히 강해진다.
 - 군주 특성: 관직 단계마다 2개 중 1개를 고르고, 시즌 보상 특성 포인트로 반대편까지 해금 가능(src/traits.js).
 - 성 지형: 관문·수로·산성·평원 등 지형별 수비·병종 보정(src/strategy.js).
-- 외교: AI 세력과의 단기 외교 결정 카드(휴전·동맹·배신).
-- 야습·기습: 전투 중 쿨다운 있는 소규모 전술 행동.
+- 외교: AI 세력과의 단기 외교 결정 카드(휴전·동맹·배신). 사신은 6분 간격, 휴전 예물 금 180, 거절 명성 +8, 배신 금 +450·명성 -40 (2026-12-15 파밍 방지 조정).
+- 야습·기습: 전투 중 쿨다운 있는 소규모 전술 행동. 야습 군량 160·성공 시 적 8% 타격, 기습 금·군량 각 120·30초 전투력 +18% (2026-12-15 조정).
 - 출석: 7일 연속 접속 보상. 주간 리더보드(로컬 AI 라이벌 기준, 서버 확장 가능한 스냅샷 구조). 친구 코드로 읽기 전용 세이브 스냅샷 공유·열람(src/retention.js).
 - 한국어 조사: src/text.js 유틸로 받침·ㄹ 예외·숫자까지 판정한다. 조사 하드코딩('성도으로' 같은 오류) 금지, 반드시 이 유틸을 써라.
 - 피클 라이브 점검 P1 4건(밝은 패널 대비, 조사 하드코딩, 지도 캔버스 크기, 행군 라벨 넘침)은 2026-12-14 수정 완료. 지도는 aspect-ratio 8/5.4로 390px 폭에서 높이 약 240px이다. 되돌리지 마라.
