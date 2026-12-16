@@ -1,4 +1,4 @@
-// v36 구조 정리 6개: 오프라인 구간 귀속·보상 참여 비율·초과 복사본
+// v37 구조 정리 6개: 오프라인 구간 귀속·보상 참여 비율·초과 복사본
 // 전환·성벽 업그레이드·주간 이벤트 보정·임무 로테이션 검증.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -238,6 +238,16 @@ check('임무 로테이션: 핵심 고정·방어 임무는 가끔만·옛 세�
   assert.equal(weeklyMissions(state).length, 7);
   assert.ok(dailyMissions(state).some((m) => m.id === 'defend'),
     '옛 세이브는 기존 7종을 유지한다');
+});
+
+check('임무 로테이션: 세이브 왕복 후에도 missionIds 유지', () => {
+  const now = Date.now();
+  const state = createNewState(data, now, 'wu');
+  const dailyIds = [...state.daily.missionIds];
+  const weeklyIds = [...state.weekly.missionIds];
+  const loaded = normalizeState(JSON.parse(JSON.stringify(state)), data, now);
+  assert.deepEqual(loaded.daily.missionIds, dailyIds);
+  assert.deepEqual(loaded.weekly.missionIds, weeklyIds);
 });
 
 console.log('structure-cleanup: ' + passed + ' checks passed');

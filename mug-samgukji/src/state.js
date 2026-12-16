@@ -494,6 +494,9 @@ export function normalizeState(raw, data, now) {
           ? raw.daily.progress : {},
         claimed: raw.daily.claimed && typeof raw.daily.claimed === 'object'
           ? raw.daily.claimed : {},
+        missionIds: Array.isArray(raw.daily.missionIds)
+          ? raw.daily.missionIds.filter((id) => typeof id === 'string')
+          : undefined,
       }
     : emptyDaily(now);
   s.weekly = raw.weekly && typeof raw.weekly === 'object' &&
@@ -504,6 +507,9 @@ export function normalizeState(raw, data, now) {
           ? raw.weekly.progress : {},
         claimed: raw.weekly.claimed && typeof raw.weekly.claimed === 'object'
           ? raw.weekly.claimed : {},
+        missionIds: Array.isArray(raw.weekly.missionIds)
+          ? raw.weekly.missionIds.filter((id) => typeof id === 'string')
+          : undefined,
       }
     : emptyWeekly(now);
   // 시즌·업적·기록. 옛 세이브는 기존 전적·뽑기 횟수·관직·연승으로

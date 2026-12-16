@@ -126,15 +126,14 @@ function createWeeklyEvent(state, data, now) {
       WEEKLY_EVENTS.length];
   const difficulty = difficultyProfile(state);
   const troops = Math.round((definition.baseTroops +
-    difficulty.rank * 220 + Math.min(900, (difficulty.season - 1) * 150)) *
-    difficulty.garrisonPowerMultiplier / 10) * 10;
+    difficulty.rank * 220 + Math.min(900, (difficulty.season - 1) * 150)) / 10) * 10;
   return {
     id: definition.id,
     week: bounds.week,
     castleId: chooseWeeklyEventCastle(state, data, bounds.week, definition),
     troops,
     maxTroops: troops,
-    buff: 0.05 + difficulty.rank * 0.02 + difficulty.challengeLevel * 0.03,
+    buff: 0.05 + difficulty.rank * 0.02,
     startedAt: bounds.startedAt,
     endsAt: bounds.endsAt,
     playerDamage: 0,
@@ -187,10 +186,12 @@ export function weeklyEventRemainingText(event, now) {
 export function weeklyEventReward(state, event) {
   const definition = weeklyEventDefinition(event && event.id);
   const difficulty = difficultyProfile(state);
+  const rewardMult = difficulty.warRewardMultiplier;
   return {
-    gold: definition.reward.gold + difficulty.rank * 500,
-    grain: definition.reward.grain + difficulty.rank * 150,
-    fame: definition.reward.fame + difficulty.rank * 40,
+    gold: Math.round((definition.reward.gold + difficulty.rank * 500) *
+      rewardMult * traitEffects(state).warGoldMultiplier),
+    grain: Math.round((definition.reward.grain + difficulty.rank * 150) * rewardMult),
+    fame: Math.round((definition.reward.fame + difficulty.rank * 40) * rewardMult),
     gems: 12 + difficulty.rank * 2,
   };
 }
@@ -204,24 +205,28 @@ export function weeklyEventForecast(state, data) {
   const castle = state.war.castles[event.castleId];
   if (!fortress || !castle) return null;
   const definition = weeklyEventDefinition(event.id);
-  const participants = castle.attackers.concat(castle.defenders)
-    .filter((c) => c.faction === state.playerFaction && c.troops > 0);
+  const participants = castle.attackers.map((c) => ({ c, side: 'attack' }))
+    .concat(castle.defenders.map((c) => ({ c, side: 'defense' })))
+    .filter(({ c }) => c.faction === state.playerFaction && c.troops > 0);
   const traits = traitEffects(state);
   let playerPower = 0;
   let allyPower = 0;
-  for (const c of participants) {
+  for (const { c, side } of participants) {
     const power = c.troops * (1 + c.buff) *
       counterMultiplierForSkill(c.troopType, definition.troopType,
         c.skill, c.stars) * powerFactor(c.troopType) *
       terrainTroopMultiplier(fortress.id, c.troopType) *
-      formationMultiplier(c.formation, 'attack') *
+      formationMultiplier(c.formation, side) *
       rulerPowerMultiplierFor(state, c) *
-      (isPlayerContingent(c) ? traits.attackPowerMultiplier : 1);
+      (isPlayerContingent(c)
+        ? (side === 'defense'
+          ? traits.defensePowerMultiplier : traits.attackPowerMultiplier)
+        : 1);
     if (isPlayerContingent(c)) playerPower += power;
     else allyPower += power * 0.5;
   }
-  const participantMain = mainTroopType(participants, 0, 'infantry');
-  const eventPower = event.troops * (1 + (event.buff || 0)) *
+  const participantMain = mainTroopType(participants.map(({ c }) => c), 0, 'infantry');
+  const eventPower = event.troops * (1 + (event.buff || 0)) * (0.03 / DAMAGE_RATE) *
     counterMultiplier(definition.troopType, participantMain) *
     powerFactor(definition.troopType) *
     terrainTroopMultiplier(fortress.id, definition.troopType) *
@@ -3646,23 +3651,29 @@ function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
   const castle = state.war.castles[event.castleId];
   if (!fortress || !castle) return;
   const definition = weeklyEventDefinition(event.id);
-  const participants = castle.attackers.concat(castle.defenders)
-    .filter((c) => c.faction === state.playerFaction && c.troops > 0);
+  const sided = castle.attackers.map((c) => ({ c, side: 'attack' }))
+    .concat(castle.defenders.map((c) => ({ c, side: 'defense' })))
+    .filter(({ c }) => c.faction === state.playerFaction && c.troops > 0);
+  const participants = sided.map(({ c }) => c);
   const playerParticipants = participants.filter(isPlayerContingent);
   if (playerParticipants.length === 0) return;
 
   const eventTraits = traitEffects(state);
   let playerDamage = 0;
   let allyDamage = 0;
-  for (const c of participants) {
+  for (const { c, side } of sided) {
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterMultiplierForSkill(c.troopType, definition.troopType,
         c.skill, c.stars) *
       powerFactor(c.troopType) *
       terrainTroopMultiplier(fortress.id, c.troopType) *
-      formationMultiplier(c.formation, 'attack') *
+      formationMultiplier(c.formation, side) *
       rulerPowerMultiplierFor(state, c) *
-      (isPlayerContingent(c) ? eventTraits.attackPowerMultiplier : 1);
+      (isPlayerContingent(c)
+        ? (side === 'defense'
+          ? eventTraits.defensePowerMultiplier
+          : eventTraits.attackPowerMultiplier)
+        : 1);
     if (isPlayerContingent(c)) playerDamage += damage;
     else allyDamage += damage * 0.5;
   }
