@@ -99,8 +99,18 @@ check('야습·기습 매복 전술과 쿨다운이 병력 회계를 깨지 않�
   assert.ok(tacticCooldownRemaining(state, 'suchun') > 0);
   assert.equal(executeBattleTactic(state, data, 'suchun', 'ambush').ok, false);
 
-  // 쿨다운 경과 후 기습 매복 발동
+  // 쿨다운 경과 후에도 공격 중에는 기습 매복(수비 전용)을 쓸 수 없다.
   state.war.tickCount += 30;
+  const ambushAttack = executeBattleTactic(state, data, 'suchun', 'ambush');
+  assert.equal(ambushAttack.ok, false);
+  assert.match(ambushAttack.error, /수비 중일 때만/);
+  // 수비로 전환하면 기습 매복 발동, 야습(공격 전용)은 막힌다.
+  castle.defenders = castle.attackers;
+  castle.attackers = [{
+    memberId: 'enemy-1', name: '적 부대', faction: 'wei', troops: 200,
+    troopType: 'infantry', buff: 0, baseBuff: 0, conditionFactor: 0, skill: null,
+  }];
+  assert.equal(executeBattleTactic(state, data, 'suchun', 'night-raid').ok, false);
   const ambush = executeBattleTactic(state, data, 'suchun', 'ambush');
   assert.equal(ambush.ok, true);
   assert.ok(ambushPowerMultiplier(state, 'suchun') > 1);

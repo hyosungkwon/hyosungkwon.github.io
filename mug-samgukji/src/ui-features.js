@@ -144,35 +144,49 @@ export function diplomacySheetHtml(state, data, now) {
     '<div class="dip-list">' + rows + '</div>';
 }
 
-export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy) {
+export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy, side) {
   if (!playerEngaged) return '';
   const cd = tacticCooldownRemaining(state, castleId);
   const ambushActive = ambushPowerMultiplier(state, castleId) > 1;
+  const ambushRemain = ambushActive && state.war.tactics
+    ? Math.max(0, ((state.war.tactics.ambushBuffs[castleId] || 0) -
+        state.war.tickCount) * TICK_SECONDS) : 0;
+  const attacking = side === 'attack';
+  const defending = side === 'defense';
+  const cdText = '공유 쿨다운 ' + (cd * TICK_SECONDS) + '초 남음';
   return '<div class="tactics-row">' +
     '<button class="tactic-btn" data-action="battle-tactic" data-tactic="night-raid" ' +
     'data-castle="' + castleId + '"' +
-    (cd > 0 || !hasEnemy || state.grain < NIGHT_RAID_GRAIN ? ' disabled' : '') +
-    '>🌙 야습' +
-    '<span class="btn-sub">' + (!hasEnemy ? '교전 중일 때만 가능'
-      : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
+    (cd > 0 || !attacking || !hasEnemy || state.grain < NIGHT_RAID_GRAIN
+      ? ' disabled' : '') +
+    '>🌙 야습 (공격 전용)' +
+    '<span class="btn-sub">' + (!attacking ? '공격 중일 때만 · 수비는 기습 매복'
+      : !hasEnemy ? '칠 적 병력이 없음'
+      : cd > 0 ? cdText
       : state.grain < NIGHT_RAID_GRAIN
         ? '군량 ' + fmt(Math.ceil(NIGHT_RAID_GRAIN - state.grain)) + ' 부족'
-        : '군량 ' + NIGHT_RAID_GRAIN + ' · 적 즉시 타격') + '</span></button>' +
+        : '군량 ' + NIGHT_RAID_GRAIN + ' · 적 수비 즉시 타격 6%(발각 시 2%) · 쿨다운 2분') +
+    '</span></button>' +
     '<button class="tactic-btn' + (ambushActive ? ' active' : '') +
     '" data-action="battle-tactic" data-tactic="ambush" ' +
     'data-castle="' + castleId + '"' +
-    (cd > 0 || !hasEnemy || state.gold < AMBUSH_GOLD ||
+    (cd > 0 || !defending || !hasEnemy || state.gold < AMBUSH_GOLD ||
       state.grain < AMBUSH_GRAIN ? ' disabled' : '') +
-    '>⚡ 기습 매복' +
-    '<span class="btn-sub">' + (ambushActive ? '발동 중 · 전투력 +15%'
-      : !hasEnemy ? '교전 중일 때만 가능'
-      : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
+    '>⚡ 기습 매복 (수비 전용)' +
+    '<span class="btn-sub">' + (ambushActive
+      ? '발동 중 · 수비 전투력 +15% · ' + ambushRemain + '초 남음'
+      : !defending ? '수비 중일 때만 · 공격은 야습'
+      : !hasEnemy ? '성문 앞 적 공격군이 없음'
+      : cd > 0 ? cdText
       : state.gold < AMBUSH_GOLD
         ? '금 ' + fmt(Math.ceil(AMBUSH_GOLD - state.gold)) + ' 부족'
         : state.grain < AMBUSH_GRAIN
           ? '군량 ' + fmt(Math.ceil(AMBUSH_GRAIN - state.grain)) + ' 부족'
-          : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +15%') +
-    '</span></button></div>';
+          : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN +
+            ' · 30초 수비 전투력 +15% · 쿨다운 2분') +
+    '</span></button></div>' +
+    '<p class="tactics-note">야습과 기습 매복은 성별 쿨다운 2분을 공유합니다. ' +
+    '협정 세력 부대는 전술 대상에서 제외됩니다.</p>';
 }
 
 // ---------- 6-4: 7일 출석·주간 리더보드·친구 코드 ----------

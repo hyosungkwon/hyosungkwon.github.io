@@ -124,6 +124,7 @@ let selectedCastleId = null;
 let logView = 'war'; // 'war' | 'chat'
 let logExpanded = false; // 로그는 기본 접힘: 핵심 액션을 먼저 보여준다
 let recruitHelpOpen = false; // 징병 카드 도움말은 기본 접힘(ⓘ 버튼으로 열기)
+let recruitCitiesOpen = false; // 징병 도시 선택 줄 펼침 (기본은 현재 도시만)
 let expandedRecruitIds = new Set(); // 등용 카드 상세(특기 설명·소개) 펼친 장수 id
 let friendViewSnapshot = null; // 친구 코드로 열람 중인 읽기 전용 스냅샷
 let pendingScrollSelector = null; // 등용 이동 뒤 해당 패널로 스크롤
@@ -139,7 +140,7 @@ let bulkCastleId = null; // 일괄 파견 시트가 열린 성 (성이 바뀌면
 let bulkMode = 'rally'; // 'rally' 집결 진격 | 'express' 즉시 급행
 let bulkTouched = false; // 사용자가 체크를 직접 만졌는지 (전에는 가능한 부대 자동 체크)
 let alertDismissed = { castleId: null, untilTick: -1, ratio: Infinity }; // 긴급 방어 배너 닫기(일시 숨김)
-// 지도 확대는 두 단계: 1 150%(기본) · 2 190% · 0 전체 보기 (버튼을 누를 때마다 순환)
+// 지도 확대: 1 350%(기본, 인근 전쟁용) · 2 500% · 0 전체 맵 보기(별도 버튼)
 let mapZoomLevel = 1;
 let centerMapOnNextRender = true; // 다음 렌더에서 선택 성을 지도 가운데로
 let pendingMapAnchor = null; // 확대 단계 전환 시 보던 중심 위치(콘텐츠 비율)를 유지
@@ -231,26 +232,54 @@ function currentWeeklyEvent() {
   return ensureWeeklyEvent(state, data, Date.now()).event;
 }
 
-function weeklyEventStripHtml() {
+// 주간 이벤트는 지도 위에 띠로 띄우지 않는다. 지도에는 성 배지만 남기고,
+// 위치·남은 시간·보상·완료 상태는 이벤트 시트 한곳에서 본다.
+function weeklyEventButtonHtml() {
   const event = currentWeeklyEvent();
   if (!event) return '';
   const definition = weeklyEventDefinition(event.id);
   const fortress = data.fortresses.find((f) => f.id === event.castleId);
+  return '<button class="zoom-btn event-open-btn' +
+    (event.completed ? ' completed' : '') +
+    '" data-action="open-sheet" data-sheet="event" aria-label="주간 이벤트 자세히 보기">' +
+    definition.icon + ' 이벤트' +
+    '<span class="btn-sub">' + (fortress ? fortress.name : '') +
+    (event.completed ? ' · 완료' : ' · 진행 중') + '</span></button>';
+}
+
+function weeklyEventSheetHtml() {
+  const event = currentWeeklyEvent();
+  if (!event) return '<h2>주간 이벤트</h2><p class="muted">지금 진행 중인 이벤트가 없다.</p>';
+  const definition = weeklyEventDefinition(event.id);
+  const fortress = data.fortresses.find((f) => f.id === event.castleId);
+  const troop = troopTypeById(data, definition.troopType);
   const reward = weeklyEventReward(state, event);
+  const forecast = weeklyEventForecast(state, data);
   const pct = Math.max(0, Math.min(100,
     Math.round((event.troops / event.maxTroops) * 100)));
-  return '<button class="event-strip' + (event.completed ? ' completed' : '') +
-    '" data-action="select-castle" data-castle="' + event.castleId + '">' +
-    '<span class="event-strip-main">' + definition.icon + ' 주간 이벤트 · ' +
-    definition.name + ' · ' + (fortress ? fortress.name : '') + '</span>' +
-    '<span class="event-strip-sub">' + (event.completed
-      ? '토벌 완료 · 다음 월요일 새 이벤트'
-      : '이벤트 부대 ' + fmt(event.troops) + '/' + fmt(event.maxTroops) +
-        '명 · ' + weeklyEventRemainingText(event, Date.now()) +
-        ' · 보상 금 ' + fmt(reward.gold) + ' · 보석 ' + fmt(reward.gems) +
-        ' + 장비·장수 복사본') +
-    '</span><span class="event-gauge"><span style="width:' + pct +
-    '%"></span></span></button>';
+  return '<h2>' + definition.icon + ' 주간 이벤트 · ' + definition.name + '</h2>' +
+    '<p class="muted">' + definition.desc + '</p>' +
+    '<div class="event-sheet-grid">' +
+    '<span>위치<strong>' + (fortress ? fortress.name : '-') + '</strong></span>' +
+    '<span>상태<strong>' + (event.completed ? '토벌 완료' : '진행 중') + '</strong></span>' +
+    '<span>남은 시간<strong>' + weeklyEventRemainingText(event, Date.now()) + '</strong></span>' +
+    '<span>이벤트 부대<strong>' + troop.icon + ' ' + fmt(event.troops) + '/' +
+    fmt(event.maxTroops) + '명</strong></span></div>' +
+    '<div class="gauge"><div class="gauge-fill" style="width:' + pct + '%"></div></div>' +
+    (forecast && !event.completed
+      ? '<p>예상 전투력 내 집결 <strong>' + fmt(forecast.playerPower) +
+        '</strong> vs 이벤트 <strong>' + fmt(forecast.eventPower) + '</strong>' +
+        (forecast.participants === 0 ? ' <span class="muted">(부대를 보내면 표시)</span>' : '') +
+        '</p>' : '') +
+    '<p>보상 금 <strong>' + fmt(reward.gold) + '</strong> · 군량 <strong>' +
+    fmt(reward.grain) + '</strong> · 명성 <strong>' + fmt(reward.fame) +
+    '</strong> · 보석 <strong>' + fmt(reward.gems) + '</strong> + 장비 1개 + 장수 복사본 1개</p>' +
+    (event.completed
+      ? '<p class="muted">토벌 완료. 다음 월요일에 새 이벤트가 열린다.</p>'
+      : '<p class="muted">내 부대를 이벤트 성으로 보내면 성 전투와 별도로 자동 토벌한다.</p>') +
+    '<button class="primary" data-action="select-castle" data-castle="' +
+    event.castleId + '">' + (fortress ? fortress.name : '이벤트 성') +
+    '으로 이동<span class="btn-sub">지도에서 그 성을 선택한다</span></button>';
 }
 
 function weeklyEventPanelHtml(fortress) {
@@ -878,16 +907,29 @@ function quickActionsHtml() {
       ? ' 풀 ' + fmt(poolHere) + '/' + fmt(poolMaxFor(base)) +
         ' (' + poolRegenText(base) + ')' : '') +
     (followsBase ? ' · 거점을 따라감' : ' · 고정됨') + '</p>' +
+    '<p class="flow-steps">① 여기서 징병 → ② 아래 부대 선택·목표 조정 → ' +
+    '③ 지도에서 성 눌러 파견·철수</p>' +
     (recruitHelpOpen
       ? '<p class="muted base-recruit-help">거점은 징병 기본 도시이고 ' +
         '풀 회복·대기열 충원이 25% 빠릅니다. 징병 도시는 풀 많은 성으로 따로 ' +
         '고정할 수 있습니다. 부족하면 인접한 내 성 풀에서 군량을 내고 데려옵니다.</p>'
       : '') +
+    // 징병 도시 선택은 기본 접어 둔다. 현재 도시와 바꾸기 버튼만 보여
+    // 징병 버튼이 화면 아래로 밀리지 않게 한다.
     '<div class="recruit-city-row">' +
-    '<button class="recruit-city-btn' + (followsBase ? ' selected' : '') +
-    '" data-action="set-recruit-city" data-castle="">거점 따라가기' +
-    '<span class="btn-sub">' + home.name + '에서 징병</span></button>' +
-    choices.map(cityBtn).join('') + '</div>' +
+    (recruitCitiesOpen
+      ? '<button class="recruit-city-btn' + (followsBase ? ' selected' : '') +
+        '" data-action="set-recruit-city" data-castle="">거점 따라가기' +
+        '<span class="btn-sub">' + home.name + '에서 징병</span></button>' +
+        choices.map(cityBtn).join('')
+      : (base ? cityBtn(base) : '') +
+        (best && base && best.id !== base.id
+          ? cityBtn(best) : '')) +
+    '<button class="recruit-city-btn city-toggle" data-action="toggle-recruit-cities" ' +
+    'aria-expanded="' + (recruitCitiesOpen ? 'true' : 'false') + '">' +
+    (recruitCitiesOpen ? '도시 접기' : '징병 도시 바꾸기') +
+    '<span class="btn-sub">' + (recruitCitiesOpen
+      ? '현재 도시만 보기' : '풀 많은 성으로 고정') + '</span></button></div>' +
     (poolEmpty
       ? '<p class="action-alert">⚠ ' + base.name + ' 징병 풀이 비었습니다 (' +
         poolRegenText(base) + ').' +
@@ -1152,6 +1194,27 @@ function unitSizeControlsHtml(unit, compact) {
     '</div>';
 }
 
+// 개별 철수 버튼은 부대 상태와 무관하게 항상 같은 자리에 둔다.
+// 대기 중이면 비활성 + 사유를 적어 "어디 갔지"가 되지 않게 한다.
+function withdrawUnitButtonHtml(unit, compact) {
+  const deployment = unitDeployment(state, data, unit.id);
+  const current = unitCurrentTroops(state, data, unit.id);
+  const active = current.total > 0;
+  const marching = deployment.kind === 'march' || deployment.kind === 'blocked' ||
+    deployment.kind === 'rally-wait';
+  const label = marching ? '회군' : '철수';
+  const sub = !active ? '대기 중 · 철수할 병력 없음'
+    : deployment.kind === 'station'
+      ? '증원 ' + fmt(current.reinforcing) + '명 회수'
+      : fmt(current.total) + '명 · 머물던 성에 대기';
+  return '<button class="withdraw-unit-btn' + (compact ? ' compact' : '') +
+    '" data-action="withdraw-unit" data-castle="' + deployment.castleId +
+    '" data-unit="' + unit.id + '"' + (active ? '' : ' disabled') +
+    ' aria-label="' + unitLabel(unit) + ' ' + label + '">' +
+    (compact ? '↩ ' + label : unitLabel(unit) + ' ' + label) +
+    '<span class="btn-sub">' + sub + '</span></button>';
+}
+
 function withdrawAllButtonHtml() {
   const active = state.units.filter((unit) => {
     const d = unitDeployment(state, data, unit.id);
@@ -1202,9 +1265,11 @@ function unitBarHtml() {
       '<span class="btn-sub condition-sub">🔥사기 ' + Math.round(unitMorale(unit)) +
       ' · 🎯훈련 ' + Math.round(unitTraining(unit)) + ' (' +
       factorText(unitConditionFactor(unit)) + ')</span></button>' +
+      '<span class="unit-chip-side">' +
       '<button class="unit-chip-locate" data-action="locate-unit" data-id="' +
       unit.id + '" aria-label="' + unitLabel(unit) + ' 위치로 이동">📍' +
-      '<span class="btn-sub">위치</span></button></div>';
+      '<span class="btn-sub">위치</span></button>' +
+      withdrawUnitButtonHtml(unit, true) + '</span></div>';
   }).join('');
   const canAdd = state.units.length < 5 && freeGeneralKeys().length > 0;
   const addReason = state.units.length >= 5 ? '최대 5개'
@@ -1215,7 +1280,7 @@ function unitBarHtml() {
   const unit = selectedUnit();
   return '<section class="card unit-bar">' +
     '<div class="unit-bar-head"><strong>🪖 부대 편성</strong>' +
-    '<span class="muted">' + unitLabel(unit) + ' 선택 중 · 칩은 선택만, 📍는 위치 이동</span>' +
+    '<span class="muted">' + unitLabel(unit) + ' 선택 중 · 칩 선택 · 📍 위치 · ↩ 철수</span>' +
     withdrawAllButtonHtml() + '</div>' +
     '<div class="unit-row">' + chips +
     '<button class="unit-chip add" data-action="add-unit"' + (canAdd ? '' : ' disabled') +
@@ -1369,6 +1434,7 @@ function unitSheetHtml() {
     ' 기준입니다. 파견 병력은 보유 ' + fmt(availableTroops()) +
     '명에서 차감됩니다.</p>' +
     '<div class="dispatch-row">' +
+    withdrawUnitButtonHtml(unit, false) +
     '<button class="danger" data-action="remove-unit"' +
     (state.units.length <= 1 || busy ? ' disabled' : '') + '>부대 해산' +
     '<span class="btn-sub">' +
@@ -2126,10 +2192,13 @@ function castlePanelHtml() {
   // 출정 버튼을 패널 맨 위에 둔다. 핵심 행동이 바로 보인다.
   html += dispatchButtons;
   html += dispatchAdjustHtml;
+  html += '<div class="withdraw-row" aria-label="부대별 철수">' +
+    state.units.map((u) => withdrawUnitButtonHtml(u, false)).join('') + '</div>';
   html += pactWarningHtml;
   html += expectedPowerHtml(fortress, castle, unit, dispatchAmount, !dispatchReason);
   html += weeklyEventPanelHtml(fortress);
   html += panelContingentsHtml(fortress, castle);
+  html += '<details class="castle-more"><summary>성 정보 더보기 · 징병 풀·지형·태세·정찰</summary>';
   html += '<p class="pool-line">징병 풀 ' + fmt(castle.recruitPool) + '/' +
     fmt(poolMaxFor(fortress)) + ' · ' + poolRegenText(fortress) + ' 회복' +
     (castle.recruitQueue > 0
@@ -2137,8 +2206,10 @@ function castlePanelHtml() {
     (fortress.id === homeFortress().id ? ' · 🏠 내 거점' : '') + '</p>';
   html += castleTerrainLineHtml(fortress.id);
   html += castleStanceHtml(fortress, castle);
+  html += '</details>';
   html += battleTacticsHtml(state, fortress.id, mine.length > 0,
-    isEnemy ? (castle.garrison > 0 || castle.defenders.length > 0) : castle.attackers.length > 0);
+    isEnemy ? (castle.garrison > 0 || castle.defenders.length > 0) : castle.attackers.length > 0,
+    isEnemy ? 'attack' : 'defense');
   if (reinforcing) {
     html += '<p class="dispatch-guide">증원 병력은 ' +
       (supplyFortress ? supplyFortress.name : '공급 거점') +
@@ -2168,25 +2239,6 @@ function castlePanelHtml() {
       '</p>';
   }
   html += '<div class="dispatch-row castle-actions">';
-  for (const c of mine) {
-    if (String(c.memberId).startsWith('unit:')) {
-      const u = state.units.find((x) => 'unit:' + x.id === c.memberId);
-      html += '<button data-action="withdraw-unit" data-castle="' + fortress.id +
-        '" data-unit="' + c.memberId.slice(5) + '">' +
-        (u ? unitLabel(u) : c.name) + ' 철수 (' + fmt(c.troops) + '명)</button>';
-    }
-  }
-  for (const march of (state.war.marches || []).filter((m) => m.to === fortress.id)) {
-    const u = state.units.find((x) => x.id === march.unitId);
-    const remain = Math.max(0,
-      (march.arriveAtTick - state.war.tickCount) * TICK_SECONDS);
-    html += '<button data-action="withdraw-unit" data-castle="' + fortress.id +
-      '" data-unit="' + march.unitId + '">' +
-      (u ? unitLabel(u) : march.name) +
-      (march.kind === 'reinforce' ? ' 증원 회군' : ' 회군') +
-      ' (' + fmt(march.troops) + '명 · ' +
-      (march.phase === 'blocked' ? '길 끊김' : march.phase === 'rally-wait' ? '집결 대기' : '도착 ' + remain + '초') + ')</button>';
-  }
   if (isEnemy && !isTarget) {
     const targetBlocked = pact
       ? '협정 상대는 타겟 지정 불가'
@@ -2902,6 +2954,7 @@ function sheetHtml() {
   else if (openSheet === 'castle') content = castleDetailHtml();
   else if (openSheet === 'bulk') content = bulkSheetHtml();
   else if (openSheet === 'shop') content = shopSheetHtml(state, Date.now());
+  else if (openSheet === 'event') content = weeklyEventSheetHtml();
   return '<div class="sheet-overlay" data-action="close-sheet">' +
     '<div class="sheet" role="dialog">' +
     '<button class="sheet-close" data-action="close-sheet" data-close="1" aria-label="닫기">✕ 닫기</button>' +
@@ -3077,7 +3130,7 @@ function mapHtml() {
   const battles = data.fortresses.filter(
     (f) => castleTotals(state.war.castles[f.id]).attack > 0).length;
   const zoomBtnLabel = mapZoomLevel === 1
-    ? '🔍 150%' : mapZoomLevel === 2 ? '🔍 190%' : '🗺 전체';
+    ? '🔍 기본 350%' : mapZoomLevel === 2 ? '🔍 500%' : '🔍 기본 350%로';
   return (
     offlineCardHtml() +
     '<section class="card map-card' + (mapFocus ? ' map-focus' : '') + '">' +
@@ -3086,26 +3139,29 @@ function mapHtml() {
     '/' + data.fortresses.length + '성 · ⚔' + battles + '</span>' +
     '<div class="map-head-actions">' +
     '<button class="zoom-btn" data-action="toggle-zoom" aria-label="' +
-    (mapZoomLevel === 0 ? '지도 150%로 확대'
-      : mapZoomLevel === 1 ? '지도 190%로 더 확대' : '지도 전체 보기로 축소') + '">' +
+    (mapZoomLevel === 0 ? '지도 기본 350%로 확대'
+      : mapZoomLevel === 1 ? '지도 500%로 더 확대' : '지도 기본 350%로 축소') + '">' +
     zoomBtnLabel +
     '</button>' +
+    '<button class="zoom-btn whole-map-btn' + (mapZoomLevel === 0 ? ' selected' : '') +
+    '" data-action="zoom-whole" aria-label="전체 맵 보기">🗺 전체 맵</button>' +
+    (state.uxProgress && state.uxProgress.dispatched
+      ? weeklyEventButtonHtml() : '') +
     '<button class="zoom-btn focus-btn" data-action="toggle-map-focus">' +
     (mapFocus ? '접기 해제' : '지도 크게') + '</button></div></div>' +
     '<div class="map-legend">' + legend + '</div>' +
-    // 첫 파견 전에는 주간 이벤트 띠를 숨겨 핵심 동선에 집중하게 한다.
-    (state.uxProgress && state.uxProgress.dispatched
-      ? weeklyEventStripHtml() : '') +
     '<div class="map-wrap' +
-    (mapZoomLevel > 0 ? ' zoomed zoom-' + (mapZoomLevel === 1 ? '150' : '190') : '') +
+    (mapZoomLevel > 0 ? ' zoomed zoom-' + (mapZoomLevel === 1 ? '350' : '500') : '') +
     '"><div class="map-inner">' +
     mapEdgesSvg() + data.fortresses.map(castleNodeHtml).join('') + marchOverlayHtml() +
     '</div></div></section>' +
     endgameCardHtml() +
     diplomacyOfferBannerHtml(state, Date.now()) +
     guideCardHtml() +
-    (mapFocus ? '' : quickActionsHtml() + unitBarHtml()) +
-    castlePanelHtml()
+    // 파견·철수가 있는 성 패널을 지도 바로 아래에 둔다. 징병·부대 편성은
+    // 그 아래에서 이어지며, 흐름 안내는 빠른 징병 카드 맨 위에 있다.
+    castlePanelHtml() +
+    (mapFocus ? '' : quickActionsHtml() + unitBarHtml())
   );
 }
 
@@ -3313,7 +3369,26 @@ function trainHtml() {
       '<span class="btn-sub">' + (isCharacter ? '군주 Lv.' + r.level
         : key === 'main' ? '주장수' : '장수단') + '</span></button>';
   }).join('');
-  let html = '<section class="card"><h2>' +
+  let html = '';
+  if (training) {
+    const trainRecord = findGeneralRecord(state, training.generalId || 'main');
+    const remain = Math.max(0, Math.ceil((training.endsAt - Date.now()) / 1000));
+    const doneAt = new Date(training.endsAt);
+    const hh = String(doneAt.getHours()).padStart(2, '0');
+    const mm = String(doneAt.getMinutes()).padStart(2, '0');
+    const ss = String(doneAt.getSeconds()).padStart(2, '0');
+    html += '<section class="card training-now-card" role="status">' +
+      '<strong>🏋 수련 중: ' +
+      escapeHtml(generalName(training.generalId || 'main', trainRecord || record)) +
+      ' · ' + STAT_NAMES[training.stat] + '</strong>' +
+      '<span>남은 시간 <span id="train-remain">' + remain + '</span>초 · 완료 예정 ' +
+      hh + ':' + mm + ':' + ss +
+      (training.queue > 0
+        ? ' · 연속 수련 예약 ' + training.queue + '회 남음' : '') +
+      '</span><span class="muted">수련이 끝나야 다음 수련을 예약할 수 있습니다.</span>' +
+      '</section>';
+  }
+  html += '<section class="card"><h2>' +
     escapeHtml(generalName(trainGeneralKey, record)) + ' 수련</h2>' +
     '<div class="general-chips">' + chips + '</div>' +
     '<p class="muted">※ 실패 없음. 숙련도 100%에서 확정 +1. ' +
@@ -3324,24 +3399,8 @@ function trainHtml() {
       : '장수 통솔이 오르면 그 부대 파견 버프도 커진다.') + '</p>' +
     (state.character ? ''
       : '<button class="sheet-link" data-action="open-character-create">' +
-        '👑 군주 만들어서 수련시키기</button>');
-  if (training) {
-    const trainRecord = findGeneralRecord(state, training.generalId || 'main');
-    const remain = Math.max(0, Math.ceil((training.endsAt - Date.now()) / 1000));
-    const doneAt = new Date(training.endsAt);
-    const hh = String(doneAt.getHours()).padStart(2, '0');
-    const mm = String(doneAt.getMinutes()).padStart(2, '0');
-    const ss = String(doneAt.getSeconds()).padStart(2, '0');
-    html += '<p class="training-now">' +
-      escapeHtml(generalName(training.generalId || 'main', trainRecord || record)) +
-      ' ' + STAT_NAMES[training.stat] +
-      ' 수련 중… 남은 시간 <span id="train-remain">' + remain + '</span>초' +
-      ' (완료 예정 ' + hh + ':' + mm + ':' + ss + ')' +
-      (training.queue > 0
-        ? ' · 연속 수련 예약 ' + training.queue + '회 남음' : '') +
-      '</p>';
-  }
-  html += '</section>';
+        '👑 군주 만들어서 수련시키기</button>') +
+    '</section>';
   for (const stat of ['force', 'wits', 'leadership']) {
     const proficiency = record.proficiency[stat];
     const statCap = trainGeneralKey === CHARACTER_KEY ? CHARACTER_STAT_CAP : 120;
@@ -3368,9 +3427,12 @@ function trainHtml() {
         stat + '" data-count="' + count + '"' +
         (disabled ? ' disabled' : '') + '>' + label + '</button>';
     };
+    const isTrainingThis = Boolean(training) &&
+      (training.generalId || 'main') === trainGeneralKey && training.stat === stat;
     html +=
-      '<section class="card">' +
-      '<div class="card-head"><h2>' + STAT_NAMES[stat] + ' ' + stats[stat] + '</h2>' +
+      '<section class="card' + (isTrainingThis ? ' training-active-card' : '') + '">' +
+      '<div class="card-head"><h2>' + STAT_NAMES[stat] + ' ' + stats[stat] +
+      (isTrainingThis ? ' · 🏋 수련 중' : '') + '</h2>' +
       '<span class="muted">숙련도 ' + proficiency + '%</span></div>' +
       '<div class="gauge"><div class="gauge-fill" style="width:' + proficiency + '%"></div></div>' +
       '<div class="train-actions">' + trainButton(1) + trainButton(4) +
@@ -3774,9 +3836,6 @@ function generalHtml() {
     const cost = recruitCostFor(state, g);
     const lackGold = cost.gold - state.gold;
     const lackFame = cost.fame - state.fame;
-    const maxStars = actualRecord && generalStars(actualRecord) >= GENERAL_MAX_STARS;
-    const startDuplicate = copies > 0 && g.unlock === 'start';
-    const disabled = lackGold > 0 || lackFame > 0 || maxStars || startDuplicate;
     const accountRecord = accountGeneralRecord(state, g.id);
     const copies = ownsGeneral(state, g.id)
       ? generalCopies(state, g.id)
@@ -3785,6 +3844,9 @@ function generalHtml() {
     const actualRecord = ownsGeneral(state, g.id)
       ? findGeneralRecord(state, state.general.id === g.id ? 'main' : g.id)
       : accountRecord;
+    const maxStars = actualRecord && generalStars(actualRecord) >= GENERAL_MAX_STARS;
+    const startDuplicate = copies > 0 && g.unlock === 'start';
+    const disabled = lackGold > 0 || lackFame > 0 || maxStars || startDuplicate;
     const actualStats = actualRecord
       ? generalEffectiveStats(state, ownsGeneral(state, g.id)
           ? (state.general.id === g.id ? 'main' : g.id) : 'account:' + g.id)
@@ -4119,7 +4181,7 @@ function helpHtml() {
     '내 성 성벽은 최대 5단계까지 금으로 올릴 수 있다. 단계마다 받는 피해 -4%·수비대 상한 +12%, 점령당하면 절반으로 깎인다.',
   ]) + topic('🕊 외교와 전술', [
     '외교 사신은 6분 간격으로 휴전·동맹 제안을 가져온다. 협정 상대 성을 공격하면 배신으로 처리된다.',
-    '야습·기습은 교전 중일 때만 발동하는 쿨다운 전술 행동이다.',
+    '야습은 공격 전용(군량 160, 적 수비 즉시 타격 6%/발각 2%), 기습 매복은 수비 전용(금·군량 각 120, 30초 수비 전투력 +15%)이다. 둘은 성별 쿨다운 2분을 공유하고 협정 세력은 대상에서 제외된다.',
   ]) + topic('👑 천하통일', [
     '35성부터 다른 세력이 30분 연합 견제를 건다.',
     '43성을 모두 차지하면 통일 연출·보상·기록 보관 뒤 계속 통치, 새 판, 도전 단계 조정 재도전 중 고를 수 있다.',
@@ -4523,6 +4585,14 @@ export function render() {
   const viewKey = 'tab:' + currentTab;
   const sameView = viewKey === lastViewKey;
   const savedScroll = sameView ? captureScroll() : null;
+  // 화면 HTML을 먼저 만든다. 생성 중 예외가 나도 탭 표시만 바뀌고
+  // 내용은 옛 화면으로 남는 어긋남이 생기지 않는다.
+  const screenHtml = currentTab === 'map' ? mapHtml()
+    : currentTab === 'home' ? homeHtml()
+    : currentTab === 'train' ? trainHtml()
+    : currentTab === 'more' ? moreHtml()
+    : generalHtml();
+  const sheetContentHtml = sheetHtml();
   for (const btn of document.querySelectorAll('#tabbar button')) {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
     if (btn.dataset.tab === 'map') {
@@ -4543,14 +4613,10 @@ export function render() {
     }
   }
   const screen = el('screen');
-  if (currentTab === 'map') screen.innerHTML = mapHtml();
-  else if (currentTab === 'home') screen.innerHTML = homeHtml();
-  else if (currentTab === 'train') screen.innerHTML = trainHtml();
-  else if (currentTab === 'more') screen.innerHTML = moreHtml();
-  else screen.innerHTML = generalHtml();
+  screen.innerHTML = screenHtml;
   // 시트는 탭 밖(#sheet-root)에 그려 어느 탭에서든 헤더 버튼으로 열 수 있게 한다.
   const sheetRoot = el('sheet-root');
-  if (sheetRoot) sheetRoot.innerHTML = sheetHtml();
+  if (sheetRoot) sheetRoot.innerHTML = sheetContentHtml;
   // 같은 화면을 다시 그릴 때는 스크롤 위치를 지키고, 화면이 바뀔 때만 맨 위로 올린다.
   if (pendingScrollSelector) {
     const targetEl = document.querySelector(pendingScrollSelector);
@@ -4598,6 +4664,9 @@ function onAction(action, target) {
     openSheet = null;
     // 확대 중에는 고른 성이 가운데로 오게 지도를 옮긴다.
     if (mapZoomLevel > 0) centerMapOnNextRender = true;
+    render();
+  } else if (action === 'toggle-recruit-cities') {
+    recruitCitiesOpen = !recruitCitiesOpen;
     render();
   } else if (action === 'select-recommended') {
     const targetId = recommendedTargetId();
@@ -4921,7 +4990,7 @@ function onAction(action, target) {
     }
     render();
   } else if (action === 'toggle-zoom') {
-    // 전체 보기 → 150% → 190% → 전체 보기 순환.
+    // 기본 350% ↔ 500%만 오간다. 전체 맵은 별도 버튼이다.
     // 처음 확대할 때는 선택 성을 가운데로, 단계 전환 때는 보던 중심을 유지한다.
     if (mapZoomLevel === 0) {
       mapZoomLevel = 1;
@@ -4930,10 +4999,14 @@ function onAction(action, target) {
       pendingMapAnchor = captureMapAnchor();
       mapZoomLevel = 2;
     } else {
-      mapZoomLevel = 0;
-      pendingMapAnchor = null;
-      centerMapOnNextRender = false;
+      pendingMapAnchor = captureMapAnchor();
+      mapZoomLevel = 1;
     }
+    render();
+  } else if (action === 'zoom-whole') {
+    mapZoomLevel = 0;
+    pendingMapAnchor = null;
+    centerMapOnNextRender = false;
     render();
   } else if (action === 'log-view') {
     logView = target.dataset.view;
@@ -5335,7 +5408,16 @@ function onAction(action, target) {
     const stat = target.dataset.stat;
     const count = Math.max(1, Math.min(4,
       Math.floor(Number(target.dataset.count) || 1)));
-    if (state.training) { showBanner('이미 수련 중이다.'); return; }
+    if (state.training) {
+      const busyRecord = findGeneralRecord(state, state.training.generalId || 'main');
+      const remain = Math.max(0,
+        Math.ceil((state.training.endsAt - Date.now()) / 1000));
+      showBanner(generalName(state.training.generalId || 'main', busyRecord) +
+        ' ' + STAT_NAMES[state.training.stat] + ' 수련 중 · ' + remain +
+        '초 뒤 완료. 끝나면 예약할 수 있다.');
+      render();
+      return;
+    }
     const trainRecord = findGeneralRecord(state, trainGeneralKey);
     if (trainGeneralKey === CHARACTER_KEY && trainRecord &&
         trainRecord.stats[stat] >= CHARACTER_STAT_CAP) {

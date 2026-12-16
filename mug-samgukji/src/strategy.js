@@ -453,13 +453,21 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     return { ok: false, error: '전술 재사용까지 ' + (cd * 5) + '초 남았다.' };
   }
   const tick = state.war.tickCount || 0;
+  // 전술 개념 분리: 야습은 공격 중일 때 적을 즉시 치는 행동,
+  // 기습 매복은 수비 중일 때 성문 앞에 매복해 전투력을 올리는 행동이다.
+  // 쿨다운은 성별 공유(2분)라 둘을 번갈아 연달아 쓸 수 없다.
   if (kind === 'night-raid') {
+    if (!attacking) {
+      return { ok: false, error: '야습은 내 부대가 이 성을 공격 중일 때만 쓸 수 있다. 수비 중에는 기습 매복을 쓰자.' };
+    }
     if (state.grain < NIGHT_RAID_GRAIN) {
       return { ok: false, error: '군량이 ' + Math.ceil(NIGHT_RAID_GRAIN - state.grain) + ' 부족하다.' };
     }
-    const enemyTargets = attacking ? castle.defenders : castle.attackers;
+    // 협정 세력 부대는 야습 대상에서 제외한다(동맹을 치는 우회 차단).
+    const enemyTargets = castle.defenders.filter((c) =>
+      !activePactWith(state, c.faction));
     const enemyTroops = enemyTargets.reduce((s, c) => s + c.troops, 0) +
-      (attacking ? castle.garrison : 0);
+      castle.garrison;
     if (enemyTroops <= 0) {
       return { ok: false, error: '야습할 적 병력이 없다.' };
     }
@@ -469,7 +477,7 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     const success = roll >= 0.2;
     const ratio = success ? 0.06 : 0.02; // 진형·태세 보정과 겹쳐도 한 번에 무너지지 않게 조정
     let inflicted = 0;
-    if (attacking && castle.garrison > 0) {
+    if (castle.garrison > 0) {
       const loss = Math.min(castle.garrison, Math.max(10, Math.round(castle.garrison * ratio)));
       castle.garrison -= loss;
       inflicted += loss;
@@ -480,10 +488,9 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
       c.troops -= loss;
       inflicted += loss;
     }
-    if (attacking) castle.defenders = castle.defenders.filter((c) => c.troops > 0);
-    else castle.attackers = castle.attackers.filter((c) => c.troops > 0);
+    castle.defenders = castle.defenders.filter((c) => c.troops > 0);
     if (inflicted > 0) recordMetaEvent(state, 'kills', inflicted);
-    const defenseCleared = !attacking && castle.attackers.length === 0;
+    const defenseCleared = false;
     if (defenseCleared) recordMission(state, 'defend');
     const text = success
       ? '🌙 ' + fortress.name + ' 야습 성공! 적 병력 ' + inflicted + '명에 타격을 줬다.'
@@ -494,12 +501,16 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     };
   }
   if (kind === 'ambush') {
-    // 기습은 교전 중일 때만: 적 없는 내 성에서 자원·쿨다운을 태우지 않는다.
-    const enemyTargets = attacking ? castle.defenders : castle.attackers;
-    const enemyTroops = enemyTargets.reduce((s, c) => s + c.troops, 0) +
-      (attacking ? castle.garrison : 0);
+    // 기습 매복은 수비 전용: 내 성을 지키는 부대가 성문 앞에 매복한다.
+    // 공격 중이거나 적이 없으면 자원·쿨다운을 태우지 않는다.
+    if (!defending) {
+      return { ok: false, error: '기습 매복은 내 부대가 이 성을 수비 중일 때만 쓸 수 있다. 공격 중에는 야습을 쓰자.' };
+    }
+    const enemyTroops = castle.attackers
+      .filter((c) => !activePactWith(state, c.faction))
+      .reduce((sum, c) => sum + c.troops, 0);
     if (enemyTroops <= 0) {
-      return { ok: false, error: '기습할 적 병력이 없다. 교전 중일 때만 쓸 수 있다.' };
+      return { ok: false, error: '매복할 적 공격군이 없다. 적이 성문 앞에 왔을 때 쓸 수 있다.' };
     }
     if (state.gold < AMBUSH_GOLD) {
       return { ok: false, error: '금이 ' + Math.ceil(AMBUSH_GOLD - state.gold) + ' 부족하다.' };
@@ -512,7 +523,7 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     state.war.tactics.cooldowns[castleId] = tick + TACTIC_COOLDOWN_TICKS;
     state.war.tactics.ambushBuffs[castleId] = tick + AMBUSH_DURATION_TICKS;
     const text = '⚡ ' + fortress.name + directionParticle(fortress.name) +
-      ' 기습 매복을 펼쳤다! 30초간 내 부대 전투력 +15%.';
+      ' 성문 앞에 기습 매복을 펼쳤다! 30초간 수비 부대 전투력 +15%.';
     return { ok: true, kind: 'ambush', untilTick: tick + AMBUSH_DURATION_TICKS, text };
   }
   return { ok: false, error: '알 수 없는 전술이다.' };

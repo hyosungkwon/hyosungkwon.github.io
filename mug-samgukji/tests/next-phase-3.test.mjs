@@ -170,9 +170,10 @@ check('콘텐츠·UI: 토벌 8종, 업적 36종, 일괄·연속 문구와 캐시
   }
   assert.ok(css.includes('.train-actions'));
   assert.ok(css.includes('.facility-bulk-btn'));
-  assert.ok(index.includes('styles.css?v=37'));
-  assert.ok(index.includes('src/main.js?v=37'));
-  assert.ok(sw.includes("mug-samgukji-v37"));
+  const cacheVersion = index.match(/styles\.css\?v=(\d+)/)[1];
+  assert.ok(Number(cacheVersion) >= 37);
+  assert.ok(index.includes('src/main.js?v=' + cacheVersion));
+  assert.ok(sw.includes('mug-samgukji-v' + cacheVersion));
 });
 
 console.log('next-phase-3: ' + passed + ' checks passed');

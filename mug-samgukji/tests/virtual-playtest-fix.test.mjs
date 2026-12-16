@@ -121,7 +121,7 @@ check('기습은 교전 중일 때만 발동하고 자원을 소모하지 않는
   });
   const blocked = executeBattleTactic(state, data, home, 'ambush');
   assert.equal(blocked.ok, false);
-  assert.match(blocked.error, /교전 중/);
+  assert.match(blocked.error, /매복할 적 공격군/);
   assert.equal(state.gold, 2000);
   assert.equal(state.grain, 2000);
   // 적이 오면 발동한다.

@@ -3165,6 +3165,16 @@ export function chooseEndgame(state, data, choice, now, options) {
 }
 
 
+// 협정 관계 판정: 외교 협정은 플레이어와 AI 세력 사이에만 있다.
+// 동맹/휴전 상대는 내 성을 공격하지 않고 수성에 합류하며,
+// 점령 뒤에도 협정 상대끼리는 같은 성에서 계속 싸우지 않는다.
+function pactBetween(state, a, b) {
+  if (a === b) return true;
+  if (a === state.playerFaction) return Boolean(activePactWith(state, b));
+  if (b === state.playerFaction) return Boolean(activePactWith(state, a));
+  return false;
+}
+
 function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
   const byFaction = {};
   for (const c of castle.attackers) {
@@ -3189,10 +3199,21 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
   castle.protectedUntilTick = state.war.tickCount + 120;
   const remainingAttackers = [];
   for (const c of castle.attackers) {
-    if (c.faction === winner) castle.defenders.push(c);
-    else remainingAttackers.push(c);
+    // 승자와 협정 관계인 공격군은 점령 직후 수성 측으로 합류한다.
+    // 다자 전투에서 동맹끼리 성을 두고 계속 싸우는 일을 막는다.
+    if (c.faction === winner || pactBetween(state, winner, c.faction)) {
+      castle.defenders.push(c);
+    } else remainingAttackers.push(c);
   }
   castle.attackers = remainingAttackers;
+  // 옛 소유자 편에서 지키던 협정 세력 부대는 승자와 싸우지 않고 물러난다.
+  castle.defenders = castle.defenders.filter((c) => {
+    if (c.faction === winner || !pactBetween(state, winner, c.faction)) return true;
+    if (state.war.members[c.memberId]) {
+      state.war.members[c.memberId].pool += c.troops;
+    }
+    return false;
+  });
   const playerPresent = castle.defenders.some(isPlayerContingent);
   if (winner === state.playerFaction) {
     for (const c of castle.defenders) {
@@ -3384,6 +3405,27 @@ export function rulerPowerMultiplierFor(state, contingent) {
 }
 
 function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
+  // 협정 세력이 내 성 공격군에 섞여 있으면 수성 합류로 돌리고,
+  // 내가 공격하는 성을 협정 세력이 지키고 있으면 물러나게 한다.
+  // (협정 체결·점령·도착 경로가 어긋나도 동맹끼리 피해를 주고받지 않는다.)
+  if (castle.owner === state.playerFaction) {
+    const allies = castle.attackers.filter((c) =>
+      pactBetween(state, castle.owner, c.faction));
+    if (allies.length > 0) {
+      castle.attackers = castle.attackers.filter((c) => !allies.includes(c));
+      castle.defenders.push(...allies);
+    }
+  } else if (castle.attackers.some(isPlayerContingent)) {
+    // 협정 상대 성을 공격 중이면 배신 경로에서 협정이 먼저 파기되므로
+    // 여기서는 수비 측 협정 부대만 정리한다.
+    castle.defenders = castle.defenders.filter((c) => {
+      if (!activePactWith(state, c.faction)) return true;
+      if (state.war.members[c.memberId]) {
+        state.war.members[c.memberId].pool += c.troops;
+      }
+      return false;
+    });
+  }
   const totals = castleTotals(castle);
   if (totals.attack <= 0) {
     const eventHere = state.war.event && !state.war.event.completed &&
@@ -3971,7 +4013,8 @@ function processMarchList(state, data, events, quiet, listName) {
     if (march.phase === 'march' && march.leg === 2 && tick >= march.arriveAtTick) {
       const castle = state.war.castles[march.to];
       const fortress = fortressOf(march.to);
-      const defending = castle.owner === march.faction;
+      const defending = castle.owner === march.faction ||
+        pactBetween(state, castle.owner, march.faction);
       const isReinforce = march.kind === 'reinforce';
       // 도착 시 편성 목표·부대 상한을 넘는 만큼은 합류하지 않고 예비 병력으로
       // 돌아간다(행군 중 편성을 낮췄거나 옛 세이브 병력이 많을 때의 안전장치).

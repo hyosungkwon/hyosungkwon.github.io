@@ -2783,3 +2783,96 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
   pointer-events: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
 }
+
+/* 2026-12-17 실기기 피드백: 철수 상시 표시·지도 기본 350%·이벤트 정리·수련 표시 */
+.unit-chip-side { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.unit-chip-side .unit-chip-locate { flex: 1 1 auto; }
+.withdraw-unit-btn {
+  min-height: 44px; padding: 5px 8px; font-weight: bold; word-break: keep-all;
+  border-color: rgba(255, 157, 133, 0.65);
+}
+.withdraw-unit-btn .btn-sub { display: block; font-size: 10px; font-weight: normal; }
+.withdraw-unit-btn.compact { min-width: 58px; min-height: 40px; font-size: 13px; }
+.withdraw-unit-btn:disabled { opacity: 0.45; }
+.withdraw-row {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 6px; margin-top: 6px;
+}
+.flow-steps {
+  margin: 5px 0; padding: 6px 8px; font-size: 12px; line-height: 1.4;
+  color: #fff3c4; background: rgba(224, 164, 88, 0.14);
+  border: 1px solid rgba(224, 164, 88, 0.4); border-radius: 8px;
+  word-break: keep-all;
+}
+.training-now-card {
+  display: flex; flex-direction: column; gap: 3px;
+  border-color: var(--accent-2);
+  background: linear-gradient(90deg, rgba(224, 164, 88, 0.22), rgba(122, 74, 142, 0.18));
+}
+.training-now-card strong { font-size: 16px; color: #fff3c4; }
+.training-active-card { border-color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent-2); }
+.train-btn:disabled { opacity: 0.45; filter: grayscale(0.4); }
+/* 지도 기본 확대 350%: 인근 성 이름·행군 라벨이 겹치지 않는 크기.
+   전체 맵은 별도 버튼(zoom-whole)으로만 들어간다. */
+.map-wrap.zoom-350 .map-inner { width: 350%; }
+.map-wrap.zoom-500 .map-inner { width: 500%; }
+.map-wrap.zoom-350 .castle-node,
+.map-wrap.zoom-500 .castle-node { width: 46px; height: 46px; min-height: 46px; }
+.map-wrap.zoom-350 .castle-flag,
+.map-wrap.zoom-500 .castle-flag { width: 24px; height: 24px; font-size: 13px; }
+.map-wrap.zoom-350 .castle-name,
+.map-wrap.zoom-500 .castle-name { font-size: 12px; }
+.map-head-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.whole-map-btn.selected, .event-open-btn.completed { opacity: 0.75; }
+.event-open-btn { border-color: rgba(255, 217, 119, 0.72); }
+.event-open-btn .btn-sub { display: block; font-size: 10px; }
+.event-sheet-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px; margin: 8px 0;
+}
+.event-sheet-grid span {
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2); font-size: 12px; color: var(--muted);
+}
+.event-sheet-grid strong { display: block; font-size: 15px; color: var(--text); }
+
+/* 성 패널 정보 위계: 핵심(파견·철수·예상 전투력) 먼저, 나머지는 접기 */
+.castle-more { margin-top: 6px; border-top: 1px dashed var(--line); padding-top: 4px; }
+.castle-more summary {
+  min-height: 38px; padding: 8px 4px; cursor: pointer;
+  font-size: 13px; font-weight: bold; color: var(--accent-2);
+}
+.tactics-note { margin: 4px 0 0; font-size: 11px; color: var(--muted); word-break: keep-all; }
+
+/* PC 넓은 화면: 모바일 세로 기준은 유지하고, 넓으면 지도와 패널을 나란히 */
+@media (min-width: 900px) {
+  #app { max-width: 1240px; }
+  #screen { padding: 12px 16px 96px; }
+  body.map-mode #screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(360px, 0.95fr);
+    gap: 10px;
+    align-items: start;
+    overflow-y: auto;
+  }
+  body.map-mode .map-card {
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    position: sticky;
+    top: 0;
+  }
+  body.map-mode .map-wrap,
+  body.map-mode .map-card.map-focus .map-wrap { min-height: 560px; }
+  body.map-mode .castle-panel,
+  body.map-mode .quick-actions,
+  body.map-mode .unit-bar,
+  body.map-mode .guide-card,
+  body.map-mode .offline-card,
+  body.map-mode .endgame-card { grid-column: 2; }
+  body:not(.map-mode) #screen { max-width: 980px; margin: 0 auto; width: 100%; }
+  .general-chips { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #tabbar { max-width: 720px; margin: 0 auto; }
+}
+@media (min-width: 900px) and (max-height: 820px) {
+  body.map-mode .map-wrap { min-height: 460px; }
+}
