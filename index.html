@@ -293,6 +293,19 @@
   .foot-meta a{color:var(--primary);text-decoration:none}
   .foot-meta a:hover{text-decoration:underline}
 
+  /* ── 뒤로가기 이탈 방지 토스트 ── */
+  .back-toast{
+    position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);z-index:60;
+    transform:translateX(-50%) translateY(8px);
+    padding:10px 18px;border-radius:var(--pill);
+    background:rgba(29,29,31,.92);color:#ffffff;
+    font-size:14px;font-weight:500;line-height:1.3;letter-spacing:-.016em;
+    white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;
+    pointer-events:none;opacity:0;
+    transition:opacity .18s ease,transform .18s ease;
+  }
+  .back-toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}
+
   @media (min-width:1069px){
     h1{font-size:40px;letter-spacing:0}
   }
@@ -447,6 +460,8 @@
 
 </div>
 
+<div id="backToast" class="back-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
 <script>
 (function () {
   var PIN_KEY = 'portal.pins.v2';
@@ -554,22 +569,24 @@
       filter = (f === 'pin' && filter === 'pin') ? 'all' : f;
       setActive(filterBtns.filter(function (b) { return b.getAttribute('data-filter') === filter; })[0]);
       render(true);
+      syncBackHistory();
     });
   });
 
-  input.addEventListener('input', function () { render(false); });
-  input.addEventListener('search', function () { render(false); });
+  input.addEventListener('input', function () { render(false); syncBackHistory(); });
+  input.addEventListener('search', function () { render(false); syncBackHistory(); });
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { input.value = ''; render(false); input.blur(); }
+    if (e.key === 'Escape') { input.value = ''; render(false); input.blur(); disarmExit(); }
   });
   clearBtn.addEventListener('click', function () {
-    input.value = ''; render(false); input.focus();
+    input.value = ''; render(false); input.focus(); disarmExit();
   });
   resetBtn.addEventListener('click', function () {
     input.value = '';
     filter = 'all';
     setActive(filterBtns.filter(function (b) { return b.getAttribute('data-filter') === 'all'; })[0]);
     render(true);
+    disarmExit();
   });
 
   /* "/" 로 검색창 포커스 */
@@ -601,9 +618,112 @@
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', countOverflow);
 
+  /* ── 모바일 뒤로가기(popstate) 가드 ── */
+  var backToastEl = document.getElementById('backToast');
+  var BACK_DEBOUNCE_MS = 250;
+  var EXIT_WINDOW_MS = 2000;
+  var exitArmed = false;
+  var exitArmedAt = 0;
+  var exitTimer = null;
+  var lastBackActionAt = 0;
+  var exiting = false;
+
+  function pushHistoryLayer(layer) {
+    try {
+      history.pushState({ __backGuard: true, __layer: layer }, '', location.href);
+    } catch (e) {}
+  }
+  function replaceHistoryLayer(layer) {
+    try {
+      history.replaceState({ __backGuard: true, __layer: layer }, '', location.href);
+    } catch (e) {}
+  }
+  function isBaseState() {
+    return input.value === '' && filter === 'all';
+  }
+  function showBackToast(msg) {
+    if (!backToastEl) return;
+    backToastEl.textContent = msg;
+    backToastEl.classList.add('is-show');
+  }
+  function hideBackToast() {
+    if (!backToastEl) return;
+    backToastEl.classList.remove('is-show');
+  }
+  function disarmExit() {
+    exitArmed = false;
+    exitArmedAt = 0;
+    if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
+    hideBackToast();
+  }
+  function syncBackHistory() {
+    disarmExit();
+    if (!isBaseState()) {
+      var st = history.state;
+      if (!st || !st.__backGuard) pushHistoryLayer('guard');
+      if (!history.state || history.state.__layer !== 'sub') pushHistoryLayer('sub');
+    }
+  }
+  function initBackGuard() {
+    if (history.state && history.state.__backGuard) {
+      replaceHistoryLayer('guard');
+    } else {
+      pushHistoryLayer('guard');
+    }
+    window.addEventListener('popstate', function (e) {
+      if (exiting) return;
+      var now = Date.now();
+      var hasQuery = input.value !== '';
+      var hasFilter = filter !== 'all';
+      var st = e.state;
+      var hasGuard = Boolean(st && st.__backGuard);
+
+      if (hasQuery || hasFilter) {
+        disarmExit();
+        if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
+          if (!hasGuard) pushHistoryLayer('guard');
+          if (!st || st.__layer !== 'sub') pushHistoryLayer('sub');
+          return;
+        }
+        lastBackActionAt = now;
+        if (hasQuery) {
+          input.value = '';
+          if (document.activeElement === input) input.blur();
+          render(false);
+        } else {
+          filter = 'all';
+          setActive(filterBtns.filter(function (b) { return b.getAttribute('data-filter') === 'all'; })[0]);
+          render(true);
+        }
+        if (!hasGuard) pushHistoryLayer('guard');
+        if (!isBaseState()) pushHistoryLayer('sub');
+        return;
+      }
+
+      if (exitArmed && (now - exitArmedAt <= EXIT_WINDOW_MS)) {
+        disarmExit();
+        exiting = true;
+        if (hasGuard) history.go(-2);
+        else history.back();
+        return;
+      }
+      if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
+        if (!hasGuard) pushHistoryLayer('guard');
+        return;
+      }
+      exitArmed = true;
+      exitArmedAt = now;
+      showBackToast('한 번 더 누르면 나갑니다');
+      if (exitTimer) clearTimeout(exitTimer);
+      exitTimer = setTimeout(disarmExit, EXIT_WINDOW_MS);
+      if (!hasGuard) pushHistoryLayer('guard');
+    });
+  }
+
   document.getElementById('year').textContent = new Date().getFullYear();
   render(false);
   onScroll();
+  initBackGuard();
 })();
 </script>
 </body>
