@@ -67,15 +67,16 @@ export function difficultyProfile(state) {
     season,
     challengeLevel,
     // 도전 단계는 계정 성장(군주·도감·장비)을 들고 오는 2회차용이라
-    // 단계당 적 전투력 +9%·회복 +10%로 강하게 잡는다(5단계 +45%/+50%).
-    aiPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.015 +
-      challengeLevel * 0.09,
-    aiRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
-      challengeLevel * 0.10,
-    garrisonPowerMultiplier: 1 + rank * 0.02 + seasonStep * 0.02 +
-      challengeLevel * 0.09,
-    garrisonRegenMultiplier: 1 + rank * 0.03 + seasonStep * 0.02 +
-      challengeLevel * 0.10,
+    // 단계당 적 전투력 +9%로 강하게 잡되, 회복은 +8%로 낮춰 눈덩이를 줄인다.
+    // 관직·시즌·도전이 겹쳐도 전투력 배율은 1.60, 회복은 1.65를 넘지 않는다.
+    aiPowerMultiplier: Math.min(1.6, 1 + rank * 0.02 + seasonStep * 0.015 +
+      challengeLevel * 0.09),
+    aiRegenMultiplier: Math.min(1.65, 1 + rank * 0.03 + seasonStep * 0.02 +
+      challengeLevel * 0.08),
+    garrisonPowerMultiplier: Math.min(1.6, 1 + rank * 0.02 + seasonStep * 0.02 +
+      challengeLevel * 0.09),
+    garrisonRegenMultiplier: Math.min(1.65, 1 + rank * 0.03 + seasonStep * 0.02 +
+      challengeLevel * 0.08),
     warRewardMultiplier: 1 + challengeLevel * 0.10,
   };
 }
@@ -110,6 +111,12 @@ export const WEEKLY_EVENTS = [
     troopType: 'strategist', baseTroops: 820,
     desc: '책사를 앞세운 반군 보급대가 산길을 따라 이동 중이다.',
     reward: { gold: 8200, grain: 3200, fame: 520 },
+  },
+  {
+    id: 'local-lords', name: '호족 연합 토벌', icon: '🏯',
+    troopType: 'infantry', baseTroops: 900,
+    desc: '성 밖 호족들이 연합해 세금을 가로채고 있다.',
+    reward: { gold: 8800, grain: 2800, fame: 560 },
   },
 ];
 

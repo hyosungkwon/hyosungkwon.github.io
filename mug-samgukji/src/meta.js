@@ -18,6 +18,7 @@ export const SEASON_GOALS = [
   { id: 'peakFame', name: '명성 보유 3,000 달성', goal: 3000, reward: { gold: 8000, fame: 500, gems: 8 } },
   { id: 'peakCastles', name: '보유 성 12곳 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500, gems: 10 } },
   { id: 'strategy', name: '전략 행동 15회', goal: 15, reward: { gold: 7000, grain: 2500, fame: 400, gems: 8 } },
+  { id: 'recruitGenerals', name: '장수 등용·재등용 3회', goal: 3, reward: { gold: 5000, fame: 300, gems: 5 } },
 ];
 // 목표를 전부 마치면 시즌 종료 정산 때 추가로 준다.
 export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000, gems: 25 };
@@ -55,6 +56,10 @@ export const ACHIEVEMENTS = [
   { id: 'check-1', name: '연합의 칼날', desc: '통일 직전 세력 견제 성공 1회', key: 'checkWins', goal: 1, reward: { gold: 15000, grain: 4000, fame: 800, gems: 20 } },
   { id: 'unify-2', name: '두 번의 천하', desc: '천하통일 2회 달성', key: 'unifications', goal: 2, reward: { gold: 60000, fame: 3000, gems: 80 } },
   { id: 'challenge-1', name: '더 높은 산', desc: '도전 단계 1 이상에서 천하통일', key: 'challengeClears', goal: 1, reward: { gold: 50000, fame: 2500, gems: 70 } },
+  { id: 'recruit-general-25', name: '인재의 바다', desc: '장수 등용·재등용 누적 25회', key: 'recruitGenerals', goal: 25, reward: { gold: 15000, fame: 600, gems: 20 } },
+  { id: 'event-10', name: '토벌의 명장', desc: '주간 이벤트 토벌 10회', key: 'eventWins', goal: 10, reward: { gold: 25000, fame: 1000, gems: 30 } },
+  { id: 'strategy-100', name: '천하의 기수', desc: '전략 행동 100회', key: 'strategyActions', goal: 100, reward: { gold: 30000, fame: 1200, gems: 35 } },
+  { id: 'unify-3', name: '세 번의 천하', desc: '천하통일 3회 달성', key: 'unifications', goal: 3, reward: { gold: 90000, fame: 4000, gems: 100 } },
 ];
 
 const STAT_KEYS = [
@@ -66,7 +71,7 @@ const STAT_KEYS = [
 ];
 const SEASON_PROGRESS_KEYS = [
   'captures', 'defenses', 'kills', 'dispatch', 'peakFame', 'peakCastles',
-  'strategy',
+  'strategy', 'recruitGenerals',
 ];
 
 // 행동 id → stats/season 키 매핑

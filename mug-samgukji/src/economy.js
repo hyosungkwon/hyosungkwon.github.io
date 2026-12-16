@@ -150,7 +150,7 @@ export function poolRegenPerMinute(fortress, multiplier) {
 // 보병 단가로 징병한 뒤 비싼 병종으로 공짜 전환하는 우회를 막는다.
 // 전환 비용은 편성 목표 병력 기준 단가 차액(관직 징병 할인 적용)이고,
 // 하향 전환은 환불 없이 재훈련 시간만 든다. 재훈련 중에는 파견할 수 없다.
-export function troopConversionPlan(state, unit, newType) {
+export function troopConversionPlan(state, unit, newType, capSize) {
   if (!unit || !RECRUIT_COST_BY_TROOP[newType]) {
     return { ok: false, error: '알 수 없는 병종이다.' };
   }
@@ -158,19 +158,22 @@ export function troopConversionPlan(state, unit, newType) {
     return { ok: false, error: '이미 그 병종이다.' };
   }
   const size = Math.max(100, Math.floor(unit.size || 300));
+  // 비용은 편성 목표가 아니라 부대 상한 기준이다. 목표를 100으로 줄여
+  // 싸게 전환한 뒤 다시 늘려 비싼 병종으로 대군을 보내는 우회를 막는다.
+  const costSize = Math.max(size, Math.floor(capSize || size));
   const discount = state && state.rank >= 7 ? 0.3
     : state && state.rank >= 5 ? 0.2
     : state && state.rank >= 1 ? 0.1 : 0; // RANKS recruitDiscount와 같은 값
-  const diff = recruitCostGold(size, newType) -
-    recruitCostGold(size, unit.troopType);
+  const diff = recruitCostGold(costSize, newType) -
+    recruitCostGold(costSize, unit.troopType);
   const cost = Math.max(0, Math.ceil(diff * (1 - discount)));
   // 재훈련: 100명당 2틱(10초), 최소 6틱·최대 36틱(3분).
   const retrainTicks = Math.max(6, Math.min(36, Math.round(size / 100) * 2));
-  return { ok: true, cost, retrainTicks, size };
+  return { ok: true, cost, retrainTicks, size, costSize };
 }
 
-export function convertUnitTroopType(state, unit, newType, tick) {
-  const plan = troopConversionPlan(state, unit, newType);
+export function convertUnitTroopType(state, unit, newType, tick, capSize) {
+  const plan = troopConversionPlan(state, unit, newType, capSize);
   if (!plan.ok) return plan;
   if (unit.retrainingUntilTick && (tick || 0) < unit.retrainingUntilTick) {
     return { ok: false, error: '재훈련 중이다. 끝나면 다시 바꿀 수 있다.' };
@@ -185,5 +188,5 @@ export function convertUnitTroopType(state, unit, newType, tick) {
   state.gold -= plan.cost;
   unit.troopType = newType;
   unit.retrainingUntilTick = (tick || 0) + plan.retrainTicks;
-  return { ok: true, cost: plan.cost, retrainTicks: plan.retrainTicks };
+  return { ok: true, cost: plan.cost, retrainTicks: plan.retrainTicks, costSize: plan.costSize };
 }

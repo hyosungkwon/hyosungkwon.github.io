@@ -218,13 +218,13 @@ check('징병 가격: 병종 전환 차액·재훈련·파견 차단으로 우�
   assert.equal(state.gold, gold2);
 });
 
-check('도전 단계 보정: 단계당 적 전투력 +9%·회복 +10%', () => {
+check('도전 단계 보정: 단계당 적 전투력 +9%·회복 +8%', () => {
   const state = createNewState(data, NOW, 'wu');
   state.campaign.challengeLevel = 5;
   const profile = difficultyProfile(state);
   assert.ok(Math.abs(profile.aiPowerMultiplier - 1.45) < 1e-9);
   assert.ok(Math.abs(profile.garrisonPowerMultiplier - 1.45) < 1e-9);
-  assert.ok(Math.abs(profile.aiRegenMultiplier - 1.5) < 1e-9);
+  assert.ok(Math.abs(profile.aiRegenMultiplier - 1.4) < 1e-9);
   assert.ok(Math.abs(profile.warRewardMultiplier - 1.5) < 1e-9);
 });
 

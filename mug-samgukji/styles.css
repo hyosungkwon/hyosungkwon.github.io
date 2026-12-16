@@ -2674,3 +2674,43 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
 .endgame-setup { margin: 10px 0; }
 .endgame-setup .general-chips { margin-bottom: 8px; }
 .equip-owner-row { margin-bottom: 10px; }
+
+/* 2026-12-16 다음 단계: 계승·재등용·장비 대상·텍스트 열 정리 */
+.endgame-summary {
+  margin: 8px 0; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel-2); line-height: 1.45;
+  word-break: keep-all; overflow-wrap: break-word;
+}
+.recruit-filter-row {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px; margin: 8px 0 10px;
+}
+.recruit-filter-btn {
+  min-width: 0; min-height: 42px; padding: 6px 2px;
+  font-size: 13px; font-weight: bold; word-break: keep-all;
+  white-space: normal; line-height: 1.25;
+}
+.recruit-filter-btn.selected {
+  border-color: var(--accent-2); background: rgba(224, 164, 88, 0.22);
+  color: #fff3c4; box-shadow: inset 0 0 0 1px var(--accent-2);
+}
+.equip-owner-summary {
+  margin: 0 0 10px; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel-2); line-height: 1.45;
+  word-break: keep-all; overflow-wrap: break-word;
+}
+.equip-owner-summary .btn-sub { display: block; margin-top: 2px; }
+/* 임무·업적·시즌 행은 받기 버튼이 텍스트 열을 한 글자 폭으로 누르지 않게 고정 */
+.mission-row, .achievement-row, .season-row {
+  grid-template-columns: minmax(160px, 1fr) auto;
+}
+.mission-main, .achievement-main, .season-main,
+.general-main, .equipment-main, .gacha-result-main {
+  overflow-wrap: break-word; word-break: keep-all;
+}
+@media (max-width: 420px) {
+  .recruit-filter-btn { font-size: 12px; }
+  .mission-row, .achievement-row, .season-row {
+    grid-template-columns: minmax(150px, 1fr) auto;
+  }
+}

@@ -970,6 +970,15 @@ export function starUpGeneral(state, data, key) {
   return { ok: true, record, stars: record.stars, copies: record.copies, spent: need };
 }
 
+// 성 해금 장수(건업의 엄백호·장영 등)는 그 성을 보유한 동안
+// 등용·뽑기 풀에 들어온다. 예전에는 획득 경로가 없어 도감 완성이 불가능했다.
+export function isFortressGeneralUnlocked(state, g) {
+  if (!g || !g.unlock || !g.unlock.startsWith('fortress:')) return false;
+  const castleId = g.unlock.slice('fortress:'.length);
+  return Boolean(state.war && state.war.castles[castleId] &&
+    state.war.castles[castleId].owner === state.playerFaction);
+}
+
 // 등용 비용 계산. 이번 판에 없는 도감 장수는 재등용이라 별이 높을수록
 // 비싸다(기본 비용 × (1 + 별×0.5)). 시작 장수는 기본 비용을 따로 잡는다.
 export function recruitCostFor(state, g) {
@@ -982,6 +991,9 @@ export function recruitCostFor(state, g) {
   return {
     gold: Math.ceil(baseGold * mult),
     fame: Math.ceil(baseFame * mult),
+    baseGold,
+    baseFame,
+    mult,
     rejoin,
     duplicate: inCampaign,
     stars: collected ? generalStars(collected) : 1,
@@ -999,7 +1011,9 @@ export function recruitGeneral(state, data, generalId) {
     return { ok: false, error: '시작 장수는 뽑기로 복사본을 모으자.' };
   }
   if (!cost.duplicate && !cost.rejoin) {
-    if (g.unlock !== 'recruit') return { ok: false, error: '등용할 수 없는 장수다.' };
+    if (g.unlock !== 'recruit' && !isFortressGeneralUnlocked(state, g)) {
+      return { ok: false, error: '해금 성을 보유해야 등용할 수 있는 장수다.' };
+    }
     if (g.faction !== state.playerFaction) {
       return {
         ok: false,
@@ -1022,7 +1036,7 @@ export function recruitGeneral(state, data, generalId) {
     pushHomeLog(state, g.name + subjectParticle(g.name) +
       ' 다시 막하에 들었다. 도감의 ★' + generalStars(record) +
       ' 성장 그대로다.');
-    return { ok: true, general: g, duplicate: false, rejoin: true, copies: record.copies };
+    return { ok: true, general: g, duplicate: false, rejoin: true, copies: record.copies, cost };
   }
   const added = addGeneralCopy(state, g);
   recordMetaEvent(state, 'recruitGeneral');
@@ -1031,7 +1045,7 @@ export function recruitGeneral(state, data, generalId) {
       ' — 별 올리기 재료로 쌓였다.'
     : g.name + subjectParticle(g.name) + ' 막하에 들었다. 파견 부대를 맡길 수 있다.');
   return {
-    ok: true, general: g, duplicate: added.duplicate, copies: added.copies,
+    ok: true, general: g, duplicate: added.duplicate, copies: added.copies, cost,
   };
 }
 
@@ -1392,7 +1406,8 @@ export function drawEquipmentGacha(state, count, rng, currency) {
 // 주장수 별을 올릴 수 있다. 다른 세력 장수는 나오지 않는다.
 export function generalGachaPool(state, data) {
   return data.generals.filter((g) => g.faction === state.playerFaction &&
-    (g.unlock === 'recruit' || g.unlock === 'start'));
+    (g.unlock === 'recruit' || g.unlock === 'start' ||
+      isFortressGeneralUnlocked(state, g)));
 }
 
 // 풀에 있는 등급끼리 가중치를 정규화한 실제 확률(%). 화면 공개용.

@@ -221,7 +221,7 @@
     },
     "flavor": "강동 일대를 주름잡던 호족 출신 수성장.",
     "unlock": "fortress:geoneop",
-    "costGold": 0,
+    "costGold": 900,
     "costFame": 0
   },
   {
@@ -246,7 +246,7 @@
     },
     "flavor": "성벽 위에서 계책을 짜는 수성 참모.",
     "unlock": "fortress:geoneop",
-    "costGold": 0,
+    "costGold": 900,
     "costFame": 0
   },
   {

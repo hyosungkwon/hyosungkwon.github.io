@@ -86,6 +86,7 @@ check('시즌 전부 완료 보너스와 장기 부재 시 빈 시즌 넘기기'
   recordMetaEvent(state, 'kills', 3000);
   recordMetaEvent(state, 'dispatch', 30);
   recordMetaEvent(state, 'strategy', 15);
+  recordMetaEvent(state, 'recruitGeneral', 3);
   const goldBefore = state.gold;
   const ended = ensureSeason(state, NOW + SEASON_MS * 4 + 1000);
   assert.equal(ended.length, 4);

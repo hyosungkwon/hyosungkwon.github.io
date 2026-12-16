@@ -150,17 +150,17 @@ check('장수 뽑기 풀·공개 확률·비용·중복 쌓기', () => {
   const state = freshState('wu');
   const pool = generalGachaPool(state, data);
   assert.deepEqual(pool.map((g) => g.name),
-    ['태사자', '정보', '황개', '노숙', '감녕', '육손', '주유', '정봉']);
-  // 희귀 4명·영웅 2명 풀: 가중치 30:12 정규화
+    ['태사자', '엄백호', '장영', '정보', '황개', '노숙', '감녕', '육손', '주유', '정봉']);
+  // 건업 해금 일반 2명이 들어와 네 등급 가중치가 그대로 공개된다.
   assert.deepEqual(generalGachaRates(state, data),
-    { rare: 66.7, epic: 26.7, legend: 6.7 });
+    { common: 55, rare: 30, epic: 12, legend: 3 });
   state.gold = 10000;
   const one = drawGeneralGacha(state, data, 1, () => 0);
   assert.equal(one.ok, true);
   assert.equal(one.cost, 1000);
-  assert.equal(one.results[0].general.name, '태사자');
-  assert.equal(one.results[0].duplicate, true, '시작 장수 중복이 나와야 한다');
-  assert.equal(generalCopies(state, state.general.id), 2);
+  assert.equal(one.results[0].general.name, '엄백호');
+  assert.equal(one.results[0].duplicate, false, '건업 해금 장수가 나와야 한다');
+  assert.equal(generalCopies(state, 'eombaekho'), 1);
   assert.equal(state.gold, 9000);
   // 금 부족이면 실패하고 차감되지 않는다.
   state.gold = 500;
@@ -194,7 +194,7 @@ check('장수 뽑기 분포와 별 재료 수급 속도', () => {
   const state = freshState('wu');
   state.gold = 100000000;
   const rng = seededRng(20261213);
-  const counts = { rare: 0, epic: 0, legend: 0 };
+  const counts = { common: 0, rare: 0, epic: 0, legend: 0 };
   let draws = 0;
   while (draws < 10000) {
     const result = drawGeneralGacha(state, data, 10, rng);
@@ -202,11 +202,11 @@ check('장수 뽑기 분포와 별 재료 수급 속도', () => {
     for (const r of result.results) counts[r.general.rarity] += 1;
     draws += 10;
   }
-  // 공개 확률 희귀 66.7%·영웅 26.7%·전설 6.7%에 천장 효과가 조금 얹힌다.
-  assert.ok(counts.epic > 2300 && counts.epic < 3100, 'epic ' + counts.epic);
-  assert.ok(counts.legend > 400 && counts.legend < 1000,
+  // 공개 확률 일반 55%·희귀 30%·영웅 12%·전설 3%에 천장 효과가 조금 얹힌다.
+  assert.ok(counts.epic > 900 && counts.epic < 1600, 'epic ' + counts.epic);
+  assert.ok(counts.legend > 180 && counts.legend < 500,
     'legend ' + counts.legend);
-  assert.equal(counts.rare + counts.epic + counts.legend, 10000);
+  assert.equal(counts.common + counts.rare + counts.epic + counts.legend, 10000);
   // 10,000회면 풀 전원 ★5 재료(여분 7개)를 한참 넘게 모은다.
   for (const g of generalGachaPool(state, data)) {
     assert.ok(generalCopies(state, g.id) > 100, g.name);
