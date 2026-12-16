@@ -4148,6 +4148,8 @@ function openModal(html, kind) {
   el('modal-root').innerHTML =
     '<div class="modal-overlay" data-action="modal-overlay"><div class="modal" role="dialog" aria-modal="true">' +
     html + '</div></div>';
+  disarmBackExit();
+  syncBackHistory();
 }
 
 function closeModal() {
@@ -4155,8 +4157,144 @@ function closeModal() {
   el('modal-root').innerHTML = '';
 }
 
+function dismissCurrentModal() {
+  if (!isModalOpen()) return false;
+  if (currentModalKind === 'character') {
+    syncCharDraftName();
+    state.characterDeferred = true;
+    closeModal();
+    showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
+      { onceKey: 'char-defer-hint' });
+    hooks.save();
+    render();
+  } else {
+    closeModal();
+  }
+  return true;
+}
+
 export function isModalOpen() {
   return el('modal-root').innerHTML !== '';
+}
+
+// ---------- 모바일 뒤로가기(popstate) 가드 ----------
+
+const BACK_DEBOUNCE_MS = 250;
+const EXIT_WINDOW_MS = 2000;
+let backGuardInstalled = false;
+let backExitArmed = false;
+let backExitArmedAt = 0;
+let backExitTimer = null;
+let lastBackActionAt = 0;
+let backExiting = false;
+
+function pushHistoryLayer(layer) {
+  try {
+    window.history.pushState({ __backGuard: true, __layer: layer }, '', window.location.href);
+  } catch (err) {}
+}
+
+function replaceHistoryLayer(layer) {
+  try {
+    window.history.replaceState({ __backGuard: true, __layer: layer }, '', window.location.href);
+  } catch (err) {}
+}
+
+function isBackBaseState() {
+  return !isModalOpen() && !openSheet && currentTab === 'map';
+}
+
+function showBackToast(message) {
+  const toast = el('back-toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+}
+
+function hideBackToast() {
+  const toast = el('back-toast');
+  if (!toast) return;
+  toast.hidden = true;
+}
+
+function disarmBackExit() {
+  backExitArmed = false;
+  backExitArmedAt = 0;
+  if (backExitTimer) {
+    clearTimeout(backExitTimer);
+    backExitTimer = null;
+  }
+  hideBackToast();
+}
+
+function syncBackHistory() {
+  if (!backGuardInstalled) return;
+  if (!isBackBaseState()) {
+    const st = window.history.state;
+    if (!st || !st.__backGuard) pushHistoryLayer('guard');
+    if (!window.history.state || window.history.state.__layer !== 'sub') {
+      pushHistoryLayer('sub');
+    }
+  }
+}
+
+function onPopState(event) {
+  if (backExiting) return;
+  const now = Date.now();
+  const st = event.state;
+  const hasGuard = Boolean(st && st.__backGuard);
+
+  if (isModalOpen() || openSheet || currentTab !== 'map') {
+    disarmBackExit();
+    if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
+      if (!hasGuard) pushHistoryLayer('guard');
+      if (!st || st.__layer !== 'sub') pushHistoryLayer('sub');
+      return;
+    }
+    lastBackActionAt = now;
+    if (isModalOpen()) {
+      dismissCurrentModal();
+    } else if (openSheet) {
+      openSheet = null;
+      render();
+    } else if (currentTab !== 'map') {
+      currentTab = 'map';
+      render();
+    }
+    if (!hasGuard) pushHistoryLayer('guard');
+    if (!isBackBaseState()) pushHistoryLayer('sub');
+    return;
+  }
+
+  if (backExitArmed && (now - backExitArmedAt <= EXIT_WINDOW_MS)) {
+    disarmBackExit();
+    backExiting = true;
+    if (hasGuard) window.history.go(-2);
+    else window.history.back();
+    return;
+  }
+  if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
+    if (!hasGuard) pushHistoryLayer('guard');
+    return;
+  }
+  backExitArmed = true;
+  backExitArmedAt = now;
+  showBackToast('한 번 더 누르면 나갑니다');
+  if (backExitTimer) clearTimeout(backExitTimer);
+  backExitTimer = setTimeout(disarmBackExit, EXIT_WINDOW_MS);
+  if (!hasGuard) pushHistoryLayer('guard');
+}
+
+function initBackGuard() {
+  if (backGuardInstalled || typeof window === 'undefined' || !window.history) return;
+  backGuardInstalled = true;
+  if (window.history.state && window.history.state.__backGuard) {
+    replaceHistoryLayer('guard');
+  } else {
+    pushHistoryLayer('guard');
+  }
+  if (!isBackBaseState()) pushHistoryLayer('sub');
+  window.addEventListener('popstate', onPopState);
 }
 
 // ---------- 군주 생성 ----------
@@ -4433,6 +4571,7 @@ export function render() {
   }
   lastViewKey = viewKey;
   lastOpenSheet = openSheet;
+  syncBackHistory();
 }
 
 export function tickUi() {
@@ -5507,6 +5646,7 @@ export function mount(initialState, gameData, gameHooks) {
   document.addEventListener('click', (event) => {
     const tabBtn = event.target.closest('#tabbar button');
     if (tabBtn) {
+      disarmBackExit();
       currentTab = tabBtn.dataset.tab;
       openSheet = null;
       playSound('click');
@@ -5519,6 +5659,7 @@ export function mount(initialState, gameData, gameHooks) {
       if (actionBtn.dataset.action === 'close-sheet' && event.target !== actionBtn &&
           !actionBtn.dataset.close) return;
       if (actionBtn.disabled) return;
+      disarmBackExit();
       onAction(actionBtn.dataset.action, actionBtn);
     }
   });
@@ -5526,17 +5667,7 @@ export function mount(initialState, gameData, gameHooks) {
     if (event.key !== 'Escape') return;
     if (isModalOpen()) {
       event.preventDefault();
-      if (currentModalKind === 'character') {
-        syncCharDraftName();
-        state.characterDeferred = true;
-        closeModal();
-        showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
-          { onceKey: 'char-defer-hint' });
-        hooks.save();
-        render();
-      } else {
-        closeModal();
-      }
+      dismissCurrentModal();
     } else if (openSheet) {
       event.preventDefault();
       openSheet = null;
@@ -5544,6 +5675,7 @@ export function mount(initialState, gameData, gameHooks) {
     }
   });
   render();
+  initBackGuard();
 }
 
 export function replaceState(newState) {

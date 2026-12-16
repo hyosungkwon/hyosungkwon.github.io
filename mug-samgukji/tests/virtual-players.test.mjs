@@ -175,9 +175,9 @@ check('UI 문구: 도감·개별 확률·협정 대기·부분 징병 안내가 
   assert.ok(ui.includes("recordStrategyAction('free')"));
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(index.includes('styles.css?v=35'));
-  assert.ok(index.includes('src/main.js?v=35'));
-  assert.ok(sw.includes('mug-samgukji-v35'));
+  assert.ok(index.includes('styles.css?v=36'));
+  assert.ok(index.includes('src/main.js?v=36'));
+  assert.ok(sw.includes('mug-samgukji-v36'));
 });
 
 console.log('virtual-players: ' + passed + ' checks passed');

@@ -1,4 +1,4 @@
-// v35 구조 정리 6개: 오프라인 구간 귀속·보상 참여 비율·초과 복사본
+// v36 구조 정리 6개: 오프라인 구간 귀속·보상 참여 비율·초과 복사본
 // 전환·성벽 업그레이드·주간 이벤트 보정·임무 로테이션 검증.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
