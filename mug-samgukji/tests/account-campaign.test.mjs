@@ -65,14 +65,14 @@ function lateSave() {
 }
 
 check('마이그레이션: v22 세이브가 도감·장비 소유자로 이관된다', () => {
-  assert.equal(STATE_VERSION, 23);
+  assert.equal(STATE_VERSION, 24);
   const state = lateSave();
   const raw = JSON.parse(JSON.stringify(state));
   raw.version = 22;
   delete raw.account;
   for (const item of raw.equipment) delete item.equippedBy;
   const loaded = normalizeState(raw, data, NOW + 1000);
-  assert.equal(loaded.version, 23);
+  assert.equal(loaded.version, 24);
   assert.ok(collectedGeneral(loaded, 'joun'));
   assert.equal(accountGeneralRecord(loaded, 'joun').stars, 5);
   const blade = loaded.equipment.find((e) => e.id === 'eq-dragon-blade');

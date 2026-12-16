@@ -21,7 +21,7 @@
 - `assets/map.webp` — 양피지 고지도 이미지. 지우거나 경로를 바꾸지 마라.
 - `src/` — ES Modules. main, state, data, economy, war, ui, audio, combat, hero, meta, missions, portraits와 신규 모듈 text(한국어 조사 유틸), traits(군주 특성), strategy(성 지형·외교·야습), retention(출석·리더보드·친구 공유), ui-features(신규 기능 UI), ui-helpers(UI 공통 헬퍼), war-config(전쟁 정적 설정·난이도 곡선), monetization(보석·상점·광고 보상 준비), multiplayer(Firebase 멀티 준비·로컬 폴백).
 - `data/` — generals, troopTypes, fortresses, members JSON.
-- `tests/` — node로 돌리는 테스트 파일 22개(아래 검증 항목 참조).
+- `tests/` — node로 돌리는 테스트 파일 23개(아래 검증 항목 참조).
 - `FIREBASE_MULTIPLAYER.md` — Firebase 실시간 멀티 설계 문서(아직 실제 연결 없음).
 - `.github/workflows/mug-samgukji-tests.yml` — CI 워크플로(라이브 저장소 기준 `.github/workflows/`).
 - `manifest.webmanifest`, `icon.svg`, `sw.js` — PWA. 서비스 워커 캐시 버전이 있다.
@@ -37,7 +37,7 @@
    - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, more-tab, unit-cap-reinforcement, virtual-playtest-fix, guide-compact, account-campaign, next-phase, next-phase-2, next-phase-3, virtual-players (전부 `.test.mjs`).
    - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-16 기준, STATE_VERSION 23, 캐시 v34)
+## 현재 시스템 요약 (2026-12-17 기준, STATE_VERSION 24, 캐시 v35)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -69,6 +69,7 @@
 - 하단 탭은 지도 / 영지 / 수련 / 장수·장비 / 더보기, 모두 5개다. 더보기 탭에 계정 정보(군주·관직·명성·보석·기록 요약), 튜토리얼 다시 보기(6단계, 단계 상태는 틱 재렌더에도 유지), 설정(효과음·진동 토글과 세이브 관리 진입), 도움말(행군·징병·거점·진형·태세·외교·천하통일·재화 규칙 요약)이 있다. 우상단 ☰ 메뉴는 임무·출석·특성·외교·기록·위치·로그·상점 같은 빠른 이동만 맡고, 내 정보·설정·군주 만들기는 더보기 탭으로 옮겨 중복 진입을 없앴다(2026-12-16).
 - 첫 플레이 가이드는 지도 아래 한 줄 띠(약 46px)다. 완료 단계는 작은 체크, 현재 단계와 다음 행동 버튼만 보이고 긴 설명 문단은 없다. 단계를 마치거나 오래 플레이한 세이브(점령 3회·파견 10회·현령 이상·보유 성 10곳·시즌/캠페인 2 이상 등)에서는 자동으로 사라지고, 닫기(X)는 uxProgress.guideDismissed에 저장돼 다시 뜨지 않는다. 안내가 다시 필요하면 더보기 탭 튜토리얼 다시 보기를 쓴다(2026-12-16).
 - 2026-12-16 가상 플레이어 5종 점검 반영(캐시 v34, STATE_VERSION 23 유지): 증원 행군만 남은 부대의 장수·병종·진형·해산·훈련·휴식 차단, 협정 수락 후 2분 배신 금지와 예물 반환·명성 부채, 전략 행동 이중 집계 제거와 무료 진형·태세 토글 1분 쿨다운, 예상 전투력에 지형·성벽·군주 특성·동맹·기습·적 증원 반영, 첫 가이드 편성 준비 단계와 실제 성 선택 기준, 금·군량 부족 시 부분 징병·부분 파견, 계속 저항 의병 보충(성 0개·병력 300 미만이면 800명까지, 30분 간격), 장수 도감 화면(세력별 진척·미수집·도감 별 올리기), 뽑기 개별 확률 공개와 건업 해금 시 확률 하락 안내, 등용 카드 성장 스탯 표시, 군주 특성 관직 재도달 시 활성화, 오프라인 정산 소수점 이월·미수령 임무 자동 정산·기기 시계 되돌리기 방지, 아군 AI 점령과 내 부대 참여 점령 기록 분리, 난이도 버프를 플레이어 상대 중심으로 제한. 실제 결제·광고·Firebase 연결과 유지비는 여전히 없다.
+- 2026-12-17 구조 정리 6개(캐시 v35, STATE_VERSION 24): 오프라인 구간 분할 귀속(settleWar가 틱마다 시뮬레이션 시각으로 일일·주간·시즌·주간 이벤트 경계를 먼저 넘긴 뒤 결산, 수련 완료는 종료 시각 날짜에 기록), 점령·방어 보상 기여율 비례(전투 피해 기여 기준, 하한 20%, 방어 기여는 수비대 제외 집결 방어군끼리 비교, 장비 드롭 확률도 기여 연동), 초과 복사본 전환(별·돌파 경로 재료를 남긴 초과분만 특성 조각으로 전환, 등급별 1/2/4/8개, 조각은 계정 유지·금 전환 불가, 조각 강화와 조각 60개 시즌 특성 포인트 구매), 성별 성벽 업그레이드(최대 5단계, 단계마다 받는 피해 -4%·수비대 상한 +12%, 비용 등급 기본 6,000~22,000금×1.9^단계, 점령 시 절반으로 깎임, 새 판 초기화), 주간 이벤트 보정 통일(진형·특성·지형·도전 단계 반영, 이벤트 병력·버프 도전 단계 스케일, 예상 전투력 표시), 임무 로테이션(일일 핵심 4종 고정+날짜 해시 3종, 주간 핵심 5종+2종, 방어 임무는 가끔만, 옛 세이브는 기존 7종 유지).
 - PWA: 홈 화면 설치, 오프라인 실행. 코드 파일은 네트워크 우선으로 받아 항상 최신이 적용된다.
 
 ## 배포 방법

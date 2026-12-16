@@ -35,7 +35,10 @@ function save() {
 
 function announceTraining(completed) {
   if (!completed) return;
-  recordMission(state, 'train', completed.count || 1);
+  if (!completed.recorded) {
+    recordMission(state, 'train', completed.count || 1,
+      completed.completedAt || Date.now());
+  }
   const who = completed.generalId === 'character' && state.character
     ? state.character.name + ' ' : '';
   const countNote = completed.count > 1

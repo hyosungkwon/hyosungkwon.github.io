@@ -10,8 +10,8 @@ import {
   addTroopsWithReserve, OFFLINE_CAP_SECONDS, poolMaxFor, poolRegenPerTick,
   recruitQueuePerTick, reserveTroopsOf, settleReserveTroops, troopCap,
 } from './economy.js';
-import { recordMission, weekKey } from './missions.js';
-import { observeState, recordMetaEvent } from './meta.js';
+import { ensureDaily, recordMission, weekKey } from './missions.js';
+import { ensureSeason, observeState, recordMetaEvent } from './meta.js';
 import {
   applyBattleFatigue, applyConditionRecovery, applyMarchFatigue, applyUnitDefeat,
   applyUnitVictory, awardMerit, buffWithCondition, CAPTURE_MERIT_BY_TIER,
@@ -126,14 +126,15 @@ function createWeeklyEvent(state, data, now) {
       WEEKLY_EVENTS.length];
   const difficulty = difficultyProfile(state);
   const troops = Math.round((definition.baseTroops +
-    difficulty.rank * 220 + Math.min(900, (difficulty.season - 1) * 150)) / 10) * 10;
+    difficulty.rank * 220 + Math.min(900, (difficulty.season - 1) * 150)) *
+    difficulty.garrisonPowerMultiplier / 10) * 10;
   return {
     id: definition.id,
     week: bounds.week,
     castleId: chooseWeeklyEventCastle(state, data, bounds.week, definition),
     troops,
     maxTroops: troops,
-    buff: 0.05 + difficulty.rank * 0.02,
+    buff: 0.05 + difficulty.rank * 0.02 + difficulty.challengeLevel * 0.03,
     startedAt: bounds.startedAt,
     endsAt: bounds.endsAt,
     playerDamage: 0,
@@ -194,9 +195,108 @@ export function weeklyEventReward(state, event) {
   };
 }
 
+// 주간 이벤트 예상 전투력: 실제 토벌 결산과 같은 보정(진형·특성·지형·
+// 군주·도전 단계)을 써서 표시와 결과가 어긋나지 않게 한다.
+export function weeklyEventForecast(state, data) {
+  const event = state.war && state.war.event;
+  if (!event || event.completed) return null;
+  const fortress = data.fortresses.find((f) => f.id === event.castleId);
+  const castle = state.war.castles[event.castleId];
+  if (!fortress || !castle) return null;
+  const definition = weeklyEventDefinition(event.id);
+  const participants = castle.attackers.concat(castle.defenders)
+    .filter((c) => c.faction === state.playerFaction && c.troops > 0);
+  const traits = traitEffects(state);
+  let playerPower = 0;
+  let allyPower = 0;
+  for (const c of participants) {
+    const power = c.troops * (1 + c.buff) *
+      counterMultiplierForSkill(c.troopType, definition.troopType,
+        c.skill, c.stars) * powerFactor(c.troopType) *
+      terrainTroopMultiplier(fortress.id, c.troopType) *
+      formationMultiplier(c.formation, 'attack') *
+      rulerPowerMultiplierFor(state, c) *
+      (isPlayerContingent(c) ? traits.attackPowerMultiplier : 1);
+    if (isPlayerContingent(c)) playerPower += power;
+    else allyPower += power * 0.5;
+  }
+  const participantMain = mainTroopType(participants, 0, 'infantry');
+  const eventPower = event.troops * (1 + (event.buff || 0)) *
+    counterMultiplier(definition.troopType, participantMain) *
+    powerFactor(definition.troopType) *
+    terrainTroopMultiplier(fortress.id, definition.troopType) *
+    difficultyProfile(state).garrisonPowerMultiplier;
+  return {
+    playerPower: Math.round(playerPower + allyPower),
+    myPower: Math.round(playerPower),
+    eventPower: Math.round(eventPower),
+    participants: participants.length,
+  };
+}
+
 const DAMAGE_RATE = 0.035; // 집결 병력의 틱당 피해 비율
 const GARRISON_DAMAGE_RATE = 0.035; // 성 수비대의 틱당 피해 비율
 export const WALL_FACTOR = 0.65; // 성벽 덕에 수비 측이 받는 피해 감소 (예상 전투력 표시도 같은 값)
+// 성별 성벽 업그레이드(후반 금 싱크): 단계마다 공격 피해 추가 감소와
+// 수비대 상한 증가. 유지비가 아니라 일회성 투자다.
+export const WALL_MAX_LEVEL = 5;
+export const WALL_DAMAGE_REDUCTION_PER_LEVEL = 0.04;
+export const WALL_GARRISON_BONUS_PER_LEVEL = 0.12;
+export function wallLevelOf(castle) {
+  return Math.min(WALL_MAX_LEVEL, Math.max(0,
+    Math.floor((castle && castle.wallLevel) || 0)));
+}
+export function wallFactorFor(castle) {
+  return WALL_FACTOR * (1 - WALL_DAMAGE_REDUCTION_PER_LEVEL * wallLevelOf(castle));
+}
+export function garrisonMaxFor(fortress, castle) {
+  return Math.round(fortress.garrisonMax *
+    (1 + WALL_GARRISON_BONUS_PER_LEVEL * wallLevelOf(castle)));
+}
+export function wallUpgradeCost(fortress, castle) {
+  const level = wallLevelOf(castle);
+  if (level >= WALL_MAX_LEVEL) return null;
+  const tierBase = { small: 6000, medium: 9000, large: 14000, capital: 22000 };
+  return Math.round((tierBase[fortress.tier] || 9000) *
+    Math.pow(1.9, level) / 100) * 100;
+}
+export function upgradeCastleWall(state, data, castleId) {
+  const fortress = data.fortresses.find((f) => f.id === castleId);
+  const castle = fortress && state.war.castles[castleId];
+  if (!fortress || !castle) return { ok: false, error: '없는 성이다.' };
+  if (castle.owner !== state.playerFaction) {
+    return { ok: false, error: '내 성만 성벽을 올릴 수 있다.' };
+  }
+  const cost = wallUpgradeCost(fortress, castle);
+  if (cost === null) return { ok: false, error: '성벽이 이미 최고 단계다.' };
+  if (state.gold < cost) {
+    return { ok: false, error: '금이 ' + (cost - state.gold).toLocaleString('ko-KR') + ' 모자라다.' };
+  }
+  state.gold -= cost;
+  castle.wallLevel = wallLevelOf(castle) + 1;
+  recordMission(state, 'upgrade', 1);
+  pushLog(state, null, fortress.name + ' 성벽을 ' + castle.wallLevel +
+    '단계로 올렸다. 금 -' + cost.toLocaleString('ko-KR') + '.', true);
+  return { ok: true, fortress, castle, cost, wallLevel: castle.wallLevel };
+}
+// 전투 기여 누적: 점령·방어 보상을 막차 태그 전액이 아니라 실제 피해
+// 기여율에 비례하게(하한 20%) 나누기 위한 기록이다.
+export function emptyBattleContribution() {
+  return { atkPlayer: 0, atkTotal: 0, defPlayer: 0, defTotal: 0 };
+}
+function normalizeBattleContribution(raw) {
+  const base = emptyBattleContribution();
+  if (!raw || typeof raw !== 'object') return base;
+  for (const key of Object.keys(base)) {
+    base[key] = typeof raw[key] === 'number' && Number.isFinite(raw[key])
+      ? Math.max(0, raw[key]) : 0;
+  }
+  return base;
+}
+export function contributionShareFactor(share) {
+  if (!(share > 0)) return 0;
+  return 0.2 + 0.8 * Math.min(1, share);
+}
 const GARRISON_REGEN_RATE = 0.004; // 비전투 시 수비대 회복 (최대치 대비/틱)
 const POOL_REGEN_RATE = 0.0015; // AI 세력원 병력 풀 회복 (최대치 대비/틱)
 const RETURN_RATE = 0.08; // 비전투 시 집결 방어군의 귀환 비율/틱
@@ -278,6 +378,8 @@ export function createWarState(data, now) {
       recruitPool: poolMaxFor(f),
       recruitQueue: 0,
       stance: defaultCastleStance(f),
+      wallLevel: 0,
+      battle: emptyBattleContribution(),
       attackers: [],
       defenders: [],
       history: [],
@@ -362,9 +464,16 @@ export function normalizeWar(raw, data, now) {
       recruitQueue: Math.max(0, Math.floor(
         typeof c.recruitQueue === 'number' && Number.isFinite(c.recruitQueue)
           ? c.recruitQueue : 0)),
-      garrison: Math.max(0, Math.min(f.garrisonMax,
+      garrison: Math.max(0, Math.min(garrisonMaxFor(f, c),
         typeof c.garrison === 'number' && Number.isFinite(c.garrison) ? Math.floor(c.garrison) : f.garrisonMax)),
       stance: CASTLE_STANCES[c.stance] ? c.stance : defaultCastleStance(f),
+      wallLevel: Math.min(WALL_MAX_LEVEL, Math.max(0, Math.floor(
+        typeof c.wallLevel === 'number' && Number.isFinite(c.wallLevel)
+          ? c.wallLevel : 0))),
+      battle: normalizeBattleContribution(c.battle),
+      protectedUntilTick: Math.max(0, Math.floor(
+        typeof c.protectedUntilTick === 'number' &&
+        Number.isFinite(c.protectedUntilTick) ? c.protectedUntilTick : 0)),
       attackers: mergeContingents(clean(c.attackers)),
       defenders: mergeContingents(clean(c.defenders)),
       history: Array.isArray(c.history) ? c.history.slice(-5).map(String) : [],
@@ -1088,7 +1197,7 @@ export function reinforcementPlan(state, data, faction, toId, troopType, formati
 function pushLog(state, events, text, major) {
   state.war.warLog.push(text);
   if (state.war.warLog.length > 40) state.war.warLog = state.war.warLog.slice(-40);
-  events.push({ type: 'log', text, major: Boolean(major) });
+  if (events) events.push({ type: 'log', text, major: Boolean(major) });
 }
 
 function pushChat(state, events, who, text) {
@@ -3051,7 +3160,7 @@ export function chooseEndgame(state, data, choice, now, options) {
 }
 
 
-function captureCastle(state, data, fortress, castle, events, quiet) {
+function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
   const byFaction = {};
   for (const c of castle.attackers) {
     byFaction[c.faction] = (byFaction[c.faction] || 0) + c.troops;
@@ -3069,7 +3178,9 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   }
   castle.recruitPool = Math.floor((castle.recruitPool || 0) * 0.5);
   castle.stance = defaultCastleStance(fortress);
-  castle.garrison = Math.floor(fortress.garrisonMax * 0.4);
+  // 점령하면 성벽은 절반으로 깎인다(재투자 싱크 + 역공 부담 완화).
+  castle.wallLevel = Math.ceil(wallLevelOf(castle) / 2);
+  castle.garrison = Math.floor(garrisonMaxFor(fortress, castle) * 0.4);
   castle.protectedUntilTick = state.war.tickCount + 120;
   const remainingAttackers = [];
   for (const c of castle.attackers) {
@@ -3090,6 +3201,9 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     '군 깃발이 성루에 올랐다. ' + factionName(previousOwner) + '군 수비대는 흩어졌다.', true);
   castle.history = (castle.history || []).concat(
     [factionName(winner) + '군이 ' + factionName(previousOwner) + '군에게서 점령']).slice(-5);
+  const captureBattle = castle.battle;
+  castle.battle = emptyBattleContribution();
+  castle._captureBattle = captureBattle;
   if (state.war.fallenFactions && state.war.fallenFactions[winner]) {
     delete state.war.fallenFactions[winner];
     pushLog(state, events, factionName(winner) +
@@ -3128,9 +3242,23 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     const joined = playerPresent ? supportJoinedCount(state, fortress.id) : 0;
     // 직접 참여하지 않은 세력 점령은 작은 몫만 받는다. AI끼리 성이
     // 오가는 것만으로 금이 무한히 쌓이지 않게 하기 위해서다.
+    // 기여율 비례: 전투 피해 기여가 기준이고, 전투 없이 점령한 경우만
+    // 잔존 병력 비율로 본다. 하한 20%라 막차 태그도 몫은 받되 전액은 아니다.
+    const battle = castle._captureBattle || castle.battle || emptyBattleContribution();
+    const winnerTroops = castle.defenders
+      .filter((c) => c.faction === winner)
+      .reduce((sum, c) => sum + c.troops, 0);
+    const playerTroops = castle.defenders.filter(isPlayerContingent)
+      .reduce((sum, c) => sum + c.troops, 0);
+    const captureShare = battle.atkTotal > 0
+      ? battle.atkPlayer / battle.atkTotal
+      : (winnerTroops > 0 ? playerTroops / winnerTroops : 0);
+    delete castle._captureBattle;
+    const shareFactor = playerPresent
+      ? contributionShareFactor(captureShare) : 0;
     const rewardFactor = playerPresent
       ? warRewardMultiplier(state, castle.defenders) * (bonusCastle ? 1.25 : 1) *
-        difficultyProfile(state).warRewardMultiplier
+        difficultyProfile(state).warRewardMultiplier * shareFactor
       : 0.005;
     const goldMult = playerPresent ? traitEffects(state).warGoldMultiplier : 1;
     const gold = Math.floor(fortress.reward.gold * rewardFactor * goldMult) + joined * 100;
@@ -3149,14 +3277,16 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     }
     // 일일·주간 임무는 '아군 세력 점령'이라 세력 점령을 세지만,
     // 시즌·업적·누적 기록은 내 부대 참여 점령만 센다.
-    recordMission(state, 'capture', 1, Date.now(), { skipMeta: !playerPresent });
+    recordMission(state, 'capture', 1, tickTime || Date.now(),
+      { skipMeta: !playerPresent, segment: Boolean(tickTime) });
     recordMetaEvent(state, 'fame', fame, {
       castles: ownedCastleIds(state, data, state.playerFaction).length,
     });
     pushLog(state, events, fortress.name + ' 점령 약탈: 금 +' + fmt(gold) +
       ' · 군량 +' + fmt(grain) + ' · 명성 +' + fmt(fame) +
       (playerPresent ? ' · ' + state.winStreak + '연승 보상 ×' +
-        rewardFactor.toFixed(2) : ' · 세력 점령 몫') +
+        rewardFactor.toFixed(2) + ' · 내 기여 ' +
+        Math.round(captureShare * 100) + '%' : ' · 세력 점령 몫') +
       (bonusCastle ? ' · 타겟/지원 보너스 포함' : '') + '.', true);
     flushKillRewardLog(state, events, true);
     const endgame = ensureEndgame(state);
@@ -3207,7 +3337,9 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
     events.push({ type: 'sound', name: 'victory' });
     if (playerPresent) {
       events.push({ type: 'celebrate', kind: 'capture', text: '🏯 ' + fortress.name + ' 점령!' });
-      events.push({ type: 'equipment-drop', fortressId: fortress.id });
+      if (captureShare >= 0.5 || Math.random() < 0.3 + 0.7 * captureShare) {
+        events.push({ type: 'equipment-drop', fortressId: fortress.id });
+      }
     }
   } else if (previousOwner === state.playerFaction) {
     state.winStreak = 0;
@@ -3237,6 +3369,8 @@ function captureCastle(state, data, fortress, castle, events, quiet) {
   }
 }
 
+// (captureCastle 끝에서 기여 기록 초기화는 아래 battleTick 진입 시 처리)
+
 // 내 부대 전투력에는 군주 무력 전역 배율을 곱한다. 예상 전투력 표시와
 // 틱 피해 결산이 이 배율을 함께 쓰도록 한곳에서 계산한다.
 export function rulerPowerMultiplierFor(state, contingent) {
@@ -3244,22 +3378,22 @@ export function rulerPowerMultiplierFor(state, contingent) {
     ? rulerEffects(state).powerMultiplier : 1;
 }
 
-function battleTick(state, data, fortress, castle, events, quiet) {
+function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
   const totals = castleTotals(castle);
   if (totals.attack <= 0) {
     const eventHere = state.war.event && !state.war.event.completed &&
       state.war.event.castleId === fortress.id &&
       castle.defenders.some(isPlayerContingent);
     // 비전투: 수비대 회복, 집결 방어군 귀환. 이벤트 토벌 중인 내 부대는 남는다.
-    if (castle.garrison < fortress.garrisonMax) {
+    if (castle.garrison < garrisonMaxFor(fortress, castle)) {
       const regenMultiplier = (castle.owner === state.playerFaction
         ? 1 : difficultyProfile(state).garrisonRegenMultiplier) *
         terrainGarrisonRegenMultiplier(fortress.id) *
         castleStanceOf(castle).garrisonRegenMultiplier;
       const want = Math.ceil(
-        fortress.garrisonMax * GARRISON_REGEN_RATE * regenMultiplier);
+        garrisonMaxFor(fortress, castle) * GARRISON_REGEN_RATE * regenMultiplier);
       const drawn = Math.min(want, Math.floor((castle.recruitPool || 0) * 2),
-        fortress.garrisonMax - castle.garrison);
+        garrisonMaxFor(fortress, castle) - castle.garrison);
       if (drawn > 0) {
         castle.garrison += drawn;
         castle.recruitPool -= drawn * 0.5;
@@ -3283,10 +3417,11 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       }
     }
     castle.defenders = castle.defenders.filter((c) => c.troops > 0);
+    castle.battle = emptyBattleContribution();
     return;
   }
   if (totals.defense <= 0) {
-    captureCastle(state, data, fortress, castle, events, quiet);
+    captureCastle(state, data, fortress, castle, events, quiet, tickTime);
     return;
   }
   // 연속 전투 피로: 이 성에서 싸우는 내 부대는 틱마다 사기가 조금씩 깎인다.
@@ -3323,6 +3458,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     (castle.owner === state.playerFaction
       ? 1 : difficultyProfile(state).garrisonPowerMultiplier);
   let playerDefDamage = 0;
+  let contingentDefDamage = 0;
   for (const c of castle.defenders) {
     const isPlayer = isPlayerContingent(c);
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
@@ -3332,11 +3468,18 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       rulerPowerMultiplierFor(state, c) *
       (isPlayer ? traits.defensePowerMultiplier * ambushMult : 1);
     defDamage += damage;
+    contingentDefDamage += damage;
     if (isPlayer) playerDefDamage += damage;
   }
   const rawAtkDamage = atkDamage;
   const rawDefDamage = defDamage;
-  atkDamage = Math.max(1, Math.round(atkDamage * WALL_FACTOR *
+  if (!castle.battle) castle.battle = emptyBattleContribution();
+  castle.battle.atkPlayer += playerAtkDamage;
+  castle.battle.atkTotal += rawAtkDamage;
+  castle.battle.defPlayer += playerDefDamage;
+  // 방어 기여율은 수비대를 빼고 집결 방어군끼리만 비교한다.
+  castle.battle.defTotal += contingentDefDamage;
+  atkDamage = Math.max(1, Math.round(atkDamage * wallFactorFor(castle) *
     terrainWallMultiplier(fortress.id)));
   defDamage = Math.max(1, Math.round(defDamage *
     castleStanceOf(castle).defenseMultiplier));
@@ -3425,12 +3568,15 @@ function battleTick(state, data, fortress, castle, events, quiet) {
     flushKillRewardLog(state, events, false);
   }
   if (after.defense <= 0 && after.attack > 0) {
-    captureCastle(state, data, fortress, castle, events, quiet);
+    captureCastle(state, data, fortress, castle, events, quiet, tickTime);
   } else if (after.attack <= 0) {
     pushLog(state, events,
       fortress.name + '의 공격군이 물러났다. 성벽 위에서 승리의 북이 울린다.',
       castle.owner === state.playerFaction);
     castle.history = (castle.history || []).concat(['공격군을 물리치고 수성 성공']).slice(-5);
+    const resolvedBattle = castle.battle;
+    castle.battle = emptyBattleContribution();
+    castle._defenseBattle = resolvedBattle;
     if (castle.owner === state.playerFaction &&
         castle.defenders.some(isPlayerContingent)) {
       // 방어 성공: 참여한 내 부대 사기 상승, 군주는 공훈 획득.
@@ -3446,8 +3592,12 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       }[fortress.tier] || { gold: 400, grain: 250, fame: 40 };
       const bonusCastle = isBonusCastle(state, fortress.id);
       const joined = supportJoinedCount(state, fortress.id);
+      const defBattle = castle._defenseBattle || castle.battle || emptyBattleContribution();
+      delete castle._defenseBattle;
+      const defenseShare = defBattle.defTotal > 0
+        ? defBattle.defPlayer / defBattle.defTotal : 1;
       const rewardFactor = warRewardMultiplier(state, castle.defenders) *
-        (bonusCastle ? 1.25 : 1);
+        (bonusCastle ? 1.25 : 1) * contributionShareFactor(defenseShare);
       const defenseGold = Math.floor(defenseBase.gold * rewardFactor *
         traitEffects(state).warGoldMultiplier) + joined * 100;
       const defenseGrain = Math.floor(defenseBase.grain * rewardFactor);
@@ -3460,7 +3610,8 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       pushLog(state, events, fortress.name + ' 방어 보상: 금 +' +
         fmt(defenseGold) + ' · 군량 +' + fmt(defenseGrain) + ' · 명성 +' +
         fmt(defenseFame) + ' · ' + state.winStreak + '연승 보상 ×' +
-        rewardFactor.toFixed(2) +
+        rewardFactor.toFixed(2) + ' · 내 기여 ' +
+        Math.round(defenseShare * 100) + '%' +
         (bonusCastle ? ' · 타겟/지원 보너스 포함' : '') + '.', true);
       flushKillRewardLog(state, events, true);
       events.push({
@@ -3471,12 +3622,13 @@ function battleTick(state, data, fortress, castle, events, quiet) {
       events.push({ type: 'sound', name: 'victory' });
       events.push({ type: 'celebrate', kind: 'defense', text: '🛡 ' + fortress.name + ' 방어 성공!' });
       events.push({ type: 'defense-success', fortressId: fortress.id });
-      recordMission(state, 'defend');
+      recordMission(state, 'defend', 1, tickTime || Date.now(),
+        { segment: Boolean(tickTime) });
       if (!quiet) {
         const cheer = randomAllyChat(state, data, CHAT_LINES.defense);
         if (cheer) pushChat(state, events, cheer.who, cheer.text);
       }
-      if (Math.random() < 0.3) {
+      if (Math.random() < 0.1 + 0.35 * defenseShare) {
         events.push({ type: 'equipment-drop', fortressId: fortress.id });
       }
     }
@@ -3487,7 +3639,7 @@ function battleTick(state, data, fortress, castle, events, quiet) {
 // 주간 이벤트 토벌전: 내 부대가 이벤트 성에 있으면 성 전투와 별도로
 // 이벤트 부대와 피해를 주고받는다. 같은 세력 세력원은 절반만 기여하고,
 // 내 부대가 없으면 이벤트는 진행되지 않아 AI가 보상을 가로채지 않는다.
-function processWeeklyEventBattle(state, data, events, quiet) {
+function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
   const event = state.war.event;
   if (!event || event.completed || event.troops <= 0) return;
   const fortress = data.fortresses.find((f) => f.id === event.castleId);
@@ -3499,13 +3651,18 @@ function processWeeklyEventBattle(state, data, events, quiet) {
   const playerParticipants = participants.filter(isPlayerContingent);
   if (playerParticipants.length === 0) return;
 
+  const eventTraits = traitEffects(state);
   let playerDamage = 0;
   let allyDamage = 0;
   for (const c of participants) {
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterMultiplierForSkill(c.troopType, definition.troopType,
         c.skill, c.stars) *
-      powerFactor(c.troopType) * rulerPowerMultiplierFor(state, c);
+      powerFactor(c.troopType) *
+      terrainTroopMultiplier(fortress.id, c.troopType) *
+      formationMultiplier(c.formation, 'attack') *
+      rulerPowerMultiplierFor(state, c) *
+      (isPlayerContingent(c) ? eventTraits.attackPowerMultiplier : 1);
     if (isPlayerContingent(c)) playerDamage += damage;
     else allyDamage += damage * 0.5;
   }
@@ -3518,13 +3675,19 @@ function processWeeklyEventBattle(state, data, events, quiet) {
   const killExact = (event.killCarry || 0) + actualPlayerDamage;
   const kills = Math.floor(killExact);
   event.killCarry = killExact - kills;
-  if (kills > 0) recordMetaEvent(state, 'kills', kills);
+  if (kills > 0) {
+    recordMetaEvent(state, 'kills', kills);
+    recordMission(state, 'event', kills, tickTime || Date.now(),
+      { skipMeta: true, segment: Boolean(tickTime) });
+  }
 
   const participantMain = mainTroopType(participants, 0, 'infantry');
   const eventDamage = Math.max(1, Math.round(
     (event.troops + eventLoss) * 0.03 * (1 + (event.buff || 0)) *
       counterMultiplier(definition.troopType, participantMain) *
-      powerFactor(definition.troopType)));
+      powerFactor(definition.troopType) *
+      terrainTroopMultiplier(fortress.id, definition.troopType) *
+      difficultyProfile(state).garrisonPowerMultiplier));
   const fallen = applyDamage(participants, eventDamage);
   if (fallen.length > 0) {
     castle.attackers = castle.attackers.filter((c) => c.troops > 0);
@@ -3870,7 +4033,7 @@ function processMarches(state, data, events, quiet) {
   processMarchList(state, data, events, quiet, 'aiMarches');
 }
 
-function tickOnce(state, data, events, quiet, rng) {
+function tickOnce(state, data, events, quiet, rng, tickTime) {
   state.war.tickCount += 1;
   settleReserveTroops(state);
   const poolMultiplier = rulerEffects(state).poolRegenMultiplier *
@@ -3886,7 +4049,7 @@ function tickOnce(state, data, events, quiet, rng) {
   }
   processRecruitQueues(state, data, events, quiet);
   processMarches(state, data, events, quiet);
-  processWeeklyEventBattle(state, data, events, quiet);
+  processWeeklyEventBattle(state, data, events, quiet, tickTime);
   // 컨디션 회복: 행군·전투 중이 아닌 부대는 사기가 기본값 쪽으로 돌아온다.
   if (Array.isArray(state.units)) {
     const busy = new Set((state.war.marches || []).map((m) => m.unitId));
@@ -3911,7 +4074,7 @@ function tickOnce(state, data, events, quiet, rng) {
     if (chatter) pushChat(state, events, chatter.who, chatter.text);
   }
   for (const fortress of data.fortresses) {
-    battleTick(state, data, fortress, state.war.castles[fortress.id], events, quiet);
+    battleTick(state, data, fortress, state.war.castles[fortress.id], events, quiet, tickTime);
   }
   // 승패로 바뀐 사기를 집결 버프에 바로 반영해 표시와 결산이 어긋나지 않게 한다.
   refreshPlayerBuffs(state, data);
@@ -3931,7 +4094,17 @@ export function settleWar(state, data, now, capSeconds, rngFn) {
   const quiet = ticks > 24; // 오래 비운 결산은 큰 사건만 남긴다
   // rngFn은 테스트에서 시드를 고정해 장기 시뮬레이션 흔들림을 없애는 용도다.
   const rng = rngFn || Math.random;
-  for (let i = 0; i < ticks; i += 1) tickOnce(state, data, events, quiet, rng);
+  // 구간 분할 귀속: 틱마다 그 틱의 시뮬레이션 시각으로 날짜·주·시즌·
+  // 주간 이벤트 경계를 먼저 넘긴 뒤 결산한다. 오프라인 구간에서 일어난
+  // 점령·방어가 복귀일 임무에 쌓이거나 지난 시즌에 남지 않는다.
+  const startTickAt = state.war.lastTickAt;
+  for (let i = 0; i < ticks; i += 1) {
+    const tickTime = startTickAt + (i + 1) * TICK_SECONDS * 1000;
+    ensureSeason(state, tickTime);
+    ensureWeeklyEvent(state, data, tickTime);
+    ensureDaily(state, tickTime, true);
+    tickOnce(state, data, events, quiet, rng, tickTime);
+  }
   state.war.lastTickAt += ticks * TICK_SECONDS * 1000;
   if (elapsedSeconds > cap) state.war.lastTickAt = now; // 상한을 넘긴 시간은 버린다
   cleanupDiplomacy(state, now);

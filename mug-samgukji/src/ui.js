@@ -28,7 +28,11 @@ import {
   isFortressGeneralUnlocked,
   GENERAL_GACHA_TEN_COST, GENERAL_MAX_STARS, ownsGeneral, pushHomeLog,
   RARITY_NAMES, recruitCostFor, recruitGeneral,
-  rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral, unequipItem,
+  accountShards, buyTraitPointWithShards, convertAllOverflow,
+  convertEquipmentOverflow, convertGeneralOverflow, enhanceShardCost,
+  equipmentOverflowCopies, generalOverflowCopies, SHARD_BY_RARITY,
+  rollEquipmentDrop, SKILLS, starUpCost, starUpGeneral,
+  TRAIT_POINT_SHARD_COST, unequipItem,
   unitGenerals,
 } from './state.js';
 import { GENERAL_PORTRAITS } from './portraits.js';
@@ -56,14 +60,16 @@ import {
   BASE_MOVE_COST_GOLD, movePlayerBase, playerHomeCastleId, playerTroopTotals,
   recruitCastleId, reinforcementPlan, setRecruitCastle, threatenedCastles,
   TICK_SECONDS, trainUnit, unitCastleId, unitCurrentTroops, unitDeployment,
-  unitMarch, unitTroopCap, WALL_FACTOR, weeklyEventDefinition,
+  garrisonMaxFor, unitMarch, unitTroopCap, upgradeCastleWall,
+  wallFactorFor, wallLevelOf, wallUpgradeCost, WALL_MAX_LEVEL,
+  weeklyEventDefinition, weeklyEventForecast,
   weeklyEventRemainingText, weeklyEventReward, withdrawAllPlayerUnits,
   withdrawPlayerUnit,
 } from './war.js';
 import {
   ALL_CLEAR_REWARD, claimableCount, claimMission, claimWeeklyMission,
-  isMissionDone, isWeeklyDone, MISSIONS, missionProgress, recordMission,
-  rewardText, WEEKLY_ALL_CLEAR_REWARD, WEEKLY_MISSIONS, weeklyProgress,
+  dailyMissions, isMissionDone, isWeeklyDone, missionProgress, recordMission,
+  rewardText, WEEKLY_ALL_CLEAR_REWARD, weeklyMissions, weeklyProgress,
 } from './missions.js';
 import {
   ACHIEVEMENTS, achievementClaimableCount, achievementProgress,
@@ -253,9 +259,16 @@ function weeklyEventPanelHtml(fortress) {
   const definition = weeklyEventDefinition(event.id);
   const troop = troopTypeById(data, definition.troopType);
   const reward = weeklyEventReward(state, event);
+  const forecast = weeklyEventForecast(state, data);
+  const forecastText = forecast && !event.completed
+    ? ' · 예상 전투력 내 집결 ' + fmt(forecast.playerPower) +
+      ' vs 이벤트 ' + fmt(forecast.eventPower) +
+      (forecast.participants === 0 ? ' (부대를 보내면 표시)' : '')
+    : '';
   return '<p class="event-line">' + definition.icon + ' <strong>' +
     definition.name + '</strong> · ' + definition.desc + ' 이벤트 부대 ' +
     troop.icon + ' ' + fmt(event.troops) + '/' + fmt(event.maxTroops) +
+    forecastText +
     '명 · ' + weeklyEventRemainingText(event, Date.now()) +
     (event.completed
       ? ' · 토벌 완료'
@@ -377,9 +390,9 @@ function claimAllRewards() {
     }
     return true;
   };
-  for (const mission of MISSIONS) collect(claimMission(state, mission.id));
+  for (const mission of dailyMissions(state)) collect(claimMission(state, mission.id));
   collect(claimMission(state, 'all'));
-  for (const mission of WEEKLY_MISSIONS) {
+  for (const mission of weeklyMissions(state)) {
     collect(claimWeeklyMission(state, mission.id));
   }
   collect(claimWeeklyMission(state, 'all'));
@@ -1678,7 +1691,7 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
         castle.garrison, fortress.garrisonType)
     : mainTroopType(castle.defenders, castle.garrison, fortress.garrisonType);
   const enemyMain = defending ? atkMain : defMain;
-  const wall = defending ? 1 : WALL_FACTOR * terrainWallMultiplier(fortress.id);
+  const wall = defending ? 1 : wallFactorFor(castle) * terrainWallMultiplier(fortress.id);
   const effects = rulerEffects(state);
   const traits = traitEffects(state);
   const sideName = defending ? 'defense' : 'attack';
@@ -1729,7 +1742,7 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
     ? contingentsPower(castle.attackers, 0, null, defMain, {
         side: 'attack',
         powerMultiplierFor: enemyMultiplierFor,
-      }) * WALL_FACTOR * terrainWallMultiplier(fortress.id)
+      }) * wallFactorFor(castle) * terrainWallMultiplier(fortress.id)
     : contingentsPower(castle.defenders, castle.garrison,
         fortress.garrisonType, atkMain, {
           side: 'defense',
@@ -1742,7 +1755,7 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
       defending ? defMain : atkMain, m.skill, m.stars,
       formationMultiplier(m.formation, enemySideName)) *
       terrainTroopMultiplier(fortress.id, m.troopType) *
-      (defending ? WALL_FACTOR * terrainWallMultiplier(fortress.id)
+      (defending ? wallFactorFor(castle) * terrainWallMultiplier(fortress.id)
         : castleStanceOf(castle).defenseMultiplier), 0);
   enemyPower += incomingEnemyPower;
   const currentPower = myPower + allyPower;
@@ -1877,12 +1890,34 @@ function supportButtonHtml(fortress, castle) {
       : '') + '</span></button>';
 }
 
+function castleWallHtml(fortress, castle) {
+  const level = wallLevelOf(castle);
+  if (castle.owner !== state.playerFaction) {
+    return '<p class="stance-line scout">🧱 정찰: 성벽 ' + level + '/' +
+      WALL_MAX_LEVEL + '단계 · 수비대 상한 ' +
+      fmt(garrisonMaxFor(fortress, castle)) + '명</p>';
+  }
+  const cost = wallUpgradeCost(fortress, castle);
+  const lack = cost === null ? 0 : cost - state.gold;
+  return '<div class="stance-panel"><p class="contingent-title">🧱 성벽 ' +
+    level + '/' + WALL_MAX_LEVEL + '단계 ' +
+    '<span class="muted">단계마다 받는 피해 -4% · 수비대 상한 +12% · ' +
+    '점령당하면 절반으로 깎임</span></p>' +
+    (cost === null
+      ? '<p class="muted">성벽 최고 단계다.</p>'
+      : '<button class="primary wall-upgrade-btn" data-action="wall-upgrade" ' +
+        'data-castle="' + fortress.id + '"' + (lack > 0 ? ' disabled' : '') +
+        '>성벽 ' + (level + 1) + '단계로 올리기 · 금 ' + fmt(cost) +
+        (lack > 0 ? '<span class="btn-sub">금 ' + fmt(lack) + ' 모자람</span>' : '') +
+        '</button>') + '</div>';
+}
+
 function castleStanceHtml(fortress, castle) {
   const stance = castleStanceOf(castle);
   if (castle.owner !== state.playerFaction) {
     return '<p class="stance-line scout">🔎 정찰: 적 성 운영 태세 ' +
       stance.icon + ' <strong>' + stance.name + '</strong> · ' + stance.desc +
-      '</p>';
+      '</p>' + castleWallHtml(fortress, castle);
   }
   const buttons = Object.values(CASTLE_STANCES).map((s) =>
     '<button class="stance-btn' + (stance.id === s.id ? ' selected' : '') +
@@ -1892,7 +1927,8 @@ function castleStanceHtml(fortress, castle) {
     '<span class="btn-sub">' + s.desc + '</span></button>').join('');
   return '<div class="stance-panel"><p class="contingent-title">🏯 성 운영 태세 ' +
     '<span class="muted">전방은 수성, 후방 큰 성은 징병이 유리</span></p>' +
-    '<div class="stance-row">' + buttons + '</div></div>';
+    '<div class="stance-row">' + buttons + '</div></div>' +
+    castleWallHtml(fortress, castle);
 }
 
 function castlePanelHtml() {
@@ -2188,7 +2224,7 @@ function castleDetailHtml() {
   const castle = state.war.castles[fortress.id];
   const ownerInfo = FACTION_INFO[castle.owner];
   const poolPct = Math.round((castle.recruitPool / poolMaxFor(fortress)) * 100);
-  const garrisonPct = Math.round((castle.garrison / fortress.garrisonMax) * 100);
+  const garrisonPct = Math.round((castle.garrison / garrisonMaxFor(fortress, castle)) * 100);
   const neighbors = fortress.neighbors.map((id) => {
     const n = data.fortresses.find((f) => f.id === id);
     const nInfo = FACTION_INFO[state.war.castles[id].owner];
@@ -2220,7 +2256,7 @@ function castleDetailHtml() {
   const atkPower = contingentsPower(castle.attackers, 0, null, defMain, {
     side: 'attack',
     powerMultiplierFor: detailMultiplierFor('attack'),
-  }) * WALL_FACTOR * terrainWallMultiplier(fortress.id);
+  }) * wallFactorFor(castle) * terrainWallMultiplier(fortress.id);
   const joined = targetParticipation(state, data, fortress.id);
   const isTarget = state.war.factionTargets[state.playerFaction] === fortress.id;
   const support = supportStatus(state).active;
@@ -2235,7 +2271,8 @@ function castleDetailHtml() {
     (state.character
       ? ' (군주 지력 ' + pctText(rulerEffects(state).fameBonusPct) + ')'
       : '') +
-    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(fortress.garrisonMax) +
+    ' · 성 수비대 ' + fmt(castle.garrison) + '/' + fmt(garrisonMaxFor(fortress, castle)) +
+    ' · 성벽 ' + wallLevelOf(castle) + '/' + WALL_MAX_LEVEL + '단계' +
     (castle.owner === state.playerFaction ? '' : ' · 난이도 수비 배율 ×' +
       difficultyProfile(state).garrisonPowerMultiplier.toFixed(2)) + '</p>' +
     weeklyEventPanelHtml(fortress) +
@@ -2446,19 +2483,19 @@ function missionsCardHtml() {
   return '<section class="card missions-card">' +
     '<div class="card-head"><span class="card-icon">📜</span><h2>오늘의 임무</h2>' +
     '<span class="muted">자정에 초기화' + fameNote + '</span></div>' +
-    missionRowsHtml(MISSIONS,
+    missionRowsHtml(dailyMissions(state),
       (m) => missionProgress(state, m), (m) => isMissionDone(state, m),
       state.daily.claimed, 'claim-mission') +
-    allClearRowHtml(MISSIONS, state.daily.claimed, ALL_CLEAR_REWARD,
+    allClearRowHtml(dailyMissions(state), state.daily.claimed, ALL_CLEAR_REWARD,
       '오늘 임무 전부 완료', 'claim-mission') +
     '</section>' +
     '<section class="card missions-card weekly-card">' +
     '<div class="card-head"><span class="card-icon">🗓</span><h2>주간 임무</h2>' +
     '<span class="muted">월요일 자정에 초기화 · 보상 큼</span></div>' +
-    missionRowsHtml(WEEKLY_MISSIONS,
+    missionRowsHtml(weeklyMissions(state),
       (m) => weeklyProgress(state, m), (m) => isWeeklyDone(state, m),
       state.weekly.claimed, 'claim-weekly') +
-    allClearRowHtml(WEEKLY_MISSIONS, state.weekly.claimed,
+    allClearRowHtml(weeklyMissions(state), state.weekly.claimed,
       WEEKLY_ALL_CLEAR_REWARD, '주간 임무 전부 완료', 'claim-weekly') +
     '</section>' +
     '<button class="sheet-link" data-action="open-sheet" data-sheet="records">' +
@@ -3407,10 +3444,22 @@ function generalCardHtml(key, record, isMain) {
 }
 
 // 별 올리기 버튼: 필요 복사본과 여분을 함께 보여주고, 모자라면 이유를 적는다.
+function overflowConvertButtonHtml(kind, key, overflow, rarity) {
+  if (overflow <= 0) return '';
+  const shards = overflow * (SHARD_BY_RARITY[rarity] || 1);
+  return '<button class="overflow-convert-btn" data-action="convert-overflow" ' +
+    'data-kind="' + kind + '" data-key="' + key + '">초과 복사본 ' +
+    overflow + '개 → 특성 조각 ' + shards + '개 전환</button>';
+}
+
 function starUpButtonHtml(key, record) {
   const need = starUpCost(record);
+  const g = generalById(data, record.id);
+  const convertBtn = overflowConvertButtonHtml('general', key,
+    generalOverflowCopies(record), g ? g.rarity : 'common');
   if (need === null) {
-    return '<div class="general-actions"><span class="star-max">★5 최고 별</span></div>';
+    return '<div class="general-actions"><span class="star-max">★5 최고 별</span>' +
+      convertBtn + '</div>';
   }
   const spare = (record.copies || 1) - 1;
   const lack = need - spare;
@@ -3421,13 +3470,17 @@ function starUpButtonHtml(key, record) {
     (generalStars(record) + 1) + ' · 복사본 ' + need + '개 소모' +
     (lack > 0 ? ' · 여분 ' + spare + '개 (부족 ' + lack + ')'
       : ' · 여분 ' + spare + '개') +
-    '</span></button></div>';
+    '</span></button>' + convertBtn + '</div>';
 }
 
 // 돌파 버튼: 필요 복사본과 여분을 보여주고, 모자라면 이유를 적는다.
 function breakthroughButtonHtml(item) {
   const need = breakthroughCost(item);
-  if (need === null) return '<span class="star-max">돌파 최고 단계</span>';
+  const convertBtn = overflowConvertButtonHtml('equipment', item.id,
+    equipmentOverflowCopies(item), item.rarity);
+  if (need === null) {
+    return '<span class="star-max">돌파 최고 단계</span>' + convertBtn;
+  }
   const spare = (item.copies || 1) - 1;
   const lack = need - spare;
   return '<button class="breakthrough-btn" data-action="breakthrough" data-id="' +
@@ -3435,7 +3488,7 @@ function breakthroughButtonHtml(item) {
     ((item.breakthrough || 0) + 1) + '단계' +
     '<span class="btn-sub">복사본 ' + need + '개 소모' +
     (lack > 0 ? ' · 여분 ' + spare + '개 (부족 ' + lack + ')'
-      : ' · 여분 ' + spare + '개') + '</span></button>';
+      : ' · 여분 ' + spare + '개') + '</span></button>' + convertBtn;
 }
 
 function generalGachaCardHtml() {
@@ -3670,6 +3723,12 @@ function collectionHtml() {
   return '<section class="card collection-summary"><div class="card-head">' +
     '<span class="card-icon">📚</span><h2>장수 도감</h2>' +
     '<span class="ready-badge">' + collectedCount + '/' + all.length + '명 수집</span></div>' +
+    '<p>특성 조각 <strong>' + fmt(accountShards(state)) + '개</strong> ' +
+    '<span class="muted">별·돌파 경로를 채우고 남는 초과 복사본을 전환해 모읍니다. ' +
+    '조각 ' + TRAIT_POINT_SHARD_COST + '개로 시즌 특성 포인트 1점을 살 수 있습니다.</span> ' +
+    '<button data-action="convert-all-overflow">초과 복사본 전부 전환</button> ' +
+    '<button data-action="buy-trait-point">특성 포인트 구매 · 조각 ' +
+    TRAIT_POINT_SHARD_COST + '개</button></p>' +
     '<p class="muted">도감은 새 판에서도 유지됩니다. 이번 판에 없는 도감 장수도 여기서 ' +
     '별을 올릴 수 있고, 등용·뽑기 구역에서 재등용할 수 있습니다. 미수집 장수는 ' +
     '해당 세력으로 새 판을 시작하거나 건업 같은 해금 조건을만족해야 모을 수 있습니다.</p></section>' +
@@ -3827,6 +3886,8 @@ function generalHtml() {
     '강화는 실패 없이 숙련도 100에서 +1단계, 단계마다 보너스 +20%. ' +
     '중복 장비를 소모하는 돌파는 단계마다 보너스 +10%(최대 ' +
     EQUIPMENT_MAX_BREAKTHROUGH + '단계)입니다.</p>' +
+    '<p>특성 조각 <strong>' + fmt(accountShards(state)) + '개</strong> ' +
+    '<span class="muted">초과 복사본 전환으로 모으고, 금 대신 강화 비용으로 쓸 수 있습니다.</span></p>' +
     '<p class="contingent-title">장착 대상</p>' +
     '<div class="general-chips equip-owner-row">' + ownerChips + '</div>' +
     equipOwnerSummaryHtml();
@@ -3878,7 +3939,10 @@ function generalHtml() {
           '</button>';
       })() +
       (maxed ? '' : '<button data-action="enhance" data-id="' + item.id + '"' +
-        (state.gold < cost ? ' disabled' : '') + '>강화 · 금 ' + fmt(cost) + '</button>') +
+        (state.gold < cost ? ' disabled' : '') + '>강화 · 금 ' + fmt(cost) + '</button>' +
+        '<button data-action="enhance-shards" data-id="' + item.id + '"' +
+        (accountShards(state) < enhanceShardCost(item, state) ? ' disabled' : '') +
+        '>조각 강화 · 조각 ' + enhanceShardCost(item, state) + '개</button>') +
       breakthroughButtonHtml(item) +
       '</div></div>';
   }
@@ -4040,6 +4104,7 @@ function helpHtml() {
     '즉시 급행은 바로 출발, 집결 진격은 집결지에서 모여 같은 시각에 함께 도착한다.',
     '증원은 이동 시간이 걸려 도착하며 도착 전에는 전투력에 들어가지 않는다.',
     '상성은 馬 기병 ▶ 弓 궁병 ▶ 扇 책사 ▶ 劍 보병 순으로 유리하다.',
+    '점령·방어 보상은 전투 피해 기여율에 비례한다(하한 20%). 막차로 붙어도 몫은 받되 전액은 아니다.',
   ]) + topic('🪖 징병과 거점', [
     '징병은 지도 탭 빠른 징병에서만 한다. 틱당 최대 300명, 대기열로 차례로 충원된다.',
     '거점은 징병 기본 도시이며 풀 회복·충원이 25% 빠르다.',
@@ -4051,6 +4116,7 @@ function helpHtml() {
     '진형은 출정 전에 고른다: 균형·돌격·방진·기동. 행군·집결 중에는 바꿀 수 없다.',
     '성 운영 태세는 균형·수성·징병 중 고르며 수비와 징병 속도가 서로 맞바뀐다.',
     '성이 많으면 내 성 관리에서 전선 수성·후방 징병 프리셋으로 한 번에 정리할 수 있다.',
+    '내 성 성벽은 최대 5단계까지 금으로 올릴 수 있다. 단계마다 받는 피해 -4%·수비대 상한 +12%, 점령당하면 절반으로 깎인다.',
   ]) + topic('🕊 외교와 전술', [
     '외교 사신은 6분 간격으로 휴전·동맹 제안을 가져온다. 협정 상대 성을 공격하면 배신으로 처리된다.',
     '야습·기습은 교전 중일 때만 발동하는 쿨다운 전술 행동이다.',
@@ -4061,6 +4127,7 @@ function helpHtml() {
   ]) + topic('💎 재화와 뽑기', [
     '금은 징병·등용·강화, 보석은 뽑기와 상점에 쓴다.',
     '장수·장비 중복은 사라지지 않고 쌓여 별 올리기와 돌파 재료가 된다.',
+    '별·돌파 경로를 채우고 남는 초과 복사본은 특성 조각으로 전환할 수 있다. 조각은 금 대신 강화에 쓰거나 60개로 시즌 특성 포인트를 산다.',
     '뽑기 확률과 천장은 장수·장비 탭 뽑기 카드에 표시된다.',
   ]);
 }
@@ -4081,8 +4148,6 @@ function openModal(html, kind) {
   el('modal-root').innerHTML =
     '<div class="modal-overlay" data-action="modal-overlay"><div class="modal" role="dialog" aria-modal="true">' +
     html + '</div></div>';
-  disarmBackExit();
-  syncBackHistory();
 }
 
 function closeModal() {
@@ -4090,144 +4155,8 @@ function closeModal() {
   el('modal-root').innerHTML = '';
 }
 
-function dismissCurrentModal() {
-  if (!isModalOpen()) return false;
-  if (currentModalKind === 'character') {
-    syncCharDraftName();
-    state.characterDeferred = true;
-    closeModal();
-    showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
-      { onceKey: 'char-defer-hint' });
-    hooks.save();
-    render();
-  } else {
-    closeModal();
-  }
-  return true;
-}
-
 export function isModalOpen() {
   return el('modal-root').innerHTML !== '';
-}
-
-// ---------- 모바일 뒤로가기(popstate) 가드 ----------
-
-const BACK_DEBOUNCE_MS = 250;
-const EXIT_WINDOW_MS = 2000;
-let backGuardInstalled = false;
-let backExitArmed = false;
-let backExitArmedAt = 0;
-let backExitTimer = null;
-let lastBackActionAt = 0;
-let backExiting = false;
-
-function pushHistoryLayer(layer) {
-  try {
-    window.history.pushState({ __backGuard: true, __layer: layer }, '', window.location.href);
-  } catch (err) {}
-}
-
-function replaceHistoryLayer(layer) {
-  try {
-    window.history.replaceState({ __backGuard: true, __layer: layer }, '', window.location.href);
-  } catch (err) {}
-}
-
-function isBackBaseState() {
-  return !isModalOpen() && !openSheet && currentTab === 'map';
-}
-
-function showBackToast(message) {
-  const toast = el('back-toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.hidden = false;
-}
-
-function hideBackToast() {
-  const toast = el('back-toast');
-  if (!toast) return;
-  toast.hidden = true;
-}
-
-function disarmBackExit() {
-  backExitArmed = false;
-  backExitArmedAt = 0;
-  if (backExitTimer) {
-    clearTimeout(backExitTimer);
-    backExitTimer = null;
-  }
-  hideBackToast();
-}
-
-function syncBackHistory() {
-  if (!backGuardInstalled) return;
-  if (!isBackBaseState()) {
-    const st = window.history.state;
-    if (!st || !st.__backGuard) pushHistoryLayer('guard');
-    if (!window.history.state || window.history.state.__layer !== 'sub') {
-      pushHistoryLayer('sub');
-    }
-  }
-}
-
-function onPopState(event) {
-  if (backExiting) return;
-  const now = Date.now();
-  const st = event.state;
-  const hasGuard = Boolean(st && st.__backGuard);
-
-  if (isModalOpen() || openSheet || currentTab !== 'map') {
-    disarmBackExit();
-    if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
-      if (!hasGuard) pushHistoryLayer('guard');
-      if (!st || st.__layer !== 'sub') pushHistoryLayer('sub');
-      return;
-    }
-    lastBackActionAt = now;
-    if (isModalOpen()) {
-      dismissCurrentModal();
-    } else if (openSheet) {
-      openSheet = null;
-      render();
-    } else if (currentTab !== 'map') {
-      currentTab = 'map';
-      render();
-    }
-    if (!hasGuard) pushHistoryLayer('guard');
-    if (!isBackBaseState()) pushHistoryLayer('sub');
-    return;
-  }
-
-  if (backExitArmed && (now - backExitArmedAt <= EXIT_WINDOW_MS)) {
-    disarmBackExit();
-    backExiting = true;
-    if (hasGuard) window.history.go(-2);
-    else window.history.back();
-    return;
-  }
-  if (now - lastBackActionAt < BACK_DEBOUNCE_MS) {
-    if (!hasGuard) pushHistoryLayer('guard');
-    return;
-  }
-  backExitArmed = true;
-  backExitArmedAt = now;
-  showBackToast('한 번 더 누르면 나갑니다');
-  if (backExitTimer) clearTimeout(backExitTimer);
-  backExitTimer = setTimeout(disarmBackExit, EXIT_WINDOW_MS);
-  if (!hasGuard) pushHistoryLayer('guard');
-}
-
-function initBackGuard() {
-  if (backGuardInstalled || typeof window === 'undefined' || !window.history) return;
-  backGuardInstalled = true;
-  if (window.history.state && window.history.state.__backGuard) {
-    replaceHistoryLayer('guard');
-  } else {
-    pushHistoryLayer('guard');
-  }
-  if (!isBackBaseState()) pushHistoryLayer('sub');
-  window.addEventListener('popstate', onPopState);
 }
 
 // ---------- 군주 생성 ----------
@@ -4504,7 +4433,6 @@ export function render() {
   }
   lastViewKey = viewKey;
   lastOpenSheet = openSheet;
-  syncBackHistory();
 }
 
 export function tickUi() {
@@ -4772,6 +4700,14 @@ function onAction(action, target) {
     showBanner((fortress ? fortress.name : '성') + ' 운영 태세 ' +
       result.stance.icon + ' ' + result.stance.name + ' · ' + result.stance.desc);
     processEvents(result.events || []);
+    hooks.save();
+    render();
+  } else if (action === 'wall-upgrade') {
+    const result = upgradeCastleWall(state, data, target.dataset.castle);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.fortress.name + ' 성벽 ' + result.wallLevel +
+      '단계! 받는 피해 -4% · 수비대 상한 +12% (금 -' + fmt(result.cost) + ')');
+    playSound('coin');
     hooks.save();
     render();
   } else if (action === 'castle-stance-bulk') {
@@ -5106,6 +5042,31 @@ function onAction(action, target) {
     celebrate('star', '⚔ ' + result.item.name + ' 돌파 ' +
       result.breakthrough + '단계');
     playSound('sparkle');
+  } else if (action === 'convert-overflow') {
+    const result = target.dataset.kind === 'equipment'
+      ? convertEquipmentOverflow(state, target.dataset.key)
+      : convertGeneralOverflow(state, data, target.dataset.key);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner('초과 복사본 ' + result.converted + '개 → 특성 조각 ' +
+      result.shards + '개 (보유 ' + fmt(result.balance) + '개)');
+    playSound('sparkle');
+    hooks.save();
+    render();
+  } else if (action === 'convert-all-overflow') {
+    const result = convertAllOverflow(state, data);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner('초과 복사본 ' + result.converted + '개 → 특성 조각 ' +
+      result.shards + '개 (보유 ' + fmt(result.balance) + '개)');
+    playSound('sparkle');
+    hooks.save();
+    render();
+  } else if (action === 'buy-trait-point') {
+    const result = buyTraitPointWithShards(state);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner('시즌 특성 포인트 1점을 얻었다. 특성 화면에서 반대편 특성을 열 수 있다.');
+    playSound('fanfare');
+    hooks.save();
+    render();
   } else if (action === 'gacha-equip') {
     const item = state.equipment.find((e) => e.id === target.dataset.id);
     if (!item) return;
@@ -5141,8 +5102,9 @@ function onAction(action, target) {
       ? result.item.name + ' +' + result.item.level + ' 강화 성공!'
       : result.item.name + ' 강화 숙련도 ' + result.item.proficiency + '%');
     playSound(result.leveled ? 'victory' : 'click');
-  } else if (action === 'enhance') {
-    const result = enhanceEquipment(state, target.dataset.id);
+  } else if (action === 'enhance' || action === 'enhance-shards') {
+    const result = enhanceEquipment(state, target.dataset.id,
+      action === 'enhance-shards' ? 'shards' : undefined);
     if (result.ok) {
       showBanner(result.leveled
         ? result.item.name + ' +' + result.item.level + ' 강화 성공!'
@@ -5545,7 +5507,6 @@ export function mount(initialState, gameData, gameHooks) {
   document.addEventListener('click', (event) => {
     const tabBtn = event.target.closest('#tabbar button');
     if (tabBtn) {
-      disarmBackExit();
       currentTab = tabBtn.dataset.tab;
       openSheet = null;
       playSound('click');
@@ -5558,7 +5519,6 @@ export function mount(initialState, gameData, gameHooks) {
       if (actionBtn.dataset.action === 'close-sheet' && event.target !== actionBtn &&
           !actionBtn.dataset.close) return;
       if (actionBtn.disabled) return;
-      disarmBackExit();
       onAction(actionBtn.dataset.action, actionBtn);
     }
   });
@@ -5566,7 +5526,17 @@ export function mount(initialState, gameData, gameHooks) {
     if (event.key !== 'Escape') return;
     if (isModalOpen()) {
       event.preventDefault();
-      dismissCurrentModal();
+      if (currentModalKind === 'character') {
+        syncCharDraftName();
+        state.characterDeferred = true;
+        closeModal();
+        showBanner('더보기 탭 → 계정에서 언제든 군주를 만들 수 있다.',
+          { onceKey: 'char-defer-hint' });
+        hooks.save();
+        render();
+      } else {
+        closeModal();
+      }
     } else if (openSheet) {
       event.preventDefault();
       openSheet = null;
@@ -5574,7 +5544,6 @@ export function mount(initialState, gameData, gameHooks) {
     }
   });
   render();
-  initBackGuard();
 }
 
 export function replaceState(newState) {

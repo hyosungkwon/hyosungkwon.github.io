@@ -48,7 +48,7 @@ import {
   nearestOwnedCastleId, normalizeWar, PRESSURE_REWARD_MAX_CLAIMS, RANKS,
   SUPPORT_COOLDOWN_TICKS, unitTroopCap,
 } from './war.js';
-import { emptyDaily, emptyWeekly } from './missions.js';
+import { emptyDaily, emptyWeekly, recordMission } from './missions.js';
 import { createMeta, normalizeMeta, recordMetaEvent } from './meta.js';
 import {
   buffWithCondition, CHARACTER_KEY, CHARACTER_STAT_CAP, createCharacterRecord,
@@ -56,7 +56,10 @@ import {
   UNIT_CONDITION_COOLDOWN_TICKS, UNIT_REST_TICKS, validateCharacterCreation,
 } from './hero.js';
 import { subjectParticle, topicParticle } from './text.js';
-import { emptyRulerTraits, normalizeRulerTraits, traitEffects } from './traits.js';
+import {
+  awardSeasonTraitPoints, availableSeasonTraitPoints, emptyRulerTraits,
+  normalizeRulerTraits, TRAIT_TIERS, traitEffects,
+} from './traits.js';
 import { emptyCheckin, normalizeCheckin } from './retention.js';
 import {
   emptyMonetization, EQUIPMENT_GACHA_GEM_COST,
@@ -67,7 +70,7 @@ import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 23;
+export const STATE_VERSION = 24;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {
@@ -181,7 +184,7 @@ export function createNewState(data, now, factionId) {
     multiplayer: emptyMultiplayer(), // 멀티 준비 상태 (기본 로컬 폴백)
     campaign: { number: 1, challengeLevel: 0, startedAt: now }, // 천하통일 뒤 새 판·도전 단계
     // 계정 도감: 판이 바뀌어도 남는 장수 수집(별·복사본·수련 스탯).
-    account: { generals: { [g.id]: generalRecord(g) } },
+    account: { generals: { [g.id]: generalRecord(g) }, shards: 0 },
     roster: [],
     training: null,
     equipment: [
@@ -350,7 +353,11 @@ export function normalizeState(raw, data, now) {
       }
     }
   }
-  s.account = { generals: accountGenerals };
+  s.account = {
+    generals: accountGenerals,
+    shards: Math.max(0, Math.floor(num(
+      raw.account && raw.account.shards, 0))),
+  };
   s.training =
     raw.training && typeof raw.training === 'object' && raw.training.stat && raw.training.endsAt
       ? {
@@ -1135,6 +1142,7 @@ export function recruitGeneral(state, data, generalId) {
     const record = JSON.parse(JSON.stringify(accountGeneralRecord(state, g.id)));
     state.roster.push(record);
     recordMetaEvent(state, 'recruitGeneral');
+  recordMission(state, 'recruitGeneral', 1, Date.now(), { skipMeta: true });
     pushHomeLog(state, g.name + subjectParticle(g.name) +
       ' 다시 막하에 들었다. 도감의 ★' + generalStars(record) +
       ' 성장 그대로다.');
@@ -1142,6 +1150,7 @@ export function recruitGeneral(state, data, generalId) {
   }
   const added = addGeneralCopy(state, g);
   recordMetaEvent(state, 'recruitGeneral');
+  recordMission(state, 'recruitGeneral', 1, Date.now(), { skipMeta: true });
   pushHomeLog(state, added.duplicate
     ? g.name + ' 중복 등용! 보유 ×' + added.copies +
       ' — 별 올리기 재료로 쌓였다.'
@@ -1202,6 +1211,133 @@ export function breakthroughEquipment(state, itemId) {
     ok: true, item, breakthrough: item.breakthrough,
     copies: item.copies, spent: need,
   };
+}
+
+// ---------- 초과 복사본 전환 (특성 조각) ----------
+// 별·돌파 경로를 다 채우고도 남는 복사본만 전환할 수 있어 성장 재료를
+// 실수로 태우지 않는다. 조각은 계정에 남고 금으로는 바꾸지 못한다.
+export const SHARD_BY_RARITY = { common: 1, rare: 2, epic: 4, legend: 8 };
+export const TRAIT_POINT_SHARD_COST = 60;
+
+export function accountShards(state) {
+  if (!state.account) state.account = { generals: {}, shards: 0 };
+  if (typeof state.account.shards !== 'number') state.account.shards = 0;
+  return state.account.shards;
+}
+
+export function generalOverflowCopies(record) {
+  if (!record) return 0;
+  const stars = generalStars(record);
+  const needed = STAR_UP_COSTS.slice(stars - 1)
+    .reduce((sum, cost) => sum + cost, 0);
+  return Math.max(0, (record.copies || 1) - 1 - needed);
+}
+
+export function equipmentOverflowCopies(item) {
+  if (!item) return 0;
+  const stage = Math.min(EQUIPMENT_MAX_BREAKTHROUGH, item.breakthrough || 0);
+  const needed = BREAKTHROUGH_COSTS.slice(stage)
+    .reduce((sum, cost) => sum + cost, 0);
+  return Math.max(0, (item.copies || 1) - 1 - needed);
+}
+
+export function convertGeneralOverflow(state, data, key, count) {
+  const accountId = String(key).startsWith('account:')
+    ? String(key).slice(8) : null;
+  const record = accountId
+    ? accountGeneralRecord(state, accountId)
+    : findGeneralRecord(state, key);
+  if (!record) return { ok: false, error: '없는 장수다.' };
+  const g = data.generals.find((x) => x.id === record.id);
+  const overflow = generalOverflowCopies(record);
+  const amount = Math.min(overflow,
+    count === undefined ? overflow : Math.max(0, Math.floor(count)));
+  if (amount <= 0) {
+    return { ok: false, error: '전환할 초과 복사본이 없다. 별 올리기 재료는 남겨 둔다.' };
+  }
+  const shards = amount * (SHARD_BY_RARITY[g ? g.rarity : 'common'] || 1);
+  record.copies -= amount;
+  accountShards(state);
+  state.account.shards += shards;
+  if (accountId) {
+    const inCampaign = state.general.id === accountId
+      ? state.general : state.roster.find((r) => r.id === accountId);
+    if (inCampaign) inCampaign.copies = record.copies;
+  } else {
+    syncAccountGeneral(state, record);
+  }
+  pushHomeLog(state, (g ? g.name : record.id) + ' 초과 복사본 ' + amount +
+    '개를 특성 조각 ' + shards + '개로 바꿨다.');
+  return { ok: true, converted: amount, shards, balance: state.account.shards };
+}
+
+export function convertEquipmentOverflow(state, itemId, count) {
+  const item = state.equipment.find((e) => e.id === itemId);
+  if (!item) return { ok: false, error: '없는 장비다.' };
+  const overflow = equipmentOverflowCopies(item);
+  const amount = Math.min(overflow,
+    count === undefined ? overflow : Math.max(0, Math.floor(count)));
+  if (amount <= 0) {
+    return { ok: false, error: '전환할 초과 복사본이 없다. 돌파 재료는 남겨 둔다.' };
+  }
+  const shards = amount * (SHARD_BY_RARITY[item.rarity] || 1);
+  item.copies -= amount;
+  accountShards(state);
+  state.account.shards += shards;
+  pushHomeLog(state, item.name + ' 초과 복사본 ' + amount +
+    '개를 특성 조각 ' + shards + '개로 바꿨다.');
+  return { ok: true, converted: amount, shards, balance: state.account.shards };
+}
+
+export function convertAllOverflow(state, data) {
+  let converted = 0;
+  let shards = 0;
+  for (const id of Object.keys(state.account.generals || {})) {
+    const result = convertGeneralOverflow(state, data, 'account:' + id);
+    if (result.ok) { converted += result.converted; shards += result.shards; }
+  }
+  for (const item of [...state.equipment]) {
+    const result = convertEquipmentOverflow(state, item.id);
+    if (result.ok) { converted += result.converted; shards += result.shards; }
+  }
+  if (converted <= 0) {
+    return { ok: false, error: '전환할 초과 복사본이 없다.' };
+  }
+  return { ok: true, converted, shards, balance: state.account.shards };
+}
+
+// 조각으로 시즌 특성 포인트 구매. 반대편 특성을 열 자리가 남아 있을
+// 때만 팔아 포인트가 무용하게 쌓이지 않게 한다.
+export function buyTraitPointWithShards(state) {
+  const selected = new Set(
+    (state.rulerTraits && state.rulerTraits.selected) || []);
+  let dualSlots = 0;
+  for (const tier of TRAIT_TIERS) {
+    const picked = tier.choices.filter((c) => selected.has(c.id)).length;
+    if (picked === 1) dualSlots += 1;
+  }
+  if (dualSlots <= availableSeasonTraitPoints(state)) {
+    return {
+      ok: false,
+      error: '반대편 특성을 열 자리가 없거나 포인트가 이미 충분하다.',
+    };
+  }
+  if (accountShards(state) < TRAIT_POINT_SHARD_COST) {
+    return {
+      ok: false,
+      error: '특성 조각이 ' +
+        (TRAIT_POINT_SHARD_COST - state.account.shards) + '개 모자라다.',
+    };
+  }
+  state.account.shards -= TRAIT_POINT_SHARD_COST;
+  awardSeasonTraitPoints(state, 1);
+  pushHomeLog(state, '특성 조각 ' + TRAIT_POINT_SHARD_COST +
+    '개로 시즌 특성 포인트 1점을 얻었다.');
+  return { ok: true, balance: state.account.shards };
+}
+
+export function enhanceShardCost(item, state) {
+  return Math.max(1, Math.round(enhanceCost(item, state) / 400));
 }
 
 export const GENERAL_EQUIPMENT_SLOTS = ['무기', '방어구'];
@@ -1309,15 +1445,27 @@ export function enhanceCost(item, state) {
 }
 
 // 장비 강화: 실패 없음, 숙련도 +25, 100에서 레벨 +1 (최대 10)
-export function enhanceEquipment(state, itemId) {
+export function enhanceEquipment(state, itemId, payWith) {
   const item = state.equipment.find((e) => e.id === itemId);
   if (!item) return { ok: false, error: '없는 장비다.' };
   if (item.level >= EQUIPMENT_MAX_LEVEL) return { ok: false, error: '이미 최고 단계다.' };
   const cost = enhanceCost(item, state);
-  if (state.gold < cost) {
-    return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+  let shardCost = 0;
+  if (payWith === 'shards') {
+    shardCost = enhanceShardCost(item, state);
+    if (accountShards(state) < shardCost) {
+      return {
+        ok: false,
+        error: '특성 조각이 ' + (shardCost - state.account.shards) + '개 부족하다.',
+      };
+    }
+    state.account.shards -= shardCost;
+  } else {
+    if (state.gold < cost) {
+      return { ok: false, error: '금이 ' + Math.ceil(cost - state.gold) + ' 부족하다.' };
+    }
+    state.gold -= cost;
   }
-  state.gold -= cost;
   item.proficiency = Math.min(100, (item.proficiency || 0) + 25);
   let leveled = false;
   if (item.proficiency >= 100) {
@@ -1326,7 +1474,7 @@ export function enhanceEquipment(state, itemId) {
     leveled = true;
     pushHomeLog(state, item.name + ' 강화 성공! +' + item.level + ' 단계가 됐다.');
   }
-  return { ok: true, item, leveled, cost };
+  return { ok: true, item, leveled, cost: shardCost > 0 ? 0 : cost, shardCost };
 }
 
 export function pushHomeLog(state, text) {
@@ -1346,6 +1494,10 @@ export function settleOffline(state, now) {
   while (state.training && now >= state.training.endsAt) {
     const done = completeTraining(state);
     if (!done) break;
+    // 수련 완료는 복귀일이 아니라 실제 종료 시각 구간에 귀속한다.
+    recordMission(state, 'train', 1, done.completedAt || now,
+      { segment: true });
+    done.recorded = true;
     trainingCompleted = done;
     trainingCount += 1;
   }
@@ -1412,7 +1564,7 @@ export function completeTraining(state) {
     if (refunded > 0) state.gold += refunded;
     return {
       stat, value: null, capped: true, generalId: generalId || 'main',
-      queuedRemaining: 0, refunded,
+      queuedRemaining: 0, refunded, completedAt: prevEndsAt,
     };
   }
   record.proficiency[stat] = Math.min(100, record.proficiency[stat] + 25);
@@ -1426,6 +1578,7 @@ export function completeTraining(state) {
     result = { stat, value: null, generalId: generalId || 'main' };
   }
   if (!isCharacter) syncAccountGeneral(state, record);
+  result.completedAt = prevEndsAt;
   result.queuedRemaining = Math.max(0, queue - 1);
   result.refunded = 0;
   if (queue > 0) {
@@ -1546,6 +1699,7 @@ export function drawEquipmentGacha(state, count, rng, currency) {
     ['common', 'rare', 'epic', 'legend'].indexOf(b.item.rarity) -
     ['common', 'rare', 'epic', 'legend'].indexOf(a.item.rarity))[0];
   recordMetaEvent(state, 'gacha', count);
+  recordMission(state, 'gacha', count, Date.now(), { skipMeta: true });
   pushHomeLog(state, '장비 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.item.rarity] + ' ' + best.item.name + '이다.');
   return {
@@ -1649,6 +1803,7 @@ export function drawGeneralGacha(state, data, count, rng, currency) {
     ['common', 'rare', 'epic', 'legend'].indexOf(b.general.rarity) -
     ['common', 'rare', 'epic', 'legend'].indexOf(a.general.rarity))[0];
   recordMetaEvent(state, 'generalGacha', count);
+  recordMission(state, 'gacha', count, Date.now(), { skipMeta: true });
   pushHomeLog(state, '장수 뽑기 ' + count + '회 완료. 최고 등급은 ' +
     RARITY_NAMES[best.general.rarity] + ' ' + best.general.name + '이다.');
   return {

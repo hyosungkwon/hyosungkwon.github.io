@@ -101,7 +101,7 @@ check('v18 세이브가 v19로 마이그레이션되며 특성 필드가 안전�
   delete old.rulerTraits;
   const loaded = normalizeState(JSON.parse(JSON.stringify(old)), data, NOW);
   assert.equal(loaded.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 23);
+  assert.equal(STATE_VERSION, 24);
   assert.deepEqual(loaded.rulerTraits, {
     selected: [], seasonPoints: 0, spentSeasonPoints: 0,
   });
