@@ -713,6 +713,65 @@ export function setCastleStance(state, data, castleId, stanceId) {
   return { ok: true, castleId, stance, events };
 }
 
+// 전선/후방 분류: 적 성에 인접한 내 성이 전선, 나머지가 후방이다.
+// 중반 이후 성이 늘면 태세를 하나씩 바꾸는 반복 노동이 되므로 일괄 프리셋을 둔다.
+export function castleStanceGroups(state, data) {
+  const frontline = [];
+  const interior = [];
+  for (const fortress of data.fortresses) {
+    const castle = state.war.castles[fortress.id];
+    if (!castle || castle.owner !== state.playerFaction) continue;
+    const isFrontline = fortress.neighbors.some((id) =>
+      state.war.castles[id] &&
+      state.war.castles[id].owner !== state.playerFaction);
+    (isFrontline ? frontline : interior).push(fortress.id);
+  }
+  return { frontline, interior };
+}
+
+export const CASTLE_STANCE_PRESETS = {
+  frontline: { name: '전선 수성·후방 징병', icon: '🧭' },
+  fortress: { name: '전 성 수성', icon: '🏯' },
+  recruit: { name: '전 성 징병', icon: '🪖' },
+  balanced: { name: '전 성 균형', icon: '⚖' },
+};
+
+// 태세 일괄 프리셋. 이미 그 태세인 성은 건드리지 않고 바뀐 수만 센다.
+// 전선 프리셋은 전선=수성, 후방=징병으로 한 번에 정리한다.
+export function applyCastleStancePreset(state, data, presetId) {
+  const preset = CASTLE_STANCE_PRESETS[presetId];
+  if (!preset) return { ok: false, error: '없는 태세 프리셋이다.' };
+  const groups = castleStanceGroups(state, data);
+  const plan = presetId === 'frontline'
+    ? [
+      ...groups.frontline.map((id) => [id, 'fortress']),
+      ...groups.interior.map((id) => [id, 'recruit']),
+    ]
+    : [...groups.frontline, ...groups.interior].map((id) => [id, presetId]);
+  if (!plan.length) return { ok: false, error: '태세를 바꿀 내 성이 없다.' };
+  let changed = 0;
+  for (const [castleId, stanceId] of plan) {
+    const castle = state.war.castles[castleId];
+    if (castle.stance !== stanceId) {
+      castle.stance = stanceId;
+      changed += 1;
+    }
+  }
+  if (!changed) {
+    return { ok: false, error: '이미 ' + preset.name + ' 상태다.' };
+  }
+  const events = [];
+  pushLog(state, events, '성 운영 태세 일괄 적용: ' + preset.icon + ' ' +
+    preset.name + ' · ' + changed + '곳 변경 (전선 ' +
+    groups.frontline.length + '곳 · 후방 ' + groups.interior.length +
+    '곳).', true);
+  return {
+    ok: true, preset, changed,
+    frontline: groups.frontline.length, interior: groups.interior.length,
+    events,
+  };
+}
+
 // 부대 진형 변경. 행군·집결 중에는 바꿀 수 없어 출정 전 선택이 의미를 갖는다.
 export function setUnitFormation(state, data, unitId, formationId) {
   const unit = unitById(state, unitId);
@@ -2514,9 +2573,15 @@ export function endgameStatus(state, data) {
   const endgame = ensureEndgame(state);
   const pressureActive = Boolean(endgame.pressureFaction &&
     state.war.tickCount < endgame.pressureExpiresTick);
+  const playerCastles = dominant.counts[state.playerFaction] || 0;
   return {
     ...dominant,
     endgame,
+    playerCastles,
+    remainingCastles: Math.max(0, dominant.total - playerCastles),
+    // 선두 세력이 연합 견제(35성)까지 몇 성 남았는지. 이미 넘었으면 0.
+    pressureIn: Math.max(0, DOMINANCE_CASTLES - dominant.castles),
+    aliveFactions: FACTIONS.filter((f) => dominant.counts[f] > 0).length,
     pressureActive,
     pressureRemainingTicks: pressureActive
       ? endgame.pressureExpiresTick - state.war.tickCount : 0,

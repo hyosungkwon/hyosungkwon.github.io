@@ -78,8 +78,8 @@ check('난이도: 도전 회복 완화와 관직·시즌·도전 중첩 상한',
   assert.equal(profile.garrisonRegenMultiplier, 1.65);
 });
 
-check('콘텐츠: 이벤트 6종·시즌 목표 8종·업적 34종과 등용 시즌 진행', () => {
-  assert.equal(WEEKLY_EVENTS.length, 6);
+check('콘텐츠: 이벤트 7종·시즌 목표 8종·업적 34종과 등용 시즌 진행', () => {
+  assert.equal(WEEKLY_EVENTS.length, 7);
   assert.equal(SEASON_GOALS.length, 8);
   assert.equal(ACHIEVEMENTS.length, 34);
   const state = createNewState(data, NOW, 'shu');

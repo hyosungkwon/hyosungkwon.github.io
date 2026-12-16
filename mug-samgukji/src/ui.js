@@ -1,6 +1,7 @@
 // 화면 렌더·탭 전환·전국 지도(성 43개·세력 8개)·집결 현황·로그/채팅 패널·세력 선택.
 import {
-  BORROW_GRAIN_PER_TROOP, convertUnitTroopType, FACILITY_MAX_LEVEL,
+  BORROW_GRAIN_PER_TROOP, convertUnitTroopType, exchangeResources,
+  FACILITY_MAX_LEVEL,
   facilityRateAt, facilityUpgradeCost,
   farmRatePerHour, marketRatePerHour, poolMaxFor, poolRegenPerMinute,
   RECRUIT_AMOUNT, recruitCostGold, recruitPerSecond, recruitQueuePerTick,
@@ -40,6 +41,7 @@ import {
   UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN,
 } from './hero.js';
 import {
+  applyCastleStancePreset, CASTLE_STANCE_PRESETS, castleStanceGroups,
   CASTLE_STANCES, castleStanceOf, castleTotals, chooseEndgame,
   difficultyProfile, dispatchBulk, dispatchGrainRate, dispatchPlayer,
   effectiveStation, endgameStatus, ensureWeeklyEvent, FACTION_INFO, FACTIONS,
@@ -392,8 +394,17 @@ function nextGoalHtml() {
   }
   const targetId = recommendedTargetId();
   const target = targetId ? data.fortresses.find((f) => f.id === targetId) : null;
+  const status = endgameStatus(state, data);
+  // 통일 직전 구간에서는 남은 성 수를 목표에 붙여 끝이 보이게 한다.
+  const unificationNote = status.playerCastles >= 30 &&
+      status.remainingCastles > 0
+    ? ' · 👑 통일까지 ' + status.remainingCastles + '성' +
+      (status.pressureIn > 0 && status.faction === state.playerFaction
+        ? ' · 연합 견제까지 ' + status.pressureIn + '성' : '')
+    : '';
   return '<p class="next-goal">다음 목표 · ' +
     (target ? target.name + ' 공략' : '내 성 방어와 병력 확충') +
+    unificationNote +
     (nextRank ? ' · 다음 관직까지 명성 ' +
       fmt(Math.max(0, nextRank.fameCost - state.fame)) : '') + '</p>';
 }
@@ -979,6 +990,17 @@ function unitLocationsHtml() {
       ' · ' + troop.name + ' · ' + actual + '</span>' +
       '<span class="btn-sub">' + unitStatusText(unit) + '</span></button>';
   }).join('');
+  const stanceGroups = castleStanceGroups(state, data);
+  const stancePresetHtml = '<div class="stance-preset-box">' +
+    '<p class="stance-preset-head">🧭 성 태세 일괄 적용 · 전선 ' +
+    stanceGroups.frontline.length + '곳 · 후방 ' +
+    stanceGroups.interior.length + '곳</p>' +
+    '<div class="stance-preset-grid">' +
+    Object.entries(CASTLE_STANCE_PRESETS).map(([id, preset]) =>
+      '<button class="' + (id === 'frontline' ? 'primary ' : '') +
+      'stance-preset-btn" data-action="castle-stance-bulk" data-preset="' +
+      id + '">' + preset.icon + ' ' + preset.name + '</button>').join('') +
+    '</div></div>';
   return '<h2>🏠 거점·징병 도시</h2>' +
     '<p class="muted">내 거점은 <strong>' + home.name + '</strong>, 징병 도시는 <strong>' +
     (recruitCity ? recruitCity.name : '없음') + '</strong>' +
@@ -989,11 +1011,13 @@ function unitLocationsHtml() {
     '<p><strong>징병 도시</strong>는 실제로 풀을 써서 병사를 모으는 성입니다. ' +
     '거점과 다르게 고정할 수 있어, 풀 많은 후방 성에서 징병하면서 거점은 ' +
     '전선에 둘 수 있습니다.</p>' +
+    '<p><strong>태세 일괄 적용</strong>은 전선(적 성 인접)과 후방을 나눠 한 번에 ' +
+    '정리합니다. 성이 많아져도 하나씩 바꾸지 않아도 됩니다.</p>' +
     '<p><strong>거점을 전방·큰 성으로 옮기면</strong> 풀 상한이 크고 충원이 빠르며 ' +
     '철수 후 다시 나가기 가깝습니다. 대신 공격받기 쉬운 곳이면 거점을 잃어 ' +
     '징병 기본 도시가 후방으로 밀릴 수 있습니다. 이동은 금 ' +
     fmt(BASE_MOVE_COST_GOLD) + ', 쿨다운 10분입니다 (' + cooldownText + ').</p>' +
-    '</div>' +
+    '</div>' + stancePresetHtml +
     '<div class="unit-location-list">' + castleRows + '</div>' +
     '<h2>📍 내 부대 위치</h2>' +
     '<p class="troop-accounting">전체 병력 <strong>' + fmt(totals.total) +
@@ -2850,7 +2874,12 @@ function endgameCardHtml() {
   }
   if (status.castles >= 25) {
     return '<p class="dominance-line">👑 선두 ' + leader.flag + ' ' + leader.name +
-      '군 ' + status.castles + '/' + status.total + '성 · 35성부터 연합 견제 · ' +
+      '군 ' + status.castles + '/' + status.total + '성 · 내 성 ' +
+      status.playerCastles + '곳 · 통일까지 ' + status.remainingCastles +
+      '성 · 남은 세력 ' + status.aliveFactions + '개' +
+      (status.pressureIn > 0
+        ? ' · 연합 견제까지 선두 ' + status.pressureIn + '성'
+        : ' · 35성 연합 견제 구간') + ' · ' +
       status.campaign.number + '번째 판 · 도전 단계 ' +
       (status.campaign.challengeLevel || 0) + '</p>';
   }
@@ -3001,6 +3030,30 @@ function facilityGridHtml() {
 '<div class="facility-grid">' + cells + '</div></section>';
 }
 
+// 군량 시장: 금·군량 한쪽만 쌓일 때 쓰는 선택 교환(유지비 아님).
+// 매수·매도 가격 차이가 있어 왕복으로 자원이 늘지 않는다.
+function resourceExchangeHtml() {
+  const buyLack = Math.ceil(500 - state.gold);
+  const sellLack = Math.ceil(500 - state.grain);
+  return '<section class="card exchange-card">' +
+    '<div class="card-head"><span class="card-icon">🌾</span>' +
+    '<h2>군량 시장</h2><span class="muted">금 ' + fmt(state.gold) +
+    ' · 군량 ' + fmt(state.grain) + '</span></div>' +
+    '<p class="muted">파견 군량이 모자라거나 군량이 쌓였을 때만 쓰는 교환입니다. ' +
+    '가격 차이 때문에 되팔아 이득을 볼 수는 없습니다.</p>' +
+    '<div class="exchange-grid">' +
+    '<button data-action="resource-exchange" data-kind="buy-grain"' +
+    (buyLack > 0 ? ' disabled' : '') + '>금 500 → 군량 +400' +
+    '<span class="btn-sub">' +
+    (buyLack > 0 ? '금 ' + fmt(buyLack) + ' 부족' : '파견·전술 군량 확보') +
+    '</span></button>' +
+    '<button data-action="resource-exchange" data-kind="sell-grain"' +
+    (sellLack > 0 ? ' disabled' : '') + '>군량 500 → 금 +350' +
+    '<span class="btn-sub">' +
+    (sellLack > 0 ? '군량 ' + fmt(sellLack) + ' 부족' : '징병·등용 금 확보') +
+    '</span></button></div></section>';
+}
+
 function homeHtml() {
   const cap = troopCap(state);
   const totals = playerTroopTotals(state, data);
@@ -3039,6 +3092,7 @@ function homeHtml() {
     '</section>' +
     rankCardHtml() +
     facilityGridHtml() +
+    resourceExchangeHtml() +
     '<section class="card"><h2>영지 소식</h2><ul class="log-list">' +
     state.homeLog.slice(-12).map((line) => '<li>' + line + '</li>').join('') +
     '</ul></section>'
@@ -3734,13 +3788,15 @@ function helpHtml() {
     '상성은 馬 기병 ▶ 弓 궁병 ▶ 扇 책사 ▶ 劍 보병 순으로 유리하다.',
   ]) + topic('🪖 징병과 거점', [
     '징병은 지도 탭 빠른 징병에서만 한다. 틱당 최대 300명, 대기열로 차례로 충원된다.',
-    '거점은 징병 기본 도시이자 철수 복귀 기준이며 풀 회복·충원이 25% 빠르다.',
-    '징병 도시는 풀 많은 성으로 따로 고정할 수 있다. 거점 이동은 메뉴 → 내 성·부대 위치에서 금 500, 쿨다운 10분.',
+    '거점은 징병 기본 도시이며 풀 회복·충원이 25% 빠르다.',
+    '징병 도시는 풀 많은 성으로 따로 고정할 수 있다. 거점 이동은 내 성 관리에서 금 500, 쿨다운 10분.',
     '철수한 부대는 거점으로 가지 않고 지금 머물던 성에 대기한다.',
+    '금·군량 한쪽만 쌓이면 영지 탭 군량 시장에서 교환할 수 있다(금 500↔군량 400/500, 되팔아 이득은 없다).',
   ]) + topic('🏯 부대·진형·성 태세', [
     '부대 상한은 관직과 부대장 통솔로 정해지고 편성 목표 인원을 조정할 수 있다.',
     '진형은 출정 전에 고른다: 균형·돌격·방진·기동. 행군·집결 중에는 바꿀 수 없다.',
     '성 운영 태세는 균형·수성·징병 중 고르며 수비와 징병 속도가 서로 맞바뀐다.',
+    '성이 많으면 내 성 관리에서 전선 수성·후방 징병 프리셋으로 한 번에 정리할 수 있다.',
   ]) + topic('🕊 외교와 전술', [
     '외교 사신은 6분 간격으로 휴전·동맹 제안을 가져온다. 협정 상대 성을 공격하면 배신으로 처리된다.',
     '야습·기습은 교전 중일 때만 발동하는 쿨다운 전술 행동이다.',
@@ -4320,6 +4376,24 @@ function onAction(action, target) {
     showBanner((fortress ? fortress.name : '성') + ' 운영 태세 ' +
       result.stance.icon + ' ' + result.stance.name + ' · ' + result.stance.desc);
     processEvents(result.events || []);
+    hooks.save();
+    render();
+  } else if (action === 'castle-stance-bulk') {
+    const result = applyCastleStancePreset(state, data, target.dataset.preset);
+    if (!result.ok) { showBanner(result.error); return; }
+    recordStrategyAction();
+    showBanner(result.preset.icon + ' ' + result.preset.name + ' · ' +
+      result.changed + '곳 변경 (전선 ' + result.frontline +
+      '곳 · 후방 ' + result.interior + '곳)');
+    processEvents(result.events || []);
+    hooks.save();
+    render();
+  } else if (action === 'resource-exchange') {
+    const result = exchangeResources(state, target.dataset.kind);
+    if (!result.ok) { showBanner(result.error); return; }
+    showBanner(result.kind === 'buy-grain'
+      ? '🌾 금 500으로 군량 400을 샀다.'
+      : '🌾 군량 500을 팔아 금 350을 받았다.');
     hooks.save();
     render();
   } else if (action === 'endgame-choice') {

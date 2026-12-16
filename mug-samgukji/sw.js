@@ -5,7 +5,7 @@
 // 방식은 배포 후 첫 접속에서 옛 CSS를 그대로 보여줘 "고쳤는데 그대로"가 됐다.
 // 네트워크 우선이면 온라인에서는 항상 최신 파일을 받고(ETag 재검증이라
 // 안 바뀐 파일은 304로 가볍다), 오프라인에서만 캐시를 쓴다.
-const CACHE_NAME = 'mug-samgukji-v31';
+const CACHE_NAME = 'mug-samgukji-v32';
 const ASSETS = [
   './',
   './index.html',

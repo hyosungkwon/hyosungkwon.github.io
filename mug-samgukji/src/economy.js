@@ -190,3 +190,34 @@ export function convertUnitTroopType(state, unit, newType, tick, capSize) {
   unit.retrainingUntilTick = (tick || 0) + plan.retrainTicks;
   return { ok: true, cost: plan.cost, retrainTicks: plan.retrainTicks, costSize: plan.costSize };
 }
+
+// ---------- 군량 시장 교환 ----------
+// 금과 군량 중 한쪽만 쌓이는 후반 불균형을 해소하는 선택지다. 유지비가
+// 아니라 플레이어가 원할 때만 쓰는 교환이며, 매수·매도 가격 차이를 둬
+// 왕복 교환으로 자원이 늘어나지 않는다(금 500→군량 400, 군량 500→금 350).
+export const RESOURCE_EXCHANGES = {
+  'buy-grain': { name: '군량 사기', give: { gold: 500 }, get: { grain: 400 } },
+  'sell-grain': { name: '군량 팔기', give: { grain: 500 }, get: { gold: 350 } },
+};
+
+export function exchangeResources(state, kind) {
+  const deal = RESOURCE_EXCHANGES[kind];
+  if (!deal) return { ok: false, error: '없는 교환이다.' };
+  for (const [resource, amount] of Object.entries(deal.give)) {
+    if ((state[resource] || 0) < amount) {
+      const label = resource === 'gold' ? '금' : '군량';
+      return {
+        ok: false,
+        error: label + ' ' + Math.ceil(amount - (state[resource] || 0)) +
+          ' 부족해 교환할 수 없다.',
+      };
+    }
+  }
+  for (const [resource, amount] of Object.entries(deal.give)) {
+    state[resource] -= amount;
+  }
+  for (const [resource, amount] of Object.entries(deal.get)) {
+    state[resource] = (state[resource] || 0) + amount;
+  }
+  return { ok: true, kind, give: deal.give, get: deal.get };
+}

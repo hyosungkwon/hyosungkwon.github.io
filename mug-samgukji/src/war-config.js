@@ -118,6 +118,12 @@ export const WEEKLY_EVENTS = [
     desc: '성 밖 호족들이 연합해 세금을 가로채고 있다.',
     reward: { gold: 8800, grain: 2800, fame: 560 },
   },
+  {
+    id: 'mountain-bandits', name: '산적 연합 소탕', icon: '⛰',
+    troopType: 'archer', baseTroops: 780,
+    desc: '산길을 점거한 산적들이 궁수를 앞세워 통행세를 뜯는다.',
+    reward: { gold: 7800, grain: 2600, fame: 480 },
+  },
 ];
 
 export function weeklyEventDefinition(id) {
