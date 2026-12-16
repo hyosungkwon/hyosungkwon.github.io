@@ -35,17 +35,23 @@ function save() {
 
 function announceTraining(completed) {
   if (!completed) return;
-  recordMission(state, 'train');
+  recordMission(state, 'train', completed.count || 1);
   const who = completed.generalId === 'character' && state.character
     ? state.character.name + ' ' : '';
+  const countNote = completed.count > 1
+    ? '연속 수련 ' + completed.count + '회 완료. ' : '';
+  const refundNote = completed.refunded > 0
+    ? ' 남은 예약 금 ' + completed.refunded + '을 돌려받았다.' : '';
   if (completed.value) {
-    showBanner(who + STAT_NAMES[completed.stat] + ' +1! 이제 ' +
-      completed.value + '이다.');
+    showBanner(countNote + who + STAT_NAMES[completed.stat] + ' +1! 이제 ' +
+      completed.value + '이다.' + refundNote);
   } else if (completed.capped) {
     const statName = STAT_NAMES[completed.stat];
-    showBanner(who + statName + topicParticle(statName) + ' 상한에 닿아 더 오르지 않는다.');
+    showBanner(countNote + who + statName + topicParticle(statName) +
+      ' 상한에 닿아 더 오르지 않는다.' + refundNote);
   } else {
-    showBanner(who + STAT_NAMES[completed.stat] + ' 숙련도가 올랐다.');
+    showBanner(countNote + who + STAT_NAMES[completed.stat] +
+      ' 숙련도가 올랐다.' + refundNote);
   }
   playSound('train');
 }
@@ -118,7 +124,15 @@ function tick() {
     if (!isModalOpen()) render();
   }
   if (state.training && now >= state.training.endsAt) {
-    const completed = completeTraining(state);
+    let completed = null;
+    let completedCount = 0;
+    while (state.training && now >= state.training.endsAt) {
+      const done = completeTraining(state);
+      if (!done) break;
+      completed = done;
+      completedCount += 1;
+    }
+    if (completed) completed.count = completedCount;
     announceTraining(completed);
     save();
     if (!isModalOpen()) render();

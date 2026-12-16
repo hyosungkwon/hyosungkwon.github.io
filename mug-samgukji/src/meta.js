@@ -60,6 +60,8 @@ export const ACHIEVEMENTS = [
   { id: 'event-10', name: '토벌의 명장', desc: '주간 이벤트 토벌 10회', key: 'eventWins', goal: 10, reward: { gold: 25000, fame: 1000, gems: 30 } },
   { id: 'strategy-100', name: '천하의 기수', desc: '전략 행동 100회', key: 'strategyActions', goal: 100, reward: { gold: 30000, fame: 1200, gems: 35 } },
   { id: 'unify-3', name: '세 번의 천하', desc: '천하통일 3회 달성', key: 'unifications', goal: 3, reward: { gold: 90000, fame: 4000, gems: 100 } },
+  { id: 'train-50', name: '수련의 일상', desc: '수련 완료 누적 50회', key: 'train', goal: 50, reward: { gold: 12000, fame: 500, gems: 15 } },
+  { id: 'upgrade-30', name: '영지의 기틀', desc: '시설 레벨업 누적 30회', key: 'upgrade', goal: 30, reward: { gold: 15000, grain: 3000, gems: 15 } },
 ];
 
 const STAT_KEYS = [

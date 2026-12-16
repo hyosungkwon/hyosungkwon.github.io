@@ -1,8 +1,8 @@
 // 화면 렌더·탭 전환·전국 지도(성 43개·세력 8개)·집결 현황·로그/채팅 패널·세력 선택.
 import {
-  BORROW_GRAIN_PER_TROOP, convertUnitTroopType, exchangeResources,
-  FACILITY_MAX_LEVEL,
-  facilityRateAt, facilityUpgradeCost,
+  applyFacilityBulk, BORROW_GRAIN_PER_TROOP, convertUnitTroopType,
+  exchangeResources, FACILITY_BULK_MAX_STEPS, FACILITY_MAX_LEVEL,
+  facilityBulkPlan, facilityRateAt, facilityUpgradeCost,
   farmRatePerHour, marketRatePerHour, poolMaxFor, poolRegenPerMinute,
   RECRUIT_AMOUNT, recruitCostGold, recruitPerSecond, recruitQueuePerTick,
   RECRUIT_PER_TICK_CAP, reserveTroopsOf, settleReserveTroops,
@@ -3021,20 +3021,56 @@ function facilityGridHtml() {
           (lack > 0 ? ' disabled' : '') + '>레벨업 ' + fmt(cost) + '</button>') +
       '</div>';
   }).join('');
+  const bulk = facilityBulkPlan(state);
+  const bulkNames = { market: '시장', farm: '농지', barracks: '병영' };
+  const bulkSummary = bulk.steps.length > 0
+    ? bulk.steps.map((step) => bulkNames[step.kind] + ' Lv.' + step.to)
+      .join(' · ')
+    : '';
+  const bulkButton = '<button class="primary facility-bulk-btn" ' +
+    'data-action="upgrade-bulk"' +
+    (bulk.steps.length === 0 ? ' disabled' : '') + '>' +
+    '시설 일괄 레벨업 최대 ' + FACILITY_BULK_MAX_STEPS + '회' +
+    '<span class="btn-sub">' +
+    (bulk.steps.length > 0
+      ? '가장 싼 시설부터 ' + bulk.steps.length + '회 · 금 ' +
+        fmt(bulk.totalCost) + ' · ' + bulkSummary
+      : bulk.allMaxed
+        ? '시설이 전부 최대 단계'
+        : '금 ' + fmt(Math.ceil(bulk.cheapestNext - state.gold)) +
+          ' 부족 — 가장 싼 레벨업 금 ' + fmt(bulk.cheapestNext)) +
+    '</span></button>';
   return '<section class="card facility-card">' +
     '<div class="card-head"><span class="card-icon">🏛</span><h2>내정 시설</h2>' +
     '<span class="muted">금·군량·병력 상한' +
     (state.character
       ? ' · 군주 통솔 +' + fmt(rulerEffects(state).troopCapBonus)
       : '') + '</span></div>' +
-'<div class="facility-grid">' + cells + '</div></section>';
+    '<div class="facility-grid">' + cells + '</div>' + bulkButton +
+    '</section>';
 }
 
 // 군량 시장: 금·군량 한쪽만 쌓일 때 쓰는 선택 교환(유지비 아님).
 // 매수·매도 가격 차이가 있어 왕복으로 자원이 늘지 않는다.
 function resourceExchangeHtml() {
-  const buyLack = Math.ceil(500 - state.gold);
-  const sellLack = Math.ceil(500 - state.grain);
+  const exchangeButton = (kind, times) => {
+    const buy = kind === 'buy-grain';
+    const giveAmount = 500 * times;
+    const getAmount = (buy ? 400 : 350) * times;
+    const balance = buy ? state.gold : state.grain;
+    const lack = Math.ceil(giveAmount - balance);
+    const giveLabel = buy ? '금' : '군량';
+    const getLabel = buy ? '군량' : '금';
+    return '<button data-action="resource-exchange" data-kind="' + kind +
+      '" data-times="' + times + '"' + (lack > 0 ? ' disabled' : '') + '>' +
+      giveLabel + ' ' + fmt(giveAmount) + ' → ' + getLabel + ' +' +
+      fmt(getAmount) + (times > 1 ? ' (' + times + '회분)' : '') +
+      '<span class="btn-sub">' +
+      (lack > 0
+        ? giveLabel + ' ' + fmt(lack) + ' 부족'
+        : buy ? '파견·전술 군량 확보' : '징병·등용 금 확보') +
+      '</span></button>';
+  };
   return '<section class="card exchange-card">' +
     '<div class="card-head"><span class="card-icon">🌾</span>' +
     '<h2>군량 시장</h2><span class="muted">금 ' + fmt(state.gold) +
@@ -3042,16 +3078,9 @@ function resourceExchangeHtml() {
     '<p class="muted">파견 군량이 모자라거나 군량이 쌓였을 때만 쓰는 교환입니다. ' +
     '가격 차이 때문에 되팔아 이득을 볼 수는 없습니다.</p>' +
     '<div class="exchange-grid">' +
-    '<button data-action="resource-exchange" data-kind="buy-grain"' +
-    (buyLack > 0 ? ' disabled' : '') + '>금 500 → 군량 +400' +
-    '<span class="btn-sub">' +
-    (buyLack > 0 ? '금 ' + fmt(buyLack) + ' 부족' : '파견·전술 군량 확보') +
-    '</span></button>' +
-    '<button data-action="resource-exchange" data-kind="sell-grain"' +
-    (sellLack > 0 ? ' disabled' : '') + '>군량 500 → 금 +350' +
-    '<span class="btn-sub">' +
-    (sellLack > 0 ? '군량 ' + fmt(sellLack) + ' 부족' : '징병·등용 금 확보') +
-    '</span></button></div></section>';
+    exchangeButton('buy-grain', 1) + exchangeButton('sell-grain', 1) +
+    exchangeButton('buy-grain', 5) + exchangeButton('sell-grain', 5) +
+    '</div></section>';
 }
 
 function homeHtml() {
@@ -3138,25 +3167,41 @@ function trainHtml() {
       escapeHtml(generalName(training.generalId || 'main', trainRecord || record)) +
       ' ' + STAT_NAMES[training.stat] +
       ' 수련 중… 남은 시간 <span id="train-remain">' + remain + '</span>초' +
-      ' (완료 예정 ' + hh + ':' + mm + ':' + ss + ')</p>';
+      ' (완료 예정 ' + hh + ':' + mm + ':' + ss + ')' +
+      (training.queue > 0
+        ? ' · 연속 수련 예약 ' + training.queue + '회 남음' : '') +
+      '</p>';
   }
   html += '</section>';
   for (const stat of ['force', 'wits', 'leadership']) {
     const proficiency = record.proficiency[stat];
     const capped = trainGeneralKey === CHARACTER_KEY &&
       record.stats[stat] >= CHARACTER_STAT_CAP;
-    const disabled = Boolean(training) || state.gold < TRAIN_COST_GOLD || capped;
+    const trainButton = (count) => {
+      const cost = TRAIN_COST_GOLD * count;
+      const disabled = Boolean(training) || state.gold < cost || capped;
+      const label = capped
+        ? STAT_NAMES[stat] + ' 상한 ' + CHARACTER_STAT_CAP + ' 도달'
+        : count > 1
+          ? '연속 수련 ' + count + '회<span class="btn-sub">금 ' + fmt(cost) +
+            ' · ' + (TRAIN_SECONDS * count) + '초 · 숙련도 +100 (확정 +1)' +
+            (state.gold < cost
+              ? ' · 금 ' + fmt(Math.ceil(cost - state.gold)) + ' 부족' : '') +
+            '</span>'
+          : '수련 1회<span class="btn-sub">금 ' + TRAIN_COST_GOLD + ' · ' +
+            TRAIN_SECONDS + '초 · 숙련도 +25</span>';
+      return '<button class="primary train-btn" data-action="train" data-stat="' +
+        stat + '" data-count="' + count + '"' +
+        (disabled ? ' disabled' : '') + '>' + label + '</button>';
+    };
     html +=
       '<section class="card">' +
       '<div class="card-head"><h2>' + STAT_NAMES[stat] + ' ' + stats[stat] + '</h2>' +
       '<span class="muted">숙련도 ' + proficiency + '%</span></div>' +
       '<div class="gauge"><div class="gauge-fill" style="width:' + proficiency + '%"></div></div>' +
-      '<button class="primary" data-action="train" data-stat="' + stat + '"' +
-      (disabled ? ' disabled' : '') + '>' + (capped
-        ? STAT_NAMES[stat] + ' 상한 ' + CHARACTER_STAT_CAP + ' 도달'
-        : '수련 · 금 ' + TRAIN_COST_GOLD + ' · ' +
-          TRAIN_SECONDS + '초 · 숙련도 +25') + '</button>' +
-      (!training && state.gold < TRAIN_COST_GOLD
+      '<div class="train-actions">' + trainButton(1) + trainButton(4) +
+      '</div>' +
+      (!training && !capped && state.gold < TRAIN_COST_GOLD
         ? '<p class="lack">금 ' + fmt(Math.ceil(TRAIN_COST_GOLD - state.gold)) + ' 부족</p>' : '') +
       '</section>';
   }
@@ -4389,11 +4434,14 @@ function onAction(action, target) {
     hooks.save();
     render();
   } else if (action === 'resource-exchange') {
-    const result = exchangeResources(state, target.dataset.kind);
+    const result = exchangeResources(state, target.dataset.kind,
+      Number(target.dataset.times) || 1);
     if (!result.ok) { showBanner(result.error); return; }
     showBanner(result.kind === 'buy-grain'
-      ? '🌾 금 500으로 군량 400을 샀다.'
-      : '🌾 군량 500을 팔아 금 350을 받았다.');
+      ? '🌾 금 ' + fmt(result.give.gold) + '으로 군량 ' +
+        fmt(result.get.grain) + '을 샀다.'
+      : '🌾 군량 ' + fmt(result.give.grain) + '을 팔아 금 ' +
+        fmt(result.get.gold) + '을 받았다.');
     hooks.save();
     render();
   } else if (action === 'endgame-choice') {
@@ -4777,6 +4825,20 @@ function onAction(action, target) {
     recordMission(state, 'upgrade');
     hooks.save();
     render();
+  } else if (action === 'upgrade-bulk') {
+    const result = applyFacilityBulk(state);
+    if (!result.ok) { showBanner(result.error); return; }
+    const names = { market: '시장', farm: '농지', barracks: '병영' };
+    const summary = result.steps
+      .map((step) => names[step.kind] + ' Lv.' + step.to).join(' · ');
+    pushHomeLog(state, '시설 일괄 레벨업 ' + result.steps.length + '회: ' +
+      summary + ' (금 ' + fmt(result.totalCost) + ').');
+    recordMission(state, 'upgrade', result.steps.length);
+    showBanner('🏛 시설 ' + result.steps.length + '회 일괄 레벨업 · ' +
+      summary + ' · 금 ' + fmt(result.totalCost) + ' 사용.');
+    playSound('coin');
+    hooks.save();
+    render();
   } else if (action === 'recruit') {
     const requested = Number(target.dataset.amount) || RECRUIT_AMOUNT;
     const plan = recruitPlan(requested);
@@ -4818,6 +4880,8 @@ function onAction(action, target) {
     render();
   } else if (action === 'train') {
     const stat = target.dataset.stat;
+    const count = Math.max(1, Math.min(4,
+      Math.floor(Number(target.dataset.count) || 1)));
     if (state.training) { showBanner('이미 수련 중이다.'); return; }
     const trainRecord = findGeneralRecord(state, trainGeneralKey);
     if (trainGeneralKey === CHARACTER_KEY && trainRecord &&
@@ -4826,11 +4890,22 @@ function onAction(action, target) {
         ' 상한 ' + CHARACTER_STAT_CAP + '에 닿았다.');
       return;
     }
-    if (state.gold < TRAIN_COST_GOLD) { showBanner('금이 부족하다.'); return; }
-    state.gold -= TRAIN_COST_GOLD;
+    const cost = TRAIN_COST_GOLD * count;
+    if (state.gold < cost) {
+      showBanner('금이 ' + fmt(Math.ceil(cost - state.gold)) + ' 부족하다.');
+      return;
+    }
+    state.gold -= cost;
     state.training = {
-      stat, endsAt: Date.now() + TRAIN_SECONDS * 1000, generalId: trainGeneralKey,
+      stat,
+      endsAt: Date.now() + TRAIN_SECONDS * 1000,
+      generalId: trainGeneralKey,
+      queue: count - 1,
     };
+    if (count > 1) {
+      showBanner('연속 수련 ' + count + '회 예약. ' +
+        (TRAIN_SECONDS * count) + '초 뒤 숙련도 +100이 된다.');
+    }
     hooks.save();
     render();
   } else if (action === 'equip-owner') {

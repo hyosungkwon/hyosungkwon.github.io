@@ -41,7 +41,7 @@
 // 자원·장수·장비를 이어받고 새 필드는 기본값으로 채운다.
 import {
   accrualFor, OFFLINE_CAP_SECONDS, reserveTroopsOf, settleReserveTroops,
-  troopCap,
+  TRAIN_COST_GOLD, TRAIN_SECONDS, troopCap,
 } from './economy.js';
 import {
   BASE_MOVE_COOLDOWN_TICKS, createWarState, ensureWeeklyEvent, FACTION_INFO,
@@ -349,6 +349,8 @@ export function normalizeState(raw, data, now) {
           stat: raw.training.stat,
           endsAt: num(raw.training.endsAt, now),
           generalId: typeof raw.training.generalId === 'string' ? raw.training.generalId : 'main',
+          // 연속 수련 예약(남은 회차). 옛 세이브에는 없어 0으로 채운다.
+          queue: Math.max(0, Math.min(3, Math.floor(num(raw.training.queue, 0)))),
         }
       : null;
   const normalizedEquipment = Array.isArray(raw.equipment)
@@ -1228,9 +1230,15 @@ export function settleOffline(state, now) {
   const elapsedSeconds = Math.max(0, (now - state.lastSeen) / 1000);
   const accrual = accrualFor(state, elapsedSeconds, OFFLINE_CAP_SECONDS);
   let trainingCompleted = null;
-  if (state.training && now >= state.training.endsAt) {
-    trainingCompleted = completeTraining(state);
+  let trainingCount = 0;
+  // 연속 수련 예약은 오프라인에서도 회차마다 이어져 완료된다.
+  while (state.training && now >= state.training.endsAt) {
+    const done = completeTraining(state);
+    if (!done) break;
+    trainingCompleted = done;
+    trainingCount += 1;
   }
+  if (trainingCompleted) trainingCompleted.count = trainingCount;
   state.lastSeen = now;
   const gold = Math.floor(accrual.gold);
   const grain = Math.floor(accrual.grain);
@@ -1264,17 +1272,27 @@ export function claimOffline(state) {
 }
 
 // 수련 완료 처리. 능력치가 올랐으면 { stat, value, generalId } 반환.
+// 연속 수련 예약(queue)이 남아 있으면 다음 회차가 바로 이어진다. 다음
+// 회차 종료 시각은 이번 종료 시각 기준으로 잡아 오프라인 연쇄 완료가 된다.
 export function completeTraining(state) {
   if (!state.training) return null;
   const { stat, generalId } = state.training;
+  const queue = Math.max(0, Math.min(3,
+    Math.floor(state.training.queue || 0)));
+  const prevEndsAt = state.training.endsAt;
   state.training = null;
   const record = findGeneralRecord(state, generalId || 'main') || state.general;
   const isCharacter = generalId === CHARACTER_KEY && record === state.character;
   // 군주 능력치는 완만한 상한(100)이 있다. 상한에서는 숙련도만 차고
-  // 더 오르지 않는다(실패 페널티 없음).
+  // 더 오르지 않는다(실패 페널티 없음). 남은 예약은 선불 금을 돌려준다.
   if (isCharacter && record.stats[stat] >= CHARACTER_STAT_CAP) {
     record.proficiency[stat] = 99;
-    return { stat, value: null, capped: true, generalId: generalId || 'main' };
+    const refunded = queue * TRAIN_COST_GOLD;
+    if (refunded > 0) state.gold += refunded;
+    return {
+      stat, value: null, capped: true, generalId: generalId || 'main',
+      queuedRemaining: 0, refunded,
+    };
   }
   record.proficiency[stat] = Math.min(100, record.proficiency[stat] + 25);
   let result;
@@ -1289,6 +1307,23 @@ export function completeTraining(state) {
     result = { stat, value: null, generalId: generalId || 'main' };
   }
   if (!isCharacter) syncAccountGeneral(state, record);
+  result.queuedRemaining = Math.max(0, queue - 1);
+  result.refunded = 0;
+  if (queue > 0) {
+    // 군주가 이번 회차로 상한에 닿았으면 남은 예약은 환불하고 멈춘다.
+    if (isCharacter && record.stats[stat] >= CHARACTER_STAT_CAP) {
+      result.refunded = queue * TRAIN_COST_GOLD;
+      state.gold += result.refunded;
+      result.queuedRemaining = 0;
+    } else {
+      state.training = {
+        stat,
+        generalId: generalId || 'main',
+        endsAt: prevEndsAt + TRAIN_SECONDS * 1000,
+        queue: queue - 1,
+      };
+    }
+  }
   return result;
 }
 

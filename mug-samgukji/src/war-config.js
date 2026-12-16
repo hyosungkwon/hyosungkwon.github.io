@@ -124,6 +124,12 @@ export const WEEKLY_EVENTS = [
     desc: '산길을 점거한 산적들이 궁수를 앞세워 통행세를 뜯는다.',
     reward: { gold: 7800, grain: 2600, fame: 480 },
   },
+  {
+    id: 'black-robe', name: '흑의 책사단 토벌', icon: '🖤',
+    troopType: 'strategist', baseTroops: 840,
+    desc: '검은 옷의 책사들이 성 밖에 진법을 펼치고 있다.',
+    reward: { gold: 8400, grain: 2900, fame: 540 },
+  },
 ];
 
 export function weeklyEventDefinition(id) {

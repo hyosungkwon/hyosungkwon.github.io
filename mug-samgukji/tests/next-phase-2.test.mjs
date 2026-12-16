@@ -1,4 +1,4 @@
-// v32: 태세 일괄 프리셋·통일 진척·군량 시장 교환·토벌 7종 검증.
+// v32: 태세 일괄 프리셋·통일 진척·군량 시장 교환·토벌 8종 검증.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createNewState } from '../src/state.js';
@@ -119,8 +119,8 @@ check('군량 시장: 교환·부족 사유·왕복 차익 없음', () => {
   assert.ok(buyCostFor500 > RESOURCE_EXCHANGES['sell-grain'].get.gold);
 });
 
-check('콘텐츠·UI: 토벌 7종, 일괄 태세·교환·통일 진척 문구', () => {
-  assert.equal(WEEKLY_EVENTS.length, 7);
+check('콘텐츠·UI: 토벌 8종, 일괄 태세·교환·통일 진척 문구', () => {
+  assert.equal(WEEKLY_EVENTS.length, 8);
   assert.ok(WEEKLY_EVENTS.some((e) => e.id === 'mountain-bandits'));
   const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');

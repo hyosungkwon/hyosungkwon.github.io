@@ -200,10 +200,20 @@ export const RESOURCE_EXCHANGES = {
   'sell-grain': { name: '군량 팔기', give: { grain: 500 }, get: { gold: 350 } },
 };
 
-export function exchangeResources(state, kind) {
+// times는 한 번에 여러 번 교환하는 배수(1~10). 단가·차익 구조는 그대로다.
+export function exchangeResources(state, kind, times) {
   const deal = RESOURCE_EXCHANGES[kind];
   if (!deal) return { ok: false, error: '없는 교환이다.' };
+  const count = Math.max(1, Math.min(10, Math.floor(times || 1)));
+  const give = {};
+  const get = {};
   for (const [resource, amount] of Object.entries(deal.give)) {
+    give[resource] = amount * count;
+  }
+  for (const [resource, amount] of Object.entries(deal.get)) {
+    get[resource] = amount * count;
+  }
+  for (const [resource, amount] of Object.entries(give)) {
     if ((state[resource] || 0) < amount) {
       const label = resource === 'gold' ? '금' : '군량';
       return {
@@ -213,11 +223,72 @@ export function exchangeResources(state, kind) {
       };
     }
   }
-  for (const [resource, amount] of Object.entries(deal.give)) {
+  for (const [resource, amount] of Object.entries(give)) {
     state[resource] -= amount;
   }
-  for (const [resource, amount] of Object.entries(deal.get)) {
+  for (const [resource, amount] of Object.entries(get)) {
     state[resource] = (state[resource] || 0) + amount;
   }
-  return { ok: true, kind, give: deal.give, get: deal.get };
+  return { ok: true, kind, times: count, give, get };
+}
+
+// ---------- 시설 일괄 레벨업 ----------
+// 후반에 시설 3종을 한 단계씩 누르는 반복 노동을 줄인다. 가장 싼 시설부터
+// 최대 maxSteps회까지, 보유 금 안에서만 올린다. 개별 레벨업과 비용이 같다.
+export const FACILITY_KINDS = ['market', 'farm', 'barracks'];
+export const FACILITY_BULK_MAX_STEPS = 5;
+
+export function facilityBulkPlan(state, maxSteps) {
+  const limit = Math.max(1, Math.min(FACILITY_BULK_MAX_STEPS,
+    Math.floor(maxSteps || FACILITY_BULK_MAX_STEPS)));
+  const levels = {};
+  for (const kind of FACILITY_KINDS) {
+    levels[kind] = Math.max(1, Math.floor(state.facilities[kind] || 1));
+  }
+  let gold = Math.floor(state.gold || 0);
+  const steps = [];
+  while (steps.length < limit) {
+    let best = null;
+    for (const kind of FACILITY_KINDS) {
+      if (levels[kind] >= FACILITY_MAX_LEVEL) continue;
+      const cost = facilityUpgradeCost(kind, levels[kind]);
+      if (cost <= gold && (!best || cost < best.cost)) {
+        best = { kind, from: levels[kind], to: levels[kind] + 1, cost };
+      }
+    }
+    if (!best) break;
+    steps.push(best);
+    levels[best.kind] = best.to;
+    gold -= best.cost;
+  }
+  const allMaxed = FACILITY_KINDS.every(
+    (kind) => levels[kind] >= FACILITY_MAX_LEVEL);
+  const cheapest = FACILITY_KINDS
+    .filter((kind) => levels[kind] < FACILITY_MAX_LEVEL)
+    .reduce((min, kind) => Math.min(min,
+      facilityUpgradeCost(kind, levels[kind])), Infinity);
+  return {
+    steps,
+    totalCost: steps.reduce((sum, step) => sum + step.cost, 0),
+    levels,
+    allMaxed,
+    cheapestNext: Number.isFinite(cheapest) ? cheapest : null,
+  };
+}
+
+export function applyFacilityBulk(state, maxSteps) {
+  const plan = facilityBulkPlan(state, maxSteps);
+  if (plan.steps.length === 0) {
+    return {
+      ok: false,
+      error: plan.allMaxed
+        ? '시설이 전부 최대 단계다.'
+        : '금이 ' + Math.ceil(plan.cheapestNext - (state.gold || 0)) +
+          ' 부족해 일괄 레벨업할 수 없다.',
+      plan,
+    };
+  }
+  state.gold -= plan.totalCost;
+  for (const kind of FACILITY_KINDS) state.facilities[kind] = plan.levels[kind];
+  return { ok: true, steps: plan.steps, totalCost: plan.totalCost, plan };
 }
