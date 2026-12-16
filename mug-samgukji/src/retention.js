@@ -2,7 +2,9 @@
 // ① 7일 연속 접속 보상 (출석 체크)
 // ② 주간 리더보드 (로컬 AI 라이벌 기준 + 서버 확장 가능한 스냅샷 구조)
 // ③ 친구 코드로 읽기 전용 세이브 스냅샷 공유·열람
-import { todayKey, weekKey } from './missions.js';
+import { effectiveNow, todayKey, weekKey } from './missions.js';
+import { fameGain } from './hero.js';
+import { recordMetaEvent } from './meta.js';
 import { FACTION_INFO, FACTIONS, RANKS } from './war-config.js';
 import { generalById } from './data.js';
 
@@ -47,7 +49,7 @@ function dayDiff(fromKey, toKey) {
 
 export function checkinStatus(state, now) {
   const checkin = state && state.checkin ? state.checkin : emptyCheckin();
-  const today = todayKey(now);
+  const today = todayKey(effectiveNow(state, now));
   const claimedToday = checkin.lastClaimDate === today;
   const diff = dayDiff(checkin.lastClaimDate, today);
   let nextDay;
@@ -82,8 +84,10 @@ export function claimDailyCheckin(state, now) {
   state.gold += reward.gold;
   state.gems = (state.gems || 0) + (reward.gems || 0);
   state.grain += reward.grain;
-  state.fame += reward.fame;
-  return { ok: true, day: status.nextDay, reward };
+  const fame = fameGain(state, reward.fame);
+  state.fame += fame;
+  recordMetaEvent(state, 'fame', fame);
+  return { ok: true, day: status.nextDay, reward: Object.assign({}, reward, { fame }) };
 }
 
 // ---------- ② 주간 리더보드 (로컬 라이벌 + 서버 확장 구조) ----------
@@ -119,7 +123,7 @@ export function weeklyPlayerScore(state) {
   const defenses = (w.defend || 0) * 120;
   const dispatches = (w.dispatch || 0) * 25;
   const kills = Math.floor((season.kills || 0) * 0.25);
-  const fame = Math.floor((season.fame || 0) * 0.5);
+  const fame = Math.floor((season.peakFame || 0) * 0.5);
   return Math.max(0, captures + defenses + dispatches + kills + fame);
 }
 

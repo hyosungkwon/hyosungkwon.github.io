@@ -2016,7 +2016,7 @@ body.map-mode .map-card.map-focus .map-wrap { min-height: 360px; }
   top: 0;
   z-index: 6;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   padding: 6px 0;
   background: var(--bg);
@@ -2755,3 +2755,9 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
 .facility-bulk-btn .btn-sub {
   white-space: normal; overflow-wrap: break-word;
 }
+
+
+/* 장수 도감: 미수집은 흐리게, 텍스트 열은 최소 폭을 지켜 찌그러지지 않게 */
+.collection-row.missing { opacity: 0.62; }
+.collection-row .general-main { min-width: 150px; }
+.collection-summary .ready-badge { white-space: nowrap; }

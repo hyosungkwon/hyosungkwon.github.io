@@ -7,7 +7,7 @@ import {
 } from './traits.js';
 import {
   activePactWith, AMBUSH_GOLD, AMBUSH_GRAIN, ambushPowerMultiplier,
-  BETRAY_FAME_PENALTY, BETRAY_SPOILS_GOLD, castleTerrain,
+  betrayalWaitTicks, BETRAY_FAME_PENALTY, BETRAY_SPOILS_GOLD, castleTerrain,
   diplomacySummonWaitMs, NIGHT_RAID_GRAIN, REJECT_FAME_BONUS,
   tacticCooldownRemaining,
 } from './strategy.js';
@@ -34,9 +34,11 @@ export function traitsCardHtml(state) {
       const isSelected = selected.has(c.id);
       const needsSeasonPt = !isSelected && pickedInTier >= 1;
       const disabled = !unlocked || isSelected || (needsSeasonPt && seasonPts < 1);
-      const tag = isSelected
-        ? '선택됨 ✓'
-        : !unlocked
+      const tag = isSelected && !unlocked
+        ? '계승됨 · ' + tier.rankName + ' 도달 시 활성'
+        : isSelected
+          ? '선택됨 ✓'
+          : !unlocked
           ? tier.rankName + ' 해금'
           : needsSeasonPt
             ? (seasonPts > 0 ? '시즌 포인트 1점으로 추가 해금' : '시즌 포인트 필요')
@@ -55,14 +57,15 @@ export function traitsCardHtml(state) {
       tier.rankName + '</strong>' +
       '<span class="muted">' + (unlocked
         ? (pickedInTier === 2 ? '양쪽 모두 해금' : pickedInTier === 1 ? '1개 선택 완료' : '2개 중 1개 선택')
-        : '관직 미도달') + '</span></div>' +
+        : pickedInTier > 0 ? '계승 특성 대기 · 관직 도달 시 활성' : '관직 미도달') + '</span></div>' +
       '<div class="trait-pair">' + btns + '</div></div>';
   }).join('');
   return '<section class="card traits-card">' +
     '<div class="card-head"><span class="card-icon">🌟</span><h2>군주 특성</h2>' +
     '<span class="pool-chip">시즌 포인트 ' + seasonPts + '점</span></div>' +
     '<p class="muted">관직에 오를 때마다 2개 중 1개를 고릅니다. 시즌 목표 3개 이상 ' +
-    '달성 시 얻는 시즌 특성 포인트로 반대편 특성까지 함께 열 수 있습니다.</p>' +
+    '달성 시 얻는 시즌 특성 포인트로 반대편 특성까지 함께 열 수 있습니다. ' +
+    '새 판에서는 선택이 계승되지만 해당 관직에 다시 올라야 효과가 켜집니다.</p>' +
     rows + '</section>';
 }
 
@@ -102,6 +105,8 @@ export function diplomacySheetHtml(state, data, now) {
     const fallen = state.war.fallenFactions && state.war.fallenFactions[f];
     const pact = activePactWith(state, f);
     const remainSec = pact ? Math.max(0, (pact.untilTick - tick) * TICK_SECONDS) : 0;
+    const waitTicks = pact ? betrayalWaitTicks(state, f) : 0;
+    const netGold = BETRAY_SPOILS_GOLD - Math.min(state.gold, pact ? pact.goldBonus || 0 : 0);
     return '<div class="dip-row">' +
       '<span class="legend-dot" style="background:' + info.color + '">' + info.flag + '</span>' +
       '<div class="dip-main"><strong>' + info.name + '군 · ' + info.leader + '</strong>' +
@@ -111,15 +116,19 @@ export function diplomacySheetHtml(state, data, now) {
         : '적대 중') + '</span></div>' +
       (pact
         ? '<button class="danger dip-betray-btn" data-action="diplomacy-betray" data-faction="' +
-          f + '">배신<span class="btn-sub">금+' + fmt(BETRAY_SPOILS_GOLD) +
-          ' · 명성-' + BETRAY_FAME_PENALTY + '</span></button>'
+          f + '"' + (waitTicks > 0 ? ' disabled' : '') + '>배신<span class="btn-sub">' +
+          (waitTicks > 0
+            ? '협정 유지 ' + (waitTicks * TICK_SECONDS) + '초 뒤 가능'
+            : '금 ' + (netGold >= 0 ? '+' : '') + fmt(netGold) +
+              (pact.goldBonus ? ' (예물 반환 포함)' : '') +
+              ' · 명성-' + BETRAY_FAME_PENALTY) + '</span></button>'
         : '') +
       '</div>';
   }).join('');
   return '<h2>🕊 외교 · 협정</h2>' +
     '<p class="muted">6분마다 적 세력 사신이 30초 제한 휴전·동맹 제안을 보냅니다. ' +
-    '협정 중에는 상대가 우리 성을 공격하지 않으며, 원하면 기습 배신으로 ' +
-    '금과 사기를 얻을 수 있습니다.</p>' +
+    '협정 중에는 상대가 우리 성을 공격하지 않으며, 협정을 맺은 지 2분이 지나면 ' +
+    '기습 배신으로 금과 사기를 얻을 수 있습니다. 받은 예물은 배신 때 반환합니다.</p>' +
     diplomacyOfferBannerHtml(state, now) +
     (!state.war.diplomacy || !state.war.diplomacy.offer
       ? (() => {
@@ -144,8 +153,11 @@ export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy) {
     'data-castle="' + castleId + '"' +
     (cd > 0 || !hasEnemy || state.grain < NIGHT_RAID_GRAIN ? ' disabled' : '') +
     '>🌙 야습' +
-    '<span class="btn-sub">' + (cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
-      : '군량 ' + NIGHT_RAID_GRAIN + ' · 적 즉시 타격') + '</span></button>' +
+    '<span class="btn-sub">' + (!hasEnemy ? '교전 중일 때만 가능'
+      : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
+      : state.grain < NIGHT_RAID_GRAIN
+        ? '군량 ' + fmt(Math.ceil(NIGHT_RAID_GRAIN - state.grain)) + ' 부족'
+        : '군량 ' + NIGHT_RAID_GRAIN + ' · 적 즉시 타격') + '</span></button>' +
     '<button class="tactic-btn' + (ambushActive ? ' active' : '') +
     '" data-action="battle-tactic" data-tactic="ambush" ' +
     'data-castle="' + castleId + '"' +
@@ -155,7 +167,11 @@ export function battleTacticsHtml(state, castleId, playerEngaged, hasEnemy) {
     '<span class="btn-sub">' + (ambushActive ? '발동 중 · 전투력 +15%'
       : !hasEnemy ? '교전 중일 때만 가능'
       : cd > 0 ? '대기 ' + (cd * TICK_SECONDS) + '초'
-      : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +15%') +
+      : state.gold < AMBUSH_GOLD
+        ? '금 ' + fmt(Math.ceil(AMBUSH_GOLD - state.gold)) + ' 부족'
+        : state.grain < AMBUSH_GRAIN
+          ? '군량 ' + fmt(Math.ceil(AMBUSH_GRAIN - state.grain)) + ' 부족'
+          : '금 ' + AMBUSH_GOLD + '·군량 ' + AMBUSH_GRAIN + ' · +15%') +
     '</span></button></div>';
 }
 

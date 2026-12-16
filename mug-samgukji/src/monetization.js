@@ -2,7 +2,7 @@
 // 실제 결제·광고 SDK는 연결하지 않는다. 보석은 업적·시즌·출석·임무와
 // 광고 보상 자리에서 얻을 수 있고, 뽑기에서 금 대신 쓸 수 있다.
 // 금 경제(징병·등용·강화)는 그대로 두고 보석은 뽑기·상점 전용으로 둔다.
-import { todayKey } from './missions.js';
+import { effectiveNow, todayKey } from './missions.js';
 
 // 보석 1개 = 금 100 상당으로 뽑기 가격을 맞춘다.
 export const GEM_GOLD_VALUE = 100;
@@ -72,7 +72,7 @@ export function ensureMonetization(state) {
 
 export function adRewardStatus(state, now) {
   const monetization = ensureMonetization(state);
-  const today = todayKey(now || Date.now());
+  const today = todayKey(effectiveNow(state, now || Date.now()));
   const used = monetization.adRewardDate === today
     ? monetization.adRewardCount : 0;
   return {

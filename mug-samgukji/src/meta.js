@@ -11,12 +11,12 @@ export const SEASON_MS = SEASON_DAYS * 24 * 60 * 60 * 1000;
 const HISTORY_LIMIT = 12;
 
 export const SEASON_GOALS = [
-  { id: 'captures', name: '세력 성 점령 5회', goal: 5, reward: { gold: 6000, fame: 300, gems: 5 } },
+  { id: 'captures', name: '내 부대 참여 점령 5회', goal: 5, reward: { gold: 6000, fame: 300, gems: 5 } },
   { id: 'defenses', name: '방어 성공 5회', goal: 5, reward: { gold: 5000, grain: 2000, gems: 5 } },
   { id: 'kills', name: '전공 격파 3,000명', goal: 3000, reward: { gold: 6000, fame: 400, gems: 5 } },
   { id: 'dispatch', name: '병력 파견 30회', goal: 30, reward: { gold: 4000, grain: 2000, gems: 3 } },
-  { id: 'peakFame', name: '명성 보유 3,000 달성', goal: 3000, reward: { gold: 8000, fame: 500, gems: 8 } },
-  { id: 'peakCastles', name: '보유 성 12곳 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500, gems: 10 } },
+  { id: 'peakFame', name: '시즌 중 명성 3,000 새로 달성', goal: 3000, reward: { gold: 8000, fame: 500, gems: 8 } },
+  { id: 'peakCastles', name: '시즌 중 보유 성 12곳 새로 달성', goal: 12, reward: { gold: 10000, grain: 3000, fame: 500, gems: 10 } },
   { id: 'strategy', name: '전략 행동 15회', goal: 15, reward: { gold: 7000, grain: 2500, fame: 400, gems: 8 } },
   { id: 'recruitGenerals', name: '장수 등용·재등용 3회', goal: 3, reward: { gold: 5000, fame: 300, gems: 5 } },
 ];
@@ -26,10 +26,10 @@ export const SEASON_ALL_CLEAR_REWARD = { gold: 15000, grain: 5000, fame: 1000, g
 // progressKey: stats의 어느 값을 진행도로 볼지. rank는 최고 관직 지수,
 // peakCastles·bestStreak는 최고 기록을 그대로 쓴다.
 export const ACHIEVEMENTS = [
-  { id: 'capture-1', name: '첫 점령', desc: '세력 성 점령 1회', key: 'captures', goal: 1, reward: { gold: 1000, gems: 3 } },
-  { id: 'capture-10', name: '공성 전문가', desc: '세력 성 점령 10회', key: 'captures', goal: 10, reward: { gold: 5000, fame: 200, gems: 10 } },
-  { id: 'capture-30', name: '백전의 장수', desc: '세력 성 점령 30회', key: 'captures', goal: 30, reward: { gold: 15000, fame: 600, gems: 20 } },
-  { id: 'capture-100', name: '천하를 흔드는 깃발', desc: '세력 성 점령 100회', key: 'captures', goal: 100, reward: { gold: 40000, fame: 2000, gems: 50 } },
+  { id: 'capture-1', name: '첫 점령', desc: '내 부대 참여 점령 1회', key: 'captures', goal: 1, reward: { gold: 1000, gems: 3 } },
+  { id: 'capture-10', name: '공성 전문가', desc: '내 부대 참여 점령 10회', key: 'captures', goal: 10, reward: { gold: 5000, fame: 200, gems: 10 } },
+  { id: 'capture-30', name: '백전의 장수', desc: '내 부대 참여 점령 30회', key: 'captures', goal: 30, reward: { gold: 15000, fame: 600, gems: 20 } },
+  { id: 'capture-100', name: '천하를 흔드는 깃발', desc: '내 부대 참여 점령 100회', key: 'captures', goal: 100, reward: { gold: 40000, fame: 2000, gems: 50 } },
   { id: 'defend-1', name: '첫 수성', desc: '방어 성공 1회', key: 'defenses', goal: 1, reward: { gold: 1000, gems: 3 } },
   { id: 'defend-10', name: '철벽 수비', desc: '방어 성공 10회', key: 'defenses', goal: 10, reward: { gold: 5000, grain: 2000, gems: 10 } },
   { id: 'defend-30', name: '난공불락', desc: '방어 성공 30회', key: 'defenses', goal: 30, reward: { gold: 15000, fame: 600, gems: 20 } },
@@ -124,6 +124,8 @@ export function createMeta(now, seed) {
       endsAt: now + SEASON_MS,
       progress: emptySeasonProgress(),
       claimed: {},
+      baselineFame: 0,
+      baselineCastles: 0,
     },
     seasonHistory: [],
     unificationHistory: [],
@@ -146,6 +148,8 @@ export function normalizeMeta(raw, now, seed) {
     progress: emptySeasonProgress(),
     claimed: rawSeason.claimed && typeof rawSeason.claimed === 'object'
       ? rawSeason.claimed : {},
+    baselineFame: Math.floor(num(rawSeason.baselineFame, 0)),
+    baselineCastles: Math.floor(num(rawSeason.baselineCastles, 0)),
   };
   if (meta.season.endsAt <= meta.season.startedAt) {
     meta.season.endsAt = meta.season.startedAt + SEASON_MS;
@@ -288,6 +292,10 @@ export function ensureSeason(state, now) {
       endsAt: season.endsAt + SEASON_MS,
       progress: emptySeasonProgress(),
       claimed: {},
+      // 새 시즌 시작 시점 보유량을 기준선으로 둬, 이미 넘긴 상태만으로
+      // 최고기록 목표가 매주 자동 완료되지 않게 한다.
+      baselineFame: Math.floor(state.fame || 0),
+      baselineCastles: season.progress.peakCastles || 0,
     };
   }
   return ended;
@@ -324,13 +332,21 @@ export function observeState(state, castleCount) {
   const meta = ensureMeta(state);
   if (typeof castleCount === 'number' && Number.isFinite(castleCount)) {
     meta.stats.peakCastles = Math.max(meta.stats.peakCastles, castleCount);
-    meta.season.progress.peakCastles = Math.max(
-      meta.season.progress.peakCastles, castleCount);
+    // 시즌 최고기록은 시작 기준선을 새로 넘겼을 때만 인정한다. 기준선과
+    // 같으면 진행도는 기준선 아래로 둬 자동 완료를 막고, 넘으면 실제값을 쓴다.
+    const baseCastles = meta.season.baselineCastles || 0;
+    if (castleCount > baseCastles) {
+      meta.season.progress.peakCastles = Math.max(
+        meta.season.progress.peakCastles, castleCount);
+    }
   }
   meta.stats.peakRank = Math.max(meta.stats.peakRank, state.rank || 0);
   meta.stats.bestStreak = Math.max(meta.stats.bestStreak, state.winStreak || 0);
-  meta.season.progress.peakFame = Math.max(
-    meta.season.progress.peakFame, Math.floor(state.fame || 0));
+  const fame = Math.floor(state.fame || 0);
+  if (fame > (meta.season.baselineFame || 0)) {
+    meta.season.progress.peakFame = Math.max(
+      meta.season.progress.peakFame, fame);
+  }
 }
 
 export function achievementProgress(state, achievement) {

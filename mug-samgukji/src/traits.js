@@ -205,7 +205,14 @@ export function awardSeasonTraitPoints(state, amount) {
 }
 
 export function traitEffects(state) {
-  const selected = (state && state.rulerTraits && state.rulerTraits.selected) || [];
+  const allSelected = (state && state.rulerTraits && state.rulerTraits.selected) || [];
+  // 특성은 계정에 계승되지만, 새 판에서는 해당 관직에 다시 올라야 활성화된다.
+  // 선택 화면의 잠금 표시와 실제 효과가 어긋나지 않게 여기서 걸러낸다.
+  const rank = (state && state.rank) || 0;
+  const selected = allSelected.filter((id) => {
+    const trait = traitById(id);
+    return trait && rank >= trait.rank;
+  });
   const totals = {
     recruitDiscount: 0,
     queueBonus: 0,
@@ -230,7 +237,8 @@ export function traitEffects(state) {
     }
   }
   return {
-    selectedCount: selected.length,
+    selectedCount: allSelected.length,
+    activeCount: selected.length,
     recruitDiscount: Math.min(0.45, totals.recruitDiscount),
     queueMultiplier: 1 + totals.queueBonus,
     poolRegenMultiplier: 1 + totals.poolRegenBonus,

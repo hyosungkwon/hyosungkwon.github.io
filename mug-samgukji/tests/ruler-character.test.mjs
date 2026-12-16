@@ -147,7 +147,7 @@ check('무력 전역 배율이 예상 전투력과 실제 피해 계산에 함�
   const castle = battleState.war.castles.suchun;
   castle.garrison = 1000;
   castle.defenders = [];
-  castle.attackers = [{ ...contingent }];
+  castle.attackers = [{ ...contingent, memberId: 'unit:isolated-test' }];
   ticks(battleState, 1);
   // 1000*0.035*1.056*0.65(성벽)=24.024 → 24 피해.
   assert.equal(castle.garrison, 976);

@@ -50,29 +50,65 @@ export const WEEKLY_MISSIONS = [
 ];
 export const WEEKLY_ALL_CLEAR_REWARD = { fame: 800, gold: 12000, grain: 4000, gems: 12 };
 
+// 기기 시계를 되돌려 날짜 보상을 반복 수령하지 못하게, 한 번 본 가장
+// 늦은 시각을 기준으로 날짜를 판정한다(로컬 싱글용 최소 방어).
+export function effectiveNow(state, now) {
+  const t = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+  const seen = state && typeof state.clockMaxSeen === 'number'
+    ? state.clockMaxSeen : 0;
+  const eff = Math.max(t, seen);
+  if (state) state.clockMaxSeen = eff;
+  return eff;
+}
+
+function autoClaimPeriod(state, period, missions, allReward) {
+  if (!period || typeof period !== 'object') return;
+  period.progress = period.progress && typeof period.progress === 'object'
+    ? period.progress : {};
+  period.claimed = period.claimed && typeof period.claimed === 'object'
+    ? period.claimed : {};
+  for (const mission of missions) {
+    if ((period.progress[mission.id] || 0) >= mission.goal &&
+        !period.claimed[mission.id]) {
+      period.claimed[mission.id] = true;
+      grantReward(state, mission.reward);
+    }
+  }
+  if (missions.every((m) => period.claimed[m.id]) && !period.claimed.all) {
+    period.claimed.all = true;
+    grantReward(state, allReward);
+  }
+}
+
 export function ensureWeekly(state, now) {
-  if (!state.weekly || state.weekly.week !== weekKey(now)) {
-    state.weekly = emptyWeekly(now);
+  const eff = effectiveNow(state, now);
+  if (!state.weekly || state.weekly.week !== weekKey(eff)) {
+    // 기간이 끝나면 미수령 완료 보상을 버리지 않고 자동 정산한다.
+    autoClaimPeriod(state, state.weekly, WEEKLY_MISSIONS,
+      WEEKLY_ALL_CLEAR_REWARD);
+    state.weekly = emptyWeekly(eff);
     return true;
   }
   return false;
 }
 
 export function ensureDaily(state, now) {
-  let changed = ensureWeekly(state, now);
-  if (!state.daily || state.daily.date !== todayKey(now)) {
-    state.daily = emptyDaily(now);
+  const eff = effectiveNow(state, now);
+  let changed = ensureWeekly(state, eff);
+  if (!state.daily || state.daily.date !== todayKey(eff)) {
+    autoClaimPeriod(state, state.daily, MISSIONS, ALL_CLEAR_REWARD);
+    state.daily = emptyDaily(eff);
     changed = true;
   }
   return changed;
 }
 
-export function recordMission(state, id, amount) {
-  ensureDaily(state, Date.now());
+export function recordMission(state, id, amount, now, opts) {
+  ensureDaily(state, now || Date.now());
   const delta = amount || 1;
   state.daily.progress[id] = (state.daily.progress[id] || 0) + delta;
   state.weekly.progress[id] = (state.weekly.progress[id] || 0) + delta;
-  recordMetaEvent(state, id, delta);
+  if (!opts || !opts.skipMeta) recordMetaEvent(state, id, delta);
 }
 
 export function weeklyProgress(state, mission) {

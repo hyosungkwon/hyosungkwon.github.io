@@ -60,6 +60,9 @@ check('외교 30초 제안: 수락·거절·만료·배신이 정상 동작한�
   assert.ok(activePactWith(state, allyOffer.faction));
   assert.ok(diplomacyAttackMultiplier(state, 'wei') >= 1);
 
+  // 수락 직후 배신은 2분 유지 규칙으로 막힌다.
+  assert.equal(betrayDiplomacy(state, allyOffer.faction).ok, false);
+  state.war.tickCount += 24;
   // 배신 시 협정 파기 + 금/사기 획득 + 명성 감소
   const goldBefore = state.gold;
   const betrayed = betrayDiplomacy(state, allyOffer.faction);

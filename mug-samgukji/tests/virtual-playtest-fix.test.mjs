@@ -93,7 +93,7 @@ check('협정 상대 성 파견은 배신 처리(협정 파기·패널티·배�
   state.grain = 5000;
   state.fame = 100;
   // 북평(공손찬)에서 행군 가능한 남피(원소)와 휴전 체결.
-  state.war.diplomacy.relations.yuan = { status: 'truce', untilTick: 9999 };
+  state.war.diplomacy.relations.yuan = { status: 'truce', untilTick: 9999, acceptedTick: -100, goldBonus: 0 };
   const goldBefore = state.gold;
   const result = dispatchPlayer(state, data, 'nampi', 300, 0, {
     memberId: 'unit:unit-1', unitId: 'unit-1',

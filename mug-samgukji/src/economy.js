@@ -93,11 +93,17 @@ export function facilityUpgradeCost(kind, currentLevel) {
 }
 
 export function facilityRateAt(kind, level, state) {
-  if (kind === 'market') return Math.round(150 * Math.pow(1.35, level - 1));
-  if (kind === 'farm') return Math.round(60 * Math.pow(1.35, level - 1));
+  const mult = state ? incomeMultiplier(state) : 1;
+  if (kind === 'market') {
+    return Math.round(150 * Math.pow(1.35, level - 1) * mult);
+  }
+  if (kind === 'farm') {
+    return Math.round(60 * Math.pow(1.35, level - 1) * mult);
+  }
   if (kind === 'barracks') {
     return 1000 + 500 * (level - 1) +
-      (state ? rulerEffects(state).troopCapBonus : 0);
+      (state ? rulerEffects(state).troopCapBonus +
+        traitEffects(state).troopCapBonus : 0);
   }
   return 0;
 }
@@ -167,8 +173,10 @@ export function troopConversionPlan(state, unit, newType, capSize) {
   const diff = recruitCostGold(costSize, newType) -
     recruitCostGold(costSize, unit.troopType);
   const cost = Math.max(0, Math.ceil(diff * (1 - discount)));
-  // 재훈련: 100명당 2틱(10초), 최소 6틱·최대 36틱(3분).
-  const retrainTicks = Math.max(6, Math.min(36, Math.round(size / 100) * 2));
+  // 재훈련: 비용과 같은 부대 상한 기준 100명당 2틱(10초), 최소 6·최대 36틱.
+  // 목표를 줄여 시간만 우회하지 못하게 한다.
+  const retrainTicks = Math.max(6, Math.min(36,
+    Math.round(costSize / 100) * 2));
   return { ok: true, cost, retrainTicks, size, costSize };
 }
 

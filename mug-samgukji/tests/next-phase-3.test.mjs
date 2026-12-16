@@ -151,7 +151,7 @@ check('군량 시장 배수: 5회분 교환·부족 사유·왕복 차익 없음
   assert.equal(clamped.times, 10);
 });
 
-check('콘텐츠·UI: 토벌 8종, 업적 36종, 일괄·연속 문구와 캐시 v33', () => {
+check('콘텐츠·UI: 토벌 8종, 업적 36종, 일괄·연속 문구와 캐시 v34', () => {
   assert.equal(WEEKLY_EVENTS.length, 8);
   assert.ok(WEEKLY_EVENTS.some((e) => e.id === 'black-robe'));
   assert.equal(ACHIEVEMENTS.length, 36);
@@ -170,9 +170,9 @@ check('콘텐츠·UI: 토벌 8종, 업적 36종, 일괄·연속 문구와 캐시
   }
   assert.ok(css.includes('.train-actions'));
   assert.ok(css.includes('.facility-bulk-btn'));
-  assert.ok(index.includes('styles.css?v=33'));
-  assert.ok(index.includes('src/main.js?v=33'));
-  assert.ok(sw.includes("mug-samgukji-v33"));
+  assert.ok(index.includes('styles.css?v=34'));
+  assert.ok(index.includes('src/main.js?v=34'));
+  assert.ok(sw.includes("mug-samgukji-v34"));
 });
 
 console.log('next-phase-3: ' + passed + ' checks passed');

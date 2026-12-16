@@ -59,8 +59,8 @@ check('병종 전환: 목표를 줄여도 상한 기준 비용이라 우회 불�
     state, unit, 'cavalry', state.war.tickCount, 1000);
   assert.equal(result.ok, true);
   assert.equal(result.cost, plan.cost);
-  // 재훈련 시간은 현재 목표 기준이라 과하게 길어지지 않는다.
-  assert.equal(result.retrainTicks, 6);
+  // 재훈련 시간도 상한 기준이라 목표를 줄여 우회할 수 없다.
+  assert.equal(result.retrainTicks, 20);
 });
 
 check('난이도: 도전 회복 완화와 관직·시즌·도전 중첩 상한', () => {

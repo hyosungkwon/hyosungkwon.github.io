@@ -140,8 +140,8 @@ check('장비 돌파: 복사본 소모·보너스 상승·최고 단계', () => 
   assert.equal(item.copies, 1);
   assert.equal(breakthroughCost(item), null);
   assert.equal(breakthroughEquipment(state, item.id).ok, false);
-  // 돌파 5단계 보너스: 3 × 1.5 = 4.5 → 반올림 5 (강화 0단계 기준)
-  assert.equal(equipmentBonus(item).force, 5);
+  // 돌파 최소 보장: 작은 기본 보너스도 단계당 +1은 오른다 (3+5).
+  assert.equal(equipmentBonus(item).force, 8);
   item.level = 10; // 강화 +200%와 곱연산: 3 × 3 × 1.5 = 13.5 → 14
   assert.equal(equipmentBonus(item).force, 14);
 });

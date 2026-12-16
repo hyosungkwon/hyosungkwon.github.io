@@ -4,6 +4,9 @@
 // ③ 야습·기습 전술 선택지 — 전투 중 쿨다운 소규모 전술 행동
 import { FACTION_INFO, FACTIONS, factionName } from './war-config.js';
 import { directionParticle, objectParticle } from './text.js';
+import { fameGain } from './hero.js';
+import { recordMetaEvent } from './meta.js';
+import { recordMission } from './missions.js';
 
 // ---------- ① 성 특성 (지형) ----------
 
@@ -117,6 +120,7 @@ export const ALLY_ATTACK_BONUS = 0.06; // 동맹 유지 중 제3세력 공격력
 export const TRUCE_TRIBUTE_GOLD = 180;
 export const BETRAY_SPOILS_GOLD = 450;
 export const BETRAY_FAME_PENALTY = 40;
+export const BETRAY_MIN_HOLD_TICKS = 24; // 협정 유지 2분 전 배신 금지
 export const REJECT_FAME_BONUS = 8;
 
 export function emptyDiplomacy() {
@@ -136,7 +140,12 @@ export function normalizeDiplomacy(raw) {
       const r = raw.relations[faction];
       if (r && (r.status === 'truce' || r.status === 'ally') &&
           typeof r.untilTick === 'number') {
-        base.relations[faction] = { status: r.status, untilTick: Math.floor(r.untilTick) };
+        base.relations[faction] = {
+          status: r.status,
+          untilTick: Math.floor(r.untilTick),
+          acceptedTick: Math.max(0, Math.floor(Number(r.acceptedTick) || 0)),
+          goldBonus: Math.max(0, Math.floor(Number(r.goldBonus) || 0)),
+        };
       }
     }
   }
@@ -308,6 +317,8 @@ export function respondDiplomacyOffer(state, decision, now, data) {
     dip.relations[offer.faction] = {
       status: offer.kind,
       untilTick: (state.war.tickCount || 0) + duration,
+      acceptedTick: state.war.tickCount || 0,
+      goldBonus: offer.goldBonus || 0,
     };
     if (offer.goldBonus > 0) state.gold += offer.goldBonus;
     const withdrawn = withdrawPactOpponentForces(state, offer.faction, data);
@@ -323,9 +334,19 @@ export function respondDiplomacyOffer(state, decision, now, data) {
       ok: true, status: offer.kind, faction: offer.faction, withdrawn, text,
     };
   }
-  state.fame += REJECT_FAME_BONUS;
-  const text = name + '의 외교 제안을 당당히 거절했다. 명성 +' + REJECT_FAME_BONUS + '.';
+  const fame = fameGain(state, REJECT_FAME_BONUS);
+  state.fame += fame;
+  recordMetaEvent(state, 'fame', fame);
+  const text = name + '의 외교 제안을 당당히 거절했다. 명성 +' + fame + '.';
   return { ok: true, status: 'rejected', faction: offer.faction, text };
+}
+
+// 협정을 깨기까지 남은 틱. 0이면 지금 배신할 수 있다.
+export function betrayalWaitTicks(state, faction) {
+  const pact = activePactWith(state, faction);
+  if (!pact) return 0;
+  const tick = (state.war && state.war.tickCount) || 0;
+  return Math.max(0, BETRAY_MIN_HOLD_TICKS - (tick - (pact.acceptedTick || 0)));
 }
 
 export function betrayDiplomacy(state, faction) {
@@ -335,10 +356,22 @@ export function betrayDiplomacy(state, faction) {
   const pact = activePactWith(state, faction);
   if (!pact) return { ok: false, error: '그 세력과 맺은 협정이 없다.' };
   const dip = state.war.diplomacy;
+  const tick = state.war.tickCount || 0;
+  // 수락 직후 배신 파밍 방지: 협정 유지 2분(24틱) 전에는 배신할 수 없고,
+  // 이후에도 받은 예물은 반환하며 명성은 부채까지 허용해 패널티가 사라지지 않는다.
+  const waitTicks = betrayalWaitTicks(state, faction);
+  if (waitTicks > 0) {
+    return {
+      ok: false,
+      error: '협정을 맺은 지 얼마 안 돼 바로 깰 수 없다. ' +
+        (waitTicks * 5) + '초 뒤에 가능하다.',
+    };
+  }
   delete dip.relations[faction];
-  dip.betrayedUntil[faction] = (state.war.tickCount || 0) + BETRAY_COOLDOWN_TICKS;
-  state.gold += BETRAY_SPOILS_GOLD;
-  state.fame = Math.max(0, state.fame - BETRAY_FAME_PENALTY);
+  dip.betrayedUntil[faction] = tick + BETRAY_COOLDOWN_TICKS;
+  const tributeReturned = Math.min(state.gold, pact.goldBonus || 0);
+  state.gold += BETRAY_SPOILS_GOLD - tributeReturned;
+  state.fame -= BETRAY_FAME_PENALTY;
   for (const unit of state.units || []) {
     unit.morale = Math.min(100, (typeof unit.morale === 'number' ? unit.morale : 60) + 10);
   }
@@ -346,9 +379,12 @@ export function betrayDiplomacy(state, faction) {
   return {
     ok: true,
     faction,
-    gold: BETRAY_SPOILS_GOLD,
+    gold: BETRAY_SPOILS_GOLD - tributeReturned,
+    tributeReturned,
     fameLoss: BETRAY_FAME_PENALTY,
-    text: name + '과의 협정을 깨고 기습을 감행했다! 금 +' + BETRAY_SPOILS_GOLD +
+    text: name + '과의 협정을 깨고 기습을 감행했다! 금 +' +
+      (BETRAY_SPOILS_GOLD - tributeReturned) +
+      (tributeReturned > 0 ? ' (예물 ' + tributeReturned + ' 반환)' : '') +
       ' · 전 부대 사기 +10 · 명성 -' + BETRAY_FAME_PENALTY + '.',
   };
 }
@@ -446,10 +482,16 @@ export function executeBattleTactic(state, data, castleId, kind, rng) {
     }
     if (attacking) castle.defenders = castle.defenders.filter((c) => c.troops > 0);
     else castle.attackers = castle.attackers.filter((c) => c.troops > 0);
+    if (inflicted > 0) recordMetaEvent(state, 'kills', inflicted);
+    const defenseCleared = !attacking && castle.attackers.length === 0;
+    if (defenseCleared) recordMission(state, 'defend');
     const text = success
       ? '🌙 ' + fortress.name + ' 야습 성공! 적 병력 ' + inflicted + '명에 타격을 줬다.'
       : '🌙 ' + fortress.name + ' 야습이 일부 발각됐다. 적 ' + inflicted + '명 피해.';
-    return { ok: true, kind: 'night-raid', success, inflicted, text };
+    return {
+      ok: true, kind: 'night-raid', success, inflicted, defenseCleared,
+      text: text + (defenseCleared ? ' 공격군을 물리쳐 방어에 성공했다.' : ''),
+    };
   }
   if (kind === 'ambush') {
     // 기습은 교전 중일 때만: 적 없는 내 성에서 자원·쿨다운을 태우지 않는다.

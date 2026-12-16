@@ -98,20 +98,24 @@ function tick() {
   const elapsedSeconds = (now - lastTick) / 1000;
   lastTick = now;
   if (awaitingFaction) return;
-  if (ensureDaily(state, now)) save();
-  if (rollSeason(now)) save();
-  if (rollWeeklyEvent(now)) save();
   if (elapsedSeconds > 90) {
-    // 오래 자리를 비웠으면 오프라인 정산으로 처리한다 (내정·전쟁 모두 상한 8시간).
+    // 오래 비운 구간의 성과가 새 날짜·시즌·주간 이벤트에 잘못 쌓이지 않게
+    // 오프라인·전쟁 정산을 먼저 하고, 기간 교체는 그 뒤에 한다.
     const summary = settleOffline(state, now);
     const war = settleWar(state, data, now, OFFLINE_CAP_SECONDS);
     processEvents(war.events.filter((e) => e.type !== 'banner'));
     attachWarSummary(war.events);
     if (summary) announceTraining(summary.trainingCompleted);
+    ensureDaily(state, now);
+    rollSeason(now);
+    rollWeeklyEvent(now);
     save();
     if (!isModalOpen()) render();
     return;
   }
+  if (ensureDaily(state, now)) save();
+  if (rollSeason(now)) save();
+  if (rollWeeklyEvent(now)) save();
   if (elapsedSeconds > 0) {
     const accrual = accrualFor(state, elapsedSeconds, 3600);
     state.gold += accrual.gold;
@@ -173,13 +177,15 @@ async function boot() {
   let warEvents = [];
   let seasonEnded = [];
   if (!awaitingFaction) {
-    ensureDaily(state, Date.now());
-    seasonEnded = ensureSeason(state, Date.now());
-    ensureWeeklyEvent(state, data, Date.now());
-    summary = settleOffline(state, Date.now());
-    const war = settleWar(state, data, Date.now(), OFFLINE_CAP_SECONDS);
+    const bootNow = Date.now();
+    // 지난 구간의 전쟁·내정 성과를 먼저 결산한 뒤 날짜·시즌·주간을 넘긴다.
+    summary = settleOffline(state, bootNow);
+    const war = settleWar(state, data, bootNow, OFFLINE_CAP_SECONDS);
     warEvents = war.events;
     attachWarSummary(warEvents);
+    ensureDaily(state, bootNow);
+    seasonEnded = ensureSeason(state, bootNow);
+    ensureWeeklyEvent(state, data, bootNow);
   }
   mount(state, data, {
     save,
@@ -191,8 +197,16 @@ async function boot() {
     },
     importGame: (code) => {
       try {
-        state = importSave(code, data, Date.now());
-        ensureWeeklyEvent(state, data, Date.now());
+        const importNow = Date.now();
+        state = importSave(code, data, importNow);
+        // 가져온 세이브도 지난 구간을 먼저 결산해 내정·전쟁 성과가 사라지지 않게 한다.
+        const summary = settleOffline(state, importNow);
+        const war = settleWar(state, data, importNow, OFFLINE_CAP_SECONDS);
+        attachWarSummary(war.events);
+        ensureDaily(state, importNow);
+        ensureSeason(state, importNow);
+        ensureWeeklyEvent(state, data, importNow);
+        if (summary) announceTraining(summary.trainingCompleted);
         awaitingFaction = false;
         setSoundEnabled(state.settings.sound);
         replaceState(state);

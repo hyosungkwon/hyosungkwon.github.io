@@ -88,13 +88,13 @@ check('장수 66명: 전설·궁병 추가·뽑기 풀·초상화 반영', () =>
   }
 });
 
-check('장비 24종: 등급별 6종과 뽑기 풀 반영', () => {
-  assert.equal(EQUIPMENT_POOL.length, 24);
+check('장비 25종: 일반 7종·나머지 등급 6종과 뽑기 풀 반영', () => {
+  assert.equal(EQUIPMENT_POOL.length, 25);
   const counts = {};
   for (const item of EQUIPMENT_POOL) {
     counts[item.rarity] = (counts[item.rarity] || 0) + 1;
   }
-  assert.deepEqual(counts, { common: 6, rare: 6, epic: 6, legend: 6 });
+  assert.deepEqual(counts, { common: 7, rare: 6, epic: 6, legend: 6 });
   for (const id of ['eq-bamboo-bow', 'eq-hemp-cloak', 'eq-iron-fan',
     'eq-war-drum', 'eq-tiger-seal', 'eq-black-iron-spear',
     'eq-jade-seal', 'eq-sky-piercer']) {

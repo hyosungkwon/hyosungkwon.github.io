@@ -93,6 +93,7 @@ export const RARITY_NAMES = { common: '일반', rare: '희귀', epic: '영웅', 
 // 장비 풀. rarity가 높을수록 드롭 확률이 낮고 보너스가 크다.
 export const EQUIPMENT_POOL = [
   { id: 'eq-bronze-sword', name: '청동검', slot: '무기', rarity: 'common', bonus: { force: 5 } },
+  { id: 'eq-iron-sword', name: '철검', slot: '무기', rarity: 'common', bonus: { force: 3 } },
   { id: 'eq-iron-armor', name: '철갑', slot: '방어구', rarity: 'common', bonus: { leadership: 4 } },
   { id: 'eq-strategy-book', name: '병법서', slot: '서책', rarity: 'common', bonus: { wits: 5 } },
   { id: 'eq-leather-boots', name: '가죽 장화', slot: '탈것', rarity: 'common', bonus: { leadership: 3 } },
@@ -196,13 +197,18 @@ export function createNewState(data, now, factionId) {
     generalGacha: { pityEpic: 0, totalDraws: 0 },
     winStreak: 0,
     pendingOffline: null,
+    offlineCarry: { gold: 0, grain: 0 },
+    clockMaxSeen: now,
     settings: { sound: true, vibration: true },
     record: { captures: 0, losses: 0 },
     daily: emptyDaily(now),
     weekly: emptyWeekly(now),
     meta: createMeta(now),
     seenGuide: false,
-    uxProgress: { recruited: false, dispatched: false, guideDismissed: false },
+    uxProgress: {
+      recruited: false, dispatched: false, guideDismissed: false,
+      targetSelected: false,
+    },
     units: [Object.assign({
       id: 'unit-1', generalKey: 'main', troopType: g.troopType, size: 300,
       formation: 'balanced', station: FACTION_INFO[playerFaction].home,
@@ -258,13 +264,15 @@ export function normalizeState(raw, data, now) {
   // 보석이 없던 옛 세이브에는 시작 보석을 한 번 준다.
   s.gems = Math.floor(num(raw.gems, STARTING_GEMS));
   s.grain = num(raw.grain, base.grain);
-  s.fame = num(raw.fame, base.fame);
+  s.fame = Math.max(-10000, Math.floor(typeof raw.fame === 'number' && Number.isFinite(raw.fame) ? raw.fame : base.fame));
   s.rank = Math.min(RANKS.length - 1, Math.floor(num(raw.rank, 0)));
+  const facilityLevel = (v) => Math.min(15,
+    Math.max(1, Math.floor(num(v, 1, 1))));
   s.facilities = {
-    market: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.market, 1, 1))),
-    farm: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.farm, 1, 1))),
-    barracks: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.barracks, 1, 1))),
-    wall: Math.max(1, Math.floor(num(raw.facilities && raw.facilities.wall, 1, 1))),
+    market: facilityLevel(raw.facilities && raw.facilities.market),
+    farm: facilityLevel(raw.facilities && raw.facilities.farm),
+    barracks: facilityLevel(raw.facilities && raw.facilities.barracks),
+    wall: facilityLevel(raw.facilities && raw.facilities.wall),
   };
   // 대기 병력은 상한까지만 담고, 넘는 만큼은 예비 병력으로 분리한다.
   // 실제 분리는 군주·시설이 확정된 뒤(normalize 끝)에서 한다.
@@ -359,7 +367,18 @@ export function normalizeState(raw, data, now) {
         name: String(e.name),
         slot: String(e.slot || '기타'),
         rarity: RARITY_NAMES[e.rarity] ? e.rarity : 'common',
-        bonus: e.bonus && typeof e.bonus === 'object' ? e.bonus : {},
+        bonus: (() => {
+          const known = EQUIPMENT_POOL.find((x) => x.id === e.id);
+          if (known) return Object.assign({}, known.bonus);
+          const clean = {};
+          if (e.bonus && typeof e.bonus === 'object') {
+            for (const k of ['force', 'wits', 'leadership']) {
+              const v = Number(e.bonus[k]);
+              if (Number.isFinite(v)) clean[k] = Math.max(0, Math.min(30, v));
+            }
+          }
+          return clean;
+        })(),
         equipped: Boolean(e.equipped),
         equippedBy: typeof e.equippedBy === 'string' && e.equippedBy
           ? e.equippedBy : null,
@@ -394,7 +413,8 @@ export function normalizeState(raw, data, now) {
   // 장비로 이관하고, 이번 판에 없는 장수 장비는 해제한다(장비 자체는 계정 유지).
   // 같은 소유자·같은 슬롯이 겹치면 먼저 것만 장착 상태로 남긴다.
   const validOwners = new Set([
-    CHARACTER_KEY, 'main', ...s.roster.map((r) => r.id),
+    ...(s.character ? [CHARACTER_KEY] : []),
+    'main', ...s.roster.map((r) => r.id),
   ]);
   const takenSlots = new Set();
   // 같은 소유자·슬롯이 겹치면 강화·돌파가 높은 쪽을 장착 상태로 남긴다.
@@ -436,8 +456,22 @@ export function normalizeState(raw, data, now) {
   // 지도는 id가 맞는 성만 이어받는다.
   s.war = normalizeWar(raw.war, data, now);
   delete s.battle;
-  s.pendingOffline =
-    raw.pendingOffline && typeof raw.pendingOffline === 'object' ? raw.pendingOffline : null;
+  s.pendingOffline = raw.pendingOffline &&
+      typeof raw.pendingOffline === 'object'
+    ? {
+        gold: Math.floor(num(raw.pendingOffline.gold, 0)),
+        grain: Math.floor(num(raw.pendingOffline.grain, 0)),
+        seconds: Math.floor(num(raw.pendingOffline.seconds, 0)),
+        capped: Boolean(raw.pendingOffline.capped),
+        warSummary: Array.isArray(raw.pendingOffline.warSummary)
+          ? raw.pendingOffline.warSummary.slice(-6).map(String) : [],
+      }
+    : null;
+  s.offlineCarry = {
+    gold: Math.min(0.999, num(raw.offlineCarry && raw.offlineCarry.gold, 0)),
+    grain: Math.min(0.999, num(raw.offlineCarry && raw.offlineCarry.grain, 0)),
+  };
+  s.clockMaxSeen = Math.max(now, num(raw.clockMaxSeen, now));
   s.settings = {
     sound: !raw.settings || raw.settings.sound !== false,
     vibration: !raw.settings || raw.settings.vibration !== false,
@@ -489,6 +523,7 @@ export function normalizeState(raw, data, now) {
     recruited: Boolean(rawUx.recruited) || dispatchedBefore || s.troops > 0,
     dispatched: dispatchedBefore,
     guideDismissed: Boolean(rawUx.guideDismissed),
+    targetSelected: Boolean(rawUx.targetSelected) || dispatchedBefore,
   };
   s.homeLog = Array.isArray(raw.homeLog) ? raw.homeLog.slice(-20).map(String) : base.homeLog;
   s.lastSeen = num(raw.lastSeen, now);
@@ -601,7 +636,7 @@ export function normalizeState(raw, data, now) {
         troopType: typeof u.troopType === 'string' ? u.troopType
           : (record ? record.troopType : 'infantry'),
         size: Math.max(100, Math.min(4500,
-          Math.round(num(u.size, 300) / 100) * 100 || 300)),
+          Math.round(num(u.size, 300) / 10) * 10 || 300)),
         formation: ['balanced', 'assault', 'shield', 'maneuver']
           .includes(u.formation) ? u.formation : 'balanced',
       };
@@ -765,6 +800,32 @@ export function normalizeState(raw, data, now) {
       endgame.pressureCooldownUntilTick, 180);
     endgame.pressureExpiresTick = clampTick(endgame.pressureExpiresTick, 360);
   }
+  // 유효하지 않은 부대 참조(중복·초과·삭제된 부대)의 집결·행군 병력은
+  // 고아로 남기지 않고 예비 병력으로 돌려 총병력을 보존한다.
+  {
+    const validUnitIds = new Set(s.units.map((u) => u.id));
+    let orphanTroops = 0;
+    for (const fortress of data.fortresses) {
+      const castle = s.war.castles[fortress.id];
+      for (const side of ['attackers', 'defenders']) {
+        castle[side] = castle[side].filter((c) => {
+          const orphan = String(c.memberId).startsWith('unit:') &&
+            !validUnitIds.has(String(c.memberId).slice(5));
+          if (orphan) orphanTroops += c.troops || 0;
+          return !orphan;
+        });
+      }
+    }
+    s.war.marches = (s.war.marches || []).filter((m) => {
+      const orphan = !validUnitIds.has(m.unitId);
+      if (orphan) orphanTroops += m.troops || 0;
+      return !orphan;
+    });
+    if (orphanTroops > 0) {
+      s.reserveTroops = reserveTroopsOf(s) + orphanTroops;
+      settleReserveTroops(s);
+    }
+  }
   s.version = STATE_VERSION;
   return s;
 }
@@ -865,6 +926,15 @@ export function createCharacter(state, input, now) {
   if (!validated.ok) return validated;
   state.character = createCharacterRecord(validated, now);
   state.characterDeferred = false;
+  // 군주가 없던 동안 주장수가 낀 서책·탈것은 군주 장비로 이관한다.
+  // 표시(4/2)와 실제 전역 효과가 어긋나거나 재로드 때 조용히 풀리지 않게 한다.
+  for (const item of state.equipment || []) {
+    if (item.equippedBy === 'main' &&
+        !GENERAL_EQUIPMENT_SLOTS.includes(item.slot)) {
+      item.equippedBy = CHARACTER_KEY;
+      item.equipped = true;
+    }
+  }
   pushHomeLog(state, state.character.name +
     subjectParticle(state.character.name) +
     ' 군주로 즉위했다. 이제 전체 부대와 징병을 지휘한다.');
@@ -905,6 +975,7 @@ export function generalCopies(state, generalId) {
 // 있고 이번 판에 없던 장수는 도감 기록(별·스탯) 그대로 막하에 돌아온다.
 export function addGeneralCopy(state, g) {
   const duplicate = ownsGeneral(state, g.id);
+  const collectedBefore = !duplicate && collectedGeneral(state, g.id);
   let record = state.general.id === g.id
     ? state.general : state.roster.find((r) => r.id === g.id);
   if (record) record.copies = (record.copies || 1) + 1;
@@ -916,7 +987,7 @@ export function addGeneralCopy(state, g) {
     state.roster.push(record);
   }
   syncAccountGeneral(state, record);
-  return { record, duplicate, copies: record.copies };
+  return { record, duplicate, collectedBefore, copies: record.copies };
 }
 
 // 주간 이벤트 토벌 보상: 자기 세력 장수 1명의 복사본을 준다.
@@ -928,10 +999,14 @@ export function grantEventGeneralReward(state, data, rng) {
   const added = addGeneralCopy(state, picked);
   pushHomeLog(state, '이벤트 토벌 보상으로 ' + picked.name +
     (added.duplicate ? ' 복사본을 얻었다 (보유 ×' + added.copies + ').'
-      : subjectParticle(picked.name) + ' 막하에 들었다.'));
+      : added.collectedBefore
+        ? subjectParticle(picked.name) + ' 도감에서 돌아오며 복사본도 얻었다 (보유 ×' +
+          added.copies + ').'
+        : subjectParticle(picked.name) + ' 막하에 들었다.'));
   return {
     general: picked, record: added.record,
-    duplicate: added.duplicate, copies: added.copies,
+    duplicate: added.duplicate, collectedBefore: added.collectedBefore,
+    copies: added.copies,
   };
 }
 
@@ -947,7 +1022,11 @@ export function starUpCost(record) {
 
 // 별 올리기: 여분 복사본(copies-1)을 소모한다. 본체 1개는 남는다.
 export function starUpGeneral(state, data, key) {
-  const record = findGeneralRecord(state, key);
+  const accountId = String(key).startsWith('account:')
+    ? String(key).slice(8) : null;
+  const record = accountId
+    ? accountGeneralRecord(state, accountId)
+    : findGeneralRecord(state, key);
   if (!record || key === CHARACTER_KEY) {
     return { ok: false, error: '별을 올릴 장수가 아니다.' };
   }
@@ -965,7 +1044,16 @@ export function starUpGeneral(state, data, key) {
   }
   record.copies -= need;
   record.stars = generalStars(record) + 1;
-  syncAccountGeneral(state, record);
+  if (accountId) {
+    const inCampaign = state.general.id === accountId
+      ? state.general : state.roster.find((r) => r.id === accountId);
+    if (inCampaign) {
+      inCampaign.copies = record.copies;
+      inCampaign.stars = record.stars;
+    }
+  } else {
+    syncAccountGeneral(state, record);
+  }
   recordMetaEvent(state, 'starUp');
   pushHomeLog(state, name + ' ★' + record.stars +
     ' 달성! 전 능력치 +' + STAR_STAT_BONUS + ', 특기도 강해졌다.');
@@ -992,7 +1080,8 @@ export function recruitCostFor(state, g) {
   const mult = rejoin ? 1 + generalStars(collected) * 0.5 : 1;
   return {
     gold: Math.ceil(baseGold * mult),
-    fame: Math.ceil(baseFame * mult),
+    // 명성은 관직 승급과 충돌하지 않게 재등용 배율을 최대 2배로 제한한다.
+    fame: Math.ceil(baseFame * Math.min(2, mult)),
     baseGold,
     baseFame,
     mult,
@@ -1009,8 +1098,19 @@ export function recruitGeneral(state, data, generalId) {
   const g = data.generals.find((x) => x.id === generalId);
   if (!g) return { ok: false, error: '등용할 수 없는 장수다.' };
   const cost = recruitCostFor(state, g);
-  if (cost.duplicate && g.unlock !== 'recruit') {
-    return { ok: false, error: '시작 장수는 뽑기로 복사본을 모으자.' };
+  if (cost.duplicate) {
+    const record = state.general.id === g.id
+      ? state.general : state.roster.find((r) => r.id === g.id);
+    if (record && generalStars(record) >= GENERAL_MAX_STARS) {
+      return { ok: false, error: g.name + '은 이미 ★5라 중복 등용할 필요가 없다.' };
+    }
+    if (g.unlock === 'start') {
+      return { ok: false, error: '시작 장수는 뽑기로 복사본을 모으자.' };
+    }
+    if (String(g.unlock || '').startsWith('fortress:') &&
+        !isFortressGeneralUnlocked(state, g)) {
+      return { ok: false, error: '해금 성을 보유한 동안에만 중복 등용할 수 있다.' };
+    }
   }
   if (!cost.duplicate && !cost.rejoin) {
     if (g.unlock !== 'recruit' && !isFortressGeneralUnlocked(state, g)) {
@@ -1060,7 +1160,12 @@ export function equipmentBonus(item) {
   const factor = (1 + 0.2 * (item.level || 0)) *
     (1 + (BREAKTHROUGH_BONUS_PCT / 100) * (item.breakthrough || 0));
   for (const key of Object.keys(item.bonus || {})) {
-    scaled[key] = Math.round((Number(item.bonus[key]) || 0) * factor);
+    const base = Number(item.bonus[key]) || 0;
+    scaled[key] = Math.round(base * factor);
+    // 작은 보너스는 반올림으로 돌파 1단계가 무효가 되지 않게 최소 +단계 보장.
+    if (base > 0 && (item.breakthrough || 0) > 0) {
+      scaled[key] = Math.max(scaled[key], base + item.breakthrough);
+    }
   }
   return scaled;
 }
@@ -1185,6 +1290,12 @@ export function generalEffectiveStats(state, key) {
     return characterEffectiveStats(state) || { force: 0, wits: 0, leadership: 0 };
   }
   if (key === 'main') return effectiveStats(state);
+  if (String(key).startsWith('account:')) {
+    const accountRecord = accountGeneralRecord(state, String(key).slice(8));
+    return accountRecord
+      ? statsWithStars(accountRecord, Object.assign({}, accountRecord.stats))
+      : { force: 0, wits: 0, leadership: 0 };
+  }
   const record = findGeneralRecord(state, key);
   return record
     ? statsWithStars(record, statsWithEquipment(state, record, key))
@@ -1239,9 +1350,17 @@ export function settleOffline(state, now) {
     trainingCount += 1;
   }
   if (trainingCompleted) trainingCompleted.count = trainingCount;
-  state.lastSeen = now;
-  const gold = Math.floor(accrual.gold);
-  const grain = Math.floor(accrual.grain);
+  state.lastSeen = Math.max(now, state.clockMaxSeen || 0);
+  state.clockMaxSeen = state.lastSeen;
+  const carry = state.offlineCarry || { gold: 0, grain: 0 };
+  const goldExact = accrual.gold + (carry.gold || 0);
+  const grainExact = accrual.grain + (carry.grain || 0);
+  const gold = Math.floor(goldExact);
+  const grain = Math.floor(grainExact);
+  state.offlineCarry = {
+    gold: goldExact - gold,
+    grain: grainExact - grain,
+  };
   if (gold <= 0 && grain <= 0 && !trainingCompleted) return null;
   const summary = {
     seconds: Math.floor(accrual.seconds),
@@ -1257,6 +1376,7 @@ export function settleOffline(state, now) {
       grain: prev.grain + grain,
       seconds: prev.seconds + summary.seconds,
       capped: Boolean(prev.capped || summary.capped),
+      warSummary: Array.isArray(prev.warSummary) ? prev.warSummary : [],
     };
   }
   return summary;
@@ -1285,7 +1405,8 @@ export function completeTraining(state) {
   const isCharacter = generalId === CHARACTER_KEY && record === state.character;
   // 군주 능력치는 완만한 상한(100)이 있다. 상한에서는 숙련도만 차고
   // 더 오르지 않는다(실패 페널티 없음). 남은 예약은 선불 금을 돌려준다.
-  if (isCharacter && record.stats[stat] >= CHARACTER_STAT_CAP) {
+  const statCap = isCharacter ? CHARACTER_STAT_CAP : 120;
+  if (record.stats[stat] >= statCap) {
     record.proficiency[stat] = 99;
     const refunded = queue * TRAIN_COST_GOLD;
     if (refunded > 0) state.gold += refunded;
@@ -1299,9 +1420,7 @@ export function completeTraining(state) {
   if (record.proficiency[stat] >= 100) {
     record.proficiency[stat] = 0;
     record.stats[stat] += 1;
-    if (isCharacter) {
-      record.stats[stat] = Math.min(CHARACTER_STAT_CAP, record.stats[stat]);
-    }
+    record.stats[stat] = Math.min(statCap, record.stats[stat]);
     result = { stat, value: record.stats[stat], generalId: generalId || 'main' };
   } else {
     result = { stat, value: null, generalId: generalId || 'main' };
@@ -1311,7 +1430,7 @@ export function completeTraining(state) {
   result.refunded = 0;
   if (queue > 0) {
     // 군주가 이번 회차로 상한에 닿았으면 남은 예약은 환불하고 멈춘다.
-    if (isCharacter && record.stats[stat] >= CHARACTER_STAT_CAP) {
+    if (record.stats[stat] >= statCap) {
       result.refunded = queue * TRAIN_COST_GOLD;
       state.gold += result.refunded;
       result.queuedRemaining = 0;
@@ -1522,6 +1641,7 @@ export function drawGeneralGacha(state, data, count, rng, currency) {
     state.generalGacha.totalDraws += 1;
     results.push({
       general: picked, record: added.record, duplicate: added.duplicate,
+      collectedBefore: added.collectedBefore,
       copies: added.copies, pity,
     });
   }
