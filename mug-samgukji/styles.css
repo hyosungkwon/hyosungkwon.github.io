@@ -2876,3 +2876,28 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
 @media (min-width: 900px) and (max-height: 820px) {
   body.map-mode .map-wrap { min-height: 460px; }
 }
+
+/* 2026-12-17 실기기 피드백: 부대 탭 분리·성 패널 부대 버튼·목표 조정 잠금 */
+#tabbar { max-width: 560px; }
+#tabbar button { font-size: 13px; padding: 0 2px; }
+.unit-action-box { margin: 10px 0; }
+.unit-action-title { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.unit-action-title .muted { font-size: 12px; }
+.dispatch-mode-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.dispatch-mode-btn { min-height: 48px; }
+.dispatch-mode-btn.selected { border-color: var(--accent-2); color: #fff3c4; background: #4a3418; }
+.unit-action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.unit-action-card { border: 1px solid var(--line); border-radius: 10px; padding: 9px; background: rgba(255,255,255,.03); min-width: 0; }
+.unit-action-card.selected { border-color: var(--accent-2); }
+.unit-action-head { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.unit-action-head .muted { font-size: 12px; white-space: nowrap; }
+.unit-action-status { min-height: 32px; margin: 5px 0 8px; }
+.unit-send-btn, .unit-withdraw-btn { width: 100%; min-height: 56px; }
+.unit-action-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.unit-action-pair button { min-height: 64px; padding: 7px 5px; font-size: 13px; }
+.units-intro p { margin-bottom: 0; }
+@media (min-width: 900px) {
+  #tabbar { max-width: 720px; }
+  #tabbar button { font-size: 14px; }
+  .unit-action-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+}

@@ -67,17 +67,17 @@ check('탭 전환: 화면 HTML을 탭 표시보다 먼저 만들어 어긋남 �
     ui.indexOf('export function tickUi()'));
   assert.ok(render.indexOf('const screenHtml') <
     render.indexOf("document.querySelectorAll('#tabbar button')"));
-  for (const tab of ['map', 'home', 'train', 'more']) {
+  for (const tab of ['map', 'home', 'units', 'train', 'more']) {
     assert.ok(render.includes("currentTab === '" + tab + "'"), tab);
   }
   assert.ok(render.includes(': generalHtml()'));
 });
 
-check('개별 철수 버튼이 부대 칩·성 패널·편성 시트에 항상 있다', () => {
+check('개별 철수 버튼이 부대 칩·성 패널·편성 화면에 항상 있다', () => {
   assert.ok(ui.includes('function withdrawUnitButtonHtml(unit, compact)'));
-  assert.ok((ui.match(/withdrawUnitButtonHtml\(/g) || []).length >= 4);
+  assert.ok((ui.match(/withdrawUnitButtonHtml\(/g) || []).length >= 3);
   assert.ok(ui.includes('대기 중 · 철수할 병력 없음'));
-  assert.ok(ui.includes('class="withdraw-row"'));
+  assert.ok(ui.includes('unit-action-grid'));
   assert.ok(css.includes('.withdraw-unit-btn'));
 });
 

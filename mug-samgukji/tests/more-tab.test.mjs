@@ -14,9 +14,9 @@ function check(name, fn) {
   console.log('ok -', name);
 }
 
-check('하단 탭 5개: 지도·영지·수련·장수·장비·더보기', () => {
+check('하단 탭 6개: 지도·영지·부대·수련·장수·더보기', () => {
   const tabs = [...index.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tabs, ['map', 'home', 'train', 'general', 'more']);
+  assert.deepEqual(tabs, ['map', 'home', 'units', 'train', 'general', 'more']);
   assert.ok(index.includes('>더보기</button>'));
 });
 
@@ -60,7 +60,7 @@ check('설정 토글은 더보기 탭에서 바로 바뀌고 세이브 관리는
   assert.ok(ui.includes('<h2>세이브 관리</h2>'));
 });
 
-check('탭 5개 폰 폭 스타일과 캐시 버전이 맞춰져 있다', () => {
+check('탭 6개 폰 폭 스타일과 캐시 버전이 맞춰져 있다', () => {
   assert.ok(css.includes('.more-section-nav'));
   assert.ok(css.includes('#tabbar button { font-size: 13px;'));
   const version = index.match(/styles\.css\?v=(\d+)/)[1];

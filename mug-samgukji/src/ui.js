@@ -132,12 +132,13 @@ let selectedUnitId = 'unit-1'; // 지금 조작 중인 부대
 let generalSection = 'recruit'; // 장수·장비 탭 하위 구역: recruit | roster | collection | equipment
 let moreSection = 'account'; // 더보기 탭 하위 구역: account | tutorial | settings | help
 let tutorialStep = 0; // 튜토리얼 다시 보기 현재 단계 (틱 재렌더에도 유지)
-let mapFocus = false; // 지도 집중 보기: 징병·부대 줄을 접어 지도를 크게 본다
+let mapFocus = false; // 지도 집중 보기: 빠른 징병을 접어 지도를 크게 본다
 let openSheet = null; // 'menu' | 'units' | 'missions' | 'records' | 'log' | 'info' | 'castle' | 'bulk' | null (하단 시트)
 let currentModalKind = null; // 'character' | 'settings' | 'gacha' | null
 let bulkSelection = new Set(); // 일괄 파견 시트에서 체크한 부대 id
 let bulkCastleId = null; // 일괄 파견 시트가 열린 성 (성이 바뀌면 선택 초기화)
 let bulkMode = 'rally'; // 'rally' 집결 진격 | 'express' 즉시 급행
+let dispatchMode = 'express'; // 성 패널 부대 버튼 출정 방식
 let bulkTouched = false; // 사용자가 체크를 직접 만졌는지 (전에는 가능한 부대 자동 체크)
 let alertDismissed = { castleId: null, untilTick: -1, ratio: Infinity }; // 긴급 방어 배너 닫기(일시 숨김)
 // 지도 확대: 1 350%(기본, 인근 전쟁용) · 2 500% · 0 전체 맵 보기(별도 버튼)
@@ -907,8 +908,8 @@ function quickActionsHtml() {
       ? ' 풀 ' + fmt(poolHere) + '/' + fmt(poolMaxFor(base)) +
         ' (' + poolRegenText(base) + ')' : '') +
     (followsBase ? ' · 거점을 따라감' : ' · 고정됨') + '</p>' +
-    '<p class="flow-steps">① 여기서 징병 → ② 아래 부대 선택·목표 조정 → ' +
-    '③ 지도에서 성 눌러 파견·철수</p>' +
+    '<p class="flow-steps">① 여기서 징병 → ② 부대 탭에서 편성 확인 → ' +
+    '③ 지도에서 성을 누르고 부대를 눌러 공격·수비·철수</p>' +
     (recruitHelpOpen
       ? '<p class="muted base-recruit-help">거점은 징병 기본 도시이고 ' +
         '풀 회복·대기열 충원이 25% 빠릅니다. 징병 도시는 풀 많은 성으로 따로 ' +
@@ -1279,23 +1280,20 @@ function unitBarHtml() {
     (unitMorale(unit) < UNIT_REST_MORALE_CAP || unitTraining(unit) < 100));
   const unit = selectedUnit();
   return '<section class="card unit-bar">' +
-    '<div class="unit-bar-head"><strong>🪖 부대 편성</strong>' +
+    '<div class="unit-bar-head"><strong>🪖 부대 현황</strong>' +
     '<span class="muted">' + unitLabel(unit) + ' 선택 중 · 칩 선택 · 📍 위치 · ↩ 철수</span>' +
     withdrawAllButtonHtml() + '</div>' +
     '<div class="unit-row">' + chips +
     '<button class="unit-chip add" data-action="add-unit"' + (canAdd ? '' : ' disabled') +
     '>+ 부대<span class="btn-sub">' + addReason + ' (' + state.units.length + '/5)</span></button>' +
-    '<button class="unit-chip edit" data-action="open-sheet" data-sheet="units">' +
+    '<button class="unit-chip edit" data-action="go-unit-formation">' +
     '⚙ 편성<span class="btn-sub">장수·병종·진형·인원 조정</span></button>' +
     '<button class="unit-chip recover" data-action="recover-all-units"' +
     (recoverable ? '' : ' disabled') +
     '>😴 일괄 회복<span class="btn-sub">' +
     (recoverable ? '대기 부대 휴식·훈련' : '회복할 대기 부대 없음') +
     '</span></button>' +
-    '</div>' +
-    '<p class="unit-size-label">🎚 ' + unitLabel(unit) +
-    ' 목표 인원 조정 (현재·목표·상한은 위 칩에서 확인)</p>' +
-    unitSizeControlsHtml(unit, true) + '</section>';
+    '</div></section>';
 }
 
 // 선택 부대의 사기·훈련도 게이지와 훈련/휴식 행동.
@@ -1443,6 +1441,22 @@ function unitSheetHtml() {
     (record && generalSkill(record)
       ? '<p class="muted">특기 ' + SKILLS[generalSkill(record)].name + ' — ' +
         SKILLS[generalSkill(record)].desc + '</p>' : '');
+}
+
+
+function unitsHtml() {
+  if (!state.units.some((u) => u.id === selectedUnitId)) {
+    selectedUnitId = state.units[0].id;
+  }
+  return '<section class="card units-intro"><div class="card-head">' +
+    '<span class="card-icon">🪖</span><h2>부대</h2>' +
+    '<span class="muted">편성은 여기서만 관리</span></div>' +
+    '<p class="muted">장수·병종·진형·목표 수량은 이 탭에서만 바꿉니다. ' +
+    '지도에서는 성을 누른 뒤 부대를 눌러 공격·수비로 보내거나, ' +
+    '나가 있는 부대를 철수시킵니다.</p></section>' +
+    unitBarHtml() +
+    '<section class="card unit-formation-card" id="unit-formation">' +
+    unitSheetHtml() + '</section>';
 }
 
 // ---------- 세력 선택 ----------
@@ -1997,6 +2011,76 @@ function castleStanceHtml(fortress, castle) {
     castleWallHtml(fortress, castle);
 }
 
+
+// 성 패널 부대 버튼 미리보기: 각 부대를 단독으로 눌렀을 때의 양·사유를
+// 일괄 파견과 같은 계획 함수로 계산한다(앞 부대 배정에 깎이지 않게 단독 계산).
+function unitDispatchRow(unit, fortress) {
+  const entry = bulkEntries().find((e) => e.unitId === unit.id);
+  const plan = planBulkDispatch(state, data, fortress.id,
+    [Object.assign({}, entry, { selected: true })], dispatchMode);
+  return plan.rows[0];
+}
+
+// 성을 누르면 부대 목록이 바로 뜬다. 대기 부대는 공격/수비, 나가 있는
+// 부대는 철수(회군)로 뜨고, 이 성에 있는 부대는 증원과 철수를 함께 둔다.
+// 목표 수량·진형 조정은 부대 탭에서만 하며 여기서는 표시만 한다.
+function unitActionGridHtml(fortress, castle) {
+  const defending = castle.owner === state.playerFaction;
+  const modeBtn = (mode, label, sub) =>
+    '<button class="dispatch-mode-btn' + (dispatchMode === mode ? ' selected' : '') +
+    '" data-action="dispatch-mode" data-mode="' + mode + '"' +
+    (dispatchMode === mode ? ' disabled' : '') + '>' + label +
+    '<span class="btn-sub">' + sub + '</span></button>';
+  const cards = state.units.map((unit) => {
+    const troop = troopTypeById(data, unit.troopType);
+    const current = unitCurrentTroops(state, data, unit.id);
+    const deployment = unitDeployment(state, data, unit.id);
+    const row = unitDispatchRow(unit, fortress);
+    const out = current.total > 0;
+    const atHere = current.castleId === fortress.id ||
+      (current.reinforcements || []).some((m) => m.to === fortress.id) ||
+      (deployment.kind !== 'station' && deployment.castleId === fortress.id);
+    const marching = deployment.kind === 'march' ||
+      deployment.kind === 'blocked' || deployment.kind === 'rally-wait';
+    const sendLabel = row && row.reinforce ? '증원 보내기'
+      : defending ? '수비 보내기' : '공격 보내기';
+    const sendBtn = '<button class="primary unit-send-btn" ' +
+      'data-action="dispatch-unit" data-unit="' + unit.id +
+      '" data-mode="' + dispatchMode + '" data-castle="' + fortress.id + '"' +
+      (row && row.ok ? '' : ' disabled') + '>' + sendLabel +
+      (row && row.ok ? ' ' + fmt(row.troops) + '명' : '') +
+      '<span class="btn-sub">' + (row && row.ok
+        ? '도착 약 ' + ((row.arriveTicks || 0) * TICK_SECONDS) +
+          '초 · 군량 ' + fmt(row.grainCost) +
+          (row.reason ? ' · ' + row.reason : '')
+        : (row ? row.reason || row.blocked : '보낼 수 없음') +
+          ' · 목표는 부대 탭에서 조정') + '</span></button>';
+    const withdrawBtn = '<button class="unit-withdraw-btn" ' +
+      'data-action="withdraw-unit" data-castle="' + deployment.castleId +
+      '" data-unit="' + unit.id + '">' + (marching ? '회군' : '철수') +
+      '<span class="btn-sub">' + fmt(current.total) +
+      '명 · 머물던 성에 대기</span></button>';
+    const actions = !out ? sendBtn
+      : atHere ? '<div class="unit-action-pair">' + sendBtn + withdrawBtn + '</div>'
+      : withdrawBtn;
+    return '<div class="unit-action-card' +
+      (selectedUnit().id === unit.id ? ' selected' : '') + '">' +
+      '<div class="unit-action-head"><strong>' + troop.icon + ' ' +
+      unitLabel(unit) + '</strong><span class="muted">현재 ' +
+      fmt(current.total) + ' · 목표 ' + fmt(unit.size) + '명</span></div>' +
+      '<p class="btn-sub unit-action-status">' + unitStatusText(unit) + '</p>' +
+      actions + '</div>';
+  }).join('');
+  return '<div class="unit-action-box">' +
+    '<div class="unit-action-title"><strong>' +
+    (defending ? '🛡 수비 보낼 부대' : '⚔ 공격 보낼 부대') +
+    '</strong><span class="muted">부대를 누르면 바로 출발 · 나가 있으면 철수</span></div>' +
+    '<div class="dispatch-mode-toggle" role="group" aria-label="출정 방식">' +
+    modeBtn('express', '🐎 즉시 급행', '바로 출발') +
+    modeBtn('rally', '⚔ 집결 진격', '모여서 동시 도착') + '</div>' +
+    '<div class="unit-action-grid">' + cards + '</div></div>';
+}
+
 function castlePanelHtml() {
   const fortress = data.fortresses.find((f) => f.id === selectedCastleId) || data.fortresses[0];
   const castle = state.war.castles[fortress.id];
@@ -2105,63 +2189,6 @@ function castlePanelHtml() {
     return Boolean(marchPlan(state, data, state.playerFaction, st,
       fortress.id, u.troopType, u.formation));
   }).length;
-  const expressFirst = joinableUnits < 2;
-  const rallyBtn = '<button class="' +
-    (expressFirst ? 'dispatch-btn dispatch-subordinate' : 'primary dispatch-btn') +
-    '" data-action="dispatch-unit" data-mode="rally" ' +
-    'data-castle="' + fortress.id + '"' + (dispatchReason ? ' disabled' : '') + '>' +
-    '⚔ 집결 진격 ' + fmt(dispatchAmount) + '명' +
-    '<span class="btn-sub">' + (dispatchReason
-      ? dispatchReason + ' · 도착 약 ' + rallySeconds + '초'
-      : '여러 부대 동시 도착용 · ' +
-        (rallyFortress ? rallyFortress.name + ' 집결 ' +
-          ((plan ? plan.rallyWaitTicks : 3) * TICK_SECONDS) + '초 대기 · ' : '') +
-        '도착 약 ' + rallySeconds + '초 · 군량 ' + fmt(dispatchGrain)) +
-    '</span></button>';
-  const expressBtn = '<button class="primary dispatch-btn express" ' +
-    'data-action="dispatch-unit" data-mode="express" data-castle="' +
-    fortress.id + '"' + (dispatchReason ? ' disabled' : '') + '>' +
-    '🐎 즉시 급행 ' + fmt(dispatchAmount) + '명' +
-    '<span class="btn-sub">' + (dispatchReason
-      ? dispatchReason + ' · 도착까지 ' + expressSeconds + '초'
-      : '도착까지 ' + expressSeconds + '초' +
-        (state.character
-          ? ' · 군주 지력 행군 ' + pctText(rulerEffects(state).marchBonusPct)
-          : '') +
-        ' · 군량 ' + fmt(dispatchGrain) + amountNote) +
-    '</span></button>';
-  const dispatchButtons = reinforcing
-    ? '<button class="primary dispatch-btn dispatch-unit-btn" ' +
-      'data-action="dispatch-unit" data-mode="express" data-castle="' + fortress.id + '"' +
-      (dispatchReason ? ' disabled' : '') + '>' +
-      unitLabel(unit) + ' 증원 ' + fmt(dispatchAmount) + '명 보내기' +
-      '<span class="btn-sub">' +
-      (dispatchReason ||
-        (supplyFortress ? supplyFortress.name + '에서 출발 · ' : '') +
-        '도착 약 ' + (supplyPlan.ticks * TICK_SECONDS) + '초 · 현재 ' +
-        fmt(current.total) + ' · 목표 ' + fmt(unit.size) + '명 · 군량 ' +
-        fmt(dispatchGrain) + amountNote) +
-      '</span></button>'
-    : '<div class="dispatch-mode-row' + (expressFirst ? ' express-first' : '') + '">' +
-      (expressFirst ? expressBtn + rallyBtn : rallyBtn + expressBtn) + '</div>';
-  // 파견 버튼 바로 아래 목표 인원 스테퍼·진형 순환: "목표 도달" 비활성
-  // 사유를 그 자리에서 해결할 수 있게 한다.
-  const formation = formationOf(unit.formation);
-  const formationBusyReason = unitBusyReason(state, data, unit.id);
-  const formationBusy = Boolean(formationBusyReason);
-  const dispatchAdjustHtml = '<div class="dispatch-adjust">' +
-    '<span class="dispatch-adjust-label">목표 ' + fmt(unit.size) + '명</span>' +
-    '<button data-action="unit-size" data-delta="-100"' +
-    (unit.size <= 100 ? ' disabled' : '') + '>−100</button>' +
-    '<button data-action="unit-size" data-delta="100"' +
-    (unit.size >= unitCap ? ' disabled' : '') + '>+100</button>' +
-    '<button data-action="unit-size-max"' +
-    (unit.size >= unitCap ? ' disabled' : '') + '>최대</button>' +
-    '<button data-action="cycle-formation"' +
-    (formationBusy ? ' disabled' : '') + '>' + formation.icon + ' ' +
-    formation.name + '<span class="btn-sub">' +
-    (formationBusy ? formationBusyReason + ' · 변경 불가' : '눌러서 진형 순환') +
-    '</span></button></div>';
   const pact = castle.owner !== state.playerFaction
     ? activePactWith(state, castle.owner) : null;
   const pactNetGold = pact
@@ -2189,13 +2216,13 @@ function castlePanelHtml() {
     ownerInfo.flag + ' ' + ownerInfo.name + '군</span>' +
     '<span class="muted">수비 ' + fmt(totals.defense) + ' · 공격 ' + fmt(totals.attack) +
     '</span></div>';
-  // 출정 버튼을 패널 맨 위에 둔다. 핵심 행동이 바로 보인다.
-  html += dispatchButtons;
-  html += dispatchAdjustHtml;
-  html += '<div class="withdraw-row" aria-label="부대별 철수">' +
-    state.units.map((u) => withdrawUnitButtonHtml(u, false)).join('') + '</div>';
+  // 성을 누르면 부대 목록이 바로 뜨고, 부대를 누르면 공격·수비·철수한다.
+  html += unitActionGridHtml(fortress, castle);
   html += pactWarningHtml;
-  html += expectedPowerHtml(fortress, castle, unit, dispatchAmount, !dispatchReason);
+  const selectedRow = unitDispatchRow(unit, fortress);
+  html += expectedPowerHtml(fortress, castle, unit,
+    selectedRow && selectedRow.ok ? selectedRow.troops : 0,
+    Boolean(selectedRow && selectedRow.ok));
   html += weeklyEventPanelHtml(fortress);
   html += panelContingentsHtml(fortress, castle);
   html += '<details class="castle-more"><summary>성 정보 더보기 · 징병 풀·지형·태세·정찰</summary>';
@@ -3158,10 +3185,10 @@ function mapHtml() {
     endgameCardHtml() +
     diplomacyOfferBannerHtml(state, Date.now()) +
     guideCardHtml() +
-    // 파견·철수가 있는 성 패널을 지도 바로 아래에 둔다. 징병·부대 편성은
-    // 그 아래에서 이어지며, 흐름 안내는 빠른 징병 카드 맨 위에 있다.
+    // 파견·철수가 있는 성 패널을 지도 바로 아래에 둔다. 부대 편성은 부대 탭으로
+    // 분리했고, 지도 아래에는 빠른 징병만 남긴다.
     castlePanelHtml() +
-    (mapFocus ? '' : quickActionsHtml() + unitBarHtml())
+    (mapFocus ? '' : quickActionsHtml())
   );
 }
 
@@ -3907,7 +3934,7 @@ function generalHtml() {
     data.fortresses.length + '</p>' +
     unitGenerals(state).map(({ key, record, isMain }) =>
       generalCardHtml(key, record, isMain)).join('') +
-    '<p class="muted">부대 편성은 지도 탭 부대 줄에서 합니다(최대 5개). ' +
+    '<p class="muted">부대 편성은 부대 탭에서 합니다(최대 5개). ' +
     '장수 한 명은 한 부대만 맡고, 군주는 출정하지 않습니다.</p></section>';
 
   const counterHtml = '<section class="card"><h2>상성 · 병종</h2>' +
@@ -4174,8 +4201,8 @@ function helpHtml() {
     '철수한 부대는 거점으로 가지 않고 지금 머물던 성에 대기한다.',
     '금·군량 한쪽만 쌓이면 영지 탭 군량 시장에서 교환할 수 있다(금 500↔군량 400/500, 되팔아 이득은 없다).',
   ]) + topic('🏯 부대·진형·성 태세', [
-    '부대 상한은 관직과 부대장 통솔로 정해지고 편성 목표 인원을 조정할 수 있다.',
-    '진형은 출정 전에 고른다: 균형·돌격·방진·기동. 행군·집결 중에는 바꿀 수 없다.',
+    '부대 상한은 관직과 부대장 통솔로 정해지고, 편성 목표 인원은 부대 탭에서만 조정한다.',
+    '진형은 부대 탭에서 출정 전에 고른다: 균형·돌격·방진·기동. 행군·집결 중에는 바꿀 수 없다.',
     '성 운영 태세는 균형·수성·징병 중 고르며 수비와 징병 속도가 서로 맞바뀐다.',
     '성이 많으면 내 성 관리에서 전선 수성·후방 징병 프리셋으로 한 번에 정리할 수 있다.',
     '내 성 성벽은 최대 5단계까지 금으로 올릴 수 있다. 단계마다 받는 피해 -4%·수비대 상한 +12%, 점령당하면 절반으로 깎인다.',
@@ -4588,6 +4615,7 @@ export function render() {
   // 화면 HTML을 먼저 만든다. 생성 중 예외가 나도 탭 표시만 바뀌고
   // 내용은 옛 화면으로 남는 어긋남이 생기지 않는다.
   const screenHtml = currentTab === 'map' ? mapHtml()
+    : currentTab === 'units' ? unitsHtml()
     : currentTab === 'home' ? homeHtml()
     : currentTab === 'train' ? trainHtml()
     : currentTab === 'more' ? moreHtml()
@@ -4601,11 +4629,13 @@ export function render() {
         (count > 0 ? '<span class="tab-badge">🎁' + count + '</span>' : '');
     } else if (btn.dataset.tab === 'general') {
       const count = affordableGenerals().length;
-      btn.innerHTML = '<span class="tab-label">장수·장비</span>' +
+      btn.innerHTML = '<span class="tab-label">장수</span>' +
         (count > 0 ? '<span class="tab-badge">🎖' + count + '</span>' : '');
     } else if (btn.dataset.tab === 'home') {
       btn.innerHTML = '<span class="tab-label">영지</span>' +
         (state.troops <= 0 ? '<span class="tab-badge warn">병력 없음</span>' : '');
+    } else if (btn.dataset.tab === 'units') {
+      btn.innerHTML = '<span class="tab-label">부대</span>';
     } else if (btn.dataset.tab === 'train') {
       btn.innerHTML = '<span class="tab-label">수련</span>';
     } else if (btn.dataset.tab === 'more') {
@@ -4696,6 +4726,14 @@ function onAction(action, target) {
     render();
   } else if (action === 'tutorial-restart') {
     tutorialStep = 0;
+    render();
+  } else if (action === 'go-unit-formation') {
+    currentTab = 'units';
+    openSheet = null;
+    pendingScrollSelector = '#unit-formation';
+    render();
+  } else if (action === 'dispatch-mode') {
+    dispatchMode = target.dataset.mode === 'rally' ? 'rally' : 'express';
     render();
   } else if (action === 'go-home') {
     currentTab = 'home';
@@ -4802,6 +4840,11 @@ function onAction(action, target) {
     if (mapZoomLevel > 0) centerMapOnNextRender = true;
     render();
   } else if (action === 'cycle-formation') {
+    if (currentTab !== 'units' && openSheet !== 'units') {
+      currentTab = 'units';
+      render();
+      return;
+    }
     const unit = selectedUnit();
     const order = ['balanced', 'assault', 'shield', 'maneuver'];
     const next = order[(order.indexOf(unit.formation || 'balanced') + 1) %
@@ -4824,7 +4867,9 @@ function onAction(action, target) {
       station: homeFortress().id,
     }, newUnitCondition()));
     selectedUnitId = id;
-    openSheet = 'units';
+    currentTab = 'units';
+    openSheet = null;
+    pendingScrollSelector = '#unit-formation';
     showBanner(unitLabel(state.units[state.units.length - 1]) + ' 편성 완료.');
     hooks.save();
     render();
@@ -4965,6 +5010,12 @@ function onAction(action, target) {
     hooks.save();
     render();
   } else if (action === 'unit-size' || action === 'unit-size-max') {
+    if (currentTab !== 'units' && openSheet !== 'units') {
+      showBanner('목표 수량은 부대 탭에서만 조정할 수 있다.');
+      currentTab = 'units';
+      render();
+      return;
+    }
     const unit = selectedUnit();
     unit.size = action === 'unit-size-max'
       ? unitCapOf(unit)
@@ -5015,7 +5066,9 @@ function onAction(action, target) {
     trainGeneralKey = target.dataset.key;
     render();
   } else if (action === 'dispatch-unit') {
-    const unit = selectedUnit();
+    const unit = state.units.find((u) => u.id === target.dataset.unit) ||
+      selectedUnit();
+    selectedUnitId = unit.id;
     const record = findGeneralRecord(state, unit.generalKey) || state.general;
     const mode = target.dataset.mode === 'rally' ? 'rally' : 'express';
     const current = unitCurrentTroops(state, data, unit.id);
@@ -5693,7 +5746,7 @@ export function mount(initialState, gameData, gameHooks) {
   hooks = gameHooks;
   document.addEventListener('input', (event) => {
     const range = event.target.closest('[data-unit-size-range]');
-    if (!range) return;
+    if (!range || (currentTab !== 'units' && openSheet !== 'units')) return;
     const unit = state.units.find((u) => u.id === range.dataset.unitSizeRange);
     if (!unit) return;
     unit.size = Math.max(100, Math.min(unitCapOf(unit), Number(range.value) || 100));
@@ -5707,7 +5760,7 @@ export function mount(initialState, gameData, gameHooks) {
   });
   document.addEventListener('change', (event) => {
     const range = event.target.closest('[data-unit-size-range]');
-    if (range) {
+    if (range && (currentTab === 'units' || openSheet === 'units')) {
       const unit = state.units.find((u) => u.id === range.dataset.unitSizeRange);
       if (unit) {
         unit.size = Math.max(100, Math.min(unitCapOf(unit), Number(range.value) || 100));
