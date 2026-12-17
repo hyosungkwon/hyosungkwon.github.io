@@ -821,10 +821,12 @@ function guideSteps() {
   if (!dispatched) {
     const unit = selectedUnit();
     const current = unitCurrentTroops(state, data, unit.id);
+    const queued = Object.values(state.war.castles).reduce(
+      (sum, castle) => sum + (castle.recruitQueue || 0), 0);
     const prepared = state.units.length >= 2 || current.total >= unit.size ||
-      availableTroops() + current.total >= unit.size;
+      availableTroops() + queued + current.total >= unit.size;
     return [
-      { label: '편성 최대·2부대 준비', done: prepared, action: 'prepare' },
+      { label: '병력 준비', done: prepared, action: 'prepare' },
       { label: '공격할 성 선택',
         done: Boolean(ux.targetSelected) && selectedReachableEnemy() },
       { label: '병력 파견', done: false },
@@ -2053,14 +2055,17 @@ function unitActionGridHtml(fortress, castle) {
         ? '도착 약 ' + ((row.arriveTicks || 0) * TICK_SECONDS) +
           '초 · 군량 ' + fmt(row.grainCost) +
           (row.reason ? ' · ' + row.reason : '')
-        : (row ? row.reason || row.blocked : '보낼 수 없음') +
-          ' · 목표는 부대 탭에서 조정') + '</span></button>';
+        : (row ? row.reason || row.blocked : '보낼 수 없음')) +
+      '</span></button>';
     const withdrawBtn = '<button class="unit-withdraw-btn" ' +
       'data-action="withdraw-unit" data-castle="' + deployment.castleId +
       '" data-unit="' + unit.id + '">' + (marching ? '회군' : '철수') +
       '<span class="btn-sub">' + fmt(current.total) +
       '명 · 머물던 성에 대기</span></button>';
-    const actions = !out ? sendBtn
+    const idleWithdrawBtn = '<button class="unit-withdraw-btn" disabled>' +
+      '철수<span class="btn-sub">대기 중 · 철수할 병력 없음</span></button>';
+    const actions = !out
+      ? '<div class="unit-action-pair">' + sendBtn + idleWithdrawBtn + '</div>'
       : atHere ? '<div class="unit-action-pair">' + sendBtn + withdrawBtn + '</div>'
       : withdrawBtn;
     return '<div class="unit-action-card' +
@@ -4885,6 +4890,12 @@ function onAction(action, target) {
     hooks.save();
     render();
   } else if (action === 'unit-general') {
+    if (currentTab !== 'units' && openSheet !== 'units') {
+      showBanner('부대 편성은 부대 탭에서만 바꿀 수 있다.');
+      currentTab = 'units';
+      render();
+      return;
+    }
     const unit = selectedUnit();
     const generalBusy = unitBusyReason(state, data, unit.id);
     if (generalBusy) {
@@ -4900,6 +4911,12 @@ function onAction(action, target) {
     hooks.save();
     render();
   } else if (action === 'unit-type') {
+    if (currentTab !== 'units' && openSheet !== 'units') {
+      showBanner('부대 편성은 부대 탭에서만 바꿀 수 있다.');
+      currentTab = 'units';
+      render();
+      return;
+    }
     const unit = selectedUnit();
     const typeBusy = unitBusyReason(state, data, unit.id);
     if (typeBusy) {
@@ -4935,6 +4952,12 @@ function onAction(action, target) {
     endgameArmedChoice = null;
     render();
   } else if (action === 'unit-formation') {
+    if (currentTab !== 'units' && openSheet !== 'units') {
+      showBanner('부대 편성은 부대 탭에서만 바꿀 수 있다.');
+      currentTab = 'units';
+      render();
+      return;
+    }
     const unit = selectedUnit();
     const result = setUnitFormation(state, data, unit.id, target.dataset.formation);
     if (!result.ok) { showBanner(result.error); return; }

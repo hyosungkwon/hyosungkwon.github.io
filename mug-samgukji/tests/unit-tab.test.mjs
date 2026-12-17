@@ -102,10 +102,16 @@ check('빈 상태 걸어보기: 부대 파견 후 철수해도 총병력이 보�
   assert.equal(playerTroopTotals(state, data).total, before);
 });
 
-check('캐시 v39가 index와 서비스 워커에서 맞춰져 있다', () => {
-  assert.ok(index.includes('styles.css?v=39'));
-  assert.ok(index.includes('src/main.js?v=39'));
-  assert.ok(sw.includes('mug-samgukji-v39'));
+check('캐시 v40가 index와 서비스 워커에서 맞춰져 있다', () => {
+  assert.ok(index.includes('styles.css?v=40'));
+  assert.ok(index.includes('src/main.js?v=40'));
+  assert.ok(sw.includes('mug-samgukji-v40'));
 });
 
 console.log('unit-tab: ' + passed + ' passed');
+
+check('성 패널 대기 부대도 철수 버튼이 상시 표시된다', () => {
+  const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+  assert.ok(ui.includes('idleWithdrawBtn'));
+  assert.ok(ui.includes('대기 중 · 철수할 병력 없음'));
+});

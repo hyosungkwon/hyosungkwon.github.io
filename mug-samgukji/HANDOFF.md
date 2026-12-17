@@ -37,7 +37,7 @@
    - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, more-tab, unit-cap-reinforcement, virtual-playtest-fix, guide-compact, account-campaign, next-phase, next-phase-2, next-phase-3, virtual-players, unit-tab (전부 `.test.mjs`).
    - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-17 기준, STATE_VERSION 24, 캐시 v39)
+## 현재 시스템 요약 (2026-12-17 기준, STATE_VERSION 24, 캐시 v40)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -95,3 +95,5 @@
 - Firebase 실시간 멀티 실제 연결 (설계 완료, 프로젝트 생성·SDK 도입 방식 결정 필요)
 - 실제 결제·광고 SDK 연결 (보석 상품·광고 보상 자리는 준비 완료)
 - 콘텐츠 추가, 밸런스 조정은 사용자 피드백 기준
+
+- 2026-12-17 검증 스프린트 1단계 점검(캐시 v40): 성 패널 대기 부대도 철수 버튼 상시 표시(비활성+사유), 가이드 1단계가 징병 대기열을 인정해 부분 병력으로 다음 안내로 넘어감, 파견 불가 사유 뒤 무관한 목표 조정 안내 제거, 장수·병종·진형 조정 핸들러도 부대 탭 밖에서 차단.
