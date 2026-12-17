@@ -2931,3 +2931,47 @@ body.map-mode #tabbar button { font-size: 12px; padding: 0 1px; }
 @media (min-width: 900px) {
   .ai-roster-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* 2026-12-17 성 패널 부대 카드 버튼 겹침 수정 (실기기 스크린샷)
+   원인: body.map-mode .btn-sub의 white-space:nowrap 때문에 긴 보조 문구가
+   그리드 열(1fr = minmax(auto,1fr))의 최소 폭을 문구 길이만큼 키워,
+   공격/철수 버튼이 카드 밖으로 넘쳐 옆 카드와 포개졌다.
+   button.primary의 margin-top도 쌍 버튼 높이를 어긋나게 했다.
+   태세·뽑기 버튼처럼 열을 minmax(0,1fr)로 고정하고 보조 문구는 줄바꿈한다.
+   폰에서는 부대 카드를 한 열로 두어 버튼 두 개가 각각 읽을 폭을 갖는다. */
+.unit-action-grid { grid-template-columns: minmax(0, 1fr); }
+.unit-action-card { min-width: 0; overflow: hidden; }
+.unit-action-pair {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px; align-items: stretch;
+}
+.unit-action-pair button,
+.unit-action-card > .unit-withdraw-btn {
+  min-width: 0; width: 100%; margin-top: 0;
+  white-space: normal; word-break: keep-all; overflow-wrap: break-word;
+}
+.unit-action-card .btn-sub,
+.dispatch-mode-btn .btn-sub,
+.withdraw-unit-btn .btn-sub,
+.castle-actions .btn-sub {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  word-break: keep-all; overflow-wrap: break-word;
+}
+.dispatch-mode-toggle { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dispatch-mode-btn { min-width: 0; white-space: normal; word-break: keep-all; }
+.unit-action-head .muted { white-space: normal; }
+.unit-action-status { min-height: 0; }
+.withdraw-row { grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr)); }
+.withdraw-row button { min-width: 0; white-space: normal; word-break: keep-all; }
+.dispatch-row button { flex: 1 1 140px; min-width: 0; }
+@media (max-width: 340px) {
+  .unit-action-pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 640px) {
+  .unit-action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 900px) {
+  .unit-action-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
+}

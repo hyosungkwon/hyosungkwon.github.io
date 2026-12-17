@@ -34,10 +34,10 @@
 4. 한국어 UI. 폰 세로 한 화면(390×844 기준)에서 핵심 동선(징병·파견·뽑기)이 스크롤 없이 보여야 한다. 카드가 겹치거나 텍스트가 한 글자씩 떨어지면 안 된다. flex 행에서 텍스트 영역에 min-width: 0을 주면 찌그러진다. 텍스트 열 최소 폭을 보장하라.
 5. TODO, 생략, 미완성 코드 금지. 비밀키·개인정보를 코드에 넣지 마라.
 6. 수정 후 검증: JS 전체 `node --check`, JSON 파싱, tests/ 전부 실행, 병력 0 빈 상태에서 징병→파견까지 걸어보기.
-   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, more-tab, unit-cap-reinforcement, virtual-playtest-fix, guide-compact, account-campaign, next-phase, next-phase-2, next-phase-3, virtual-players, unit-tab, device-feedback, ai-users (전부 `.test.mjs`).
+   - 테스트 실행: `node tests/<파일명>`을 파일마다 실행한다. 목록: base-recruit-city, content-balance, economy-gacha, monetization-prep, retention-features, ruler-character, ruler-traits, season-achievements, star-breakthrough, strategy-diplomacy, strategy-endgame, troop-accounting, ui-playtest-fix, more-tab, unit-cap-reinforcement, virtual-playtest-fix, guide-compact, account-campaign, next-phase, next-phase-2, next-phase-3, virtual-players, unit-tab, device-feedback, ai-users, unit-card-layout (전부 `.test.mjs`).
    - 장기 시뮬레이션 테스트(content-balance·season-achievements·star-breakthrough)는 2026-12-15부터 시드를 고정해 간헐 실패가 없다. settleWar의 마지막 인자로 rng를 넘길 수 있다. 시드 고정 후에도 실패하면 밸런스 문제로 본다.
 
-## 현재 시스템 요약 (2026-12-17 기준, STATE_VERSION 25, 캐시 v41)
+## 현재 시스템 요약 (2026-12-17 기준, STATE_VERSION 25, 캐시 v42)
 
 - 성 43개, 세력 8개(조조·유비·손권·원소·공손찬·마등·동탁·도겸), 시작 시 세력 선택.
 - 5초 틱 집결 공성전: 인접 성으로 파견, 수비 병력 0이면 점령, 동시 전멸이면 방어 측 유지. 오프라인 정산 상한 8시간.
@@ -98,3 +98,5 @@
 
 - 2026-12-17 검증 스프린트 1단계 점검(캐시 v40): 성 패널 대기 부대도 철수 버튼 상시 표시(비활성+사유), 가이드 1단계가 징병 대기열을 인정해 부분 병력으로 다음 안내로 넘어감, 파견 불가 사유 뒤 무관한 목표 조정 안내 제거, 장수·병종·진형 조정 핸들러도 부대 탭 밖에서 차단.
 - 2026-12-17 AI 유저 40명(캐시 v41, STATE_VERSION 25): 8세력마다 공격형·수비형·지원형·균형형·기동형이 한 명씩 있다. 각자 이름·관직·개인 명성·예비/배치/행군 병력·상태·점령/방어/격파/파견/증원/철수 전적·주간 점수를 갖고, 한 번에 한 성만 맡아 파견·증원·철수한다. 플레이어 타겟과 지원 요청에는 성향 순서로 반응하되 플레이어 타겟을 바꾸지 않으며, 세력 채팅·성 패널·성 상세·기록 명단·누적 명성 순위·주간 리더보드에 개인으로 표시된다. 옛 세이브의 AI 병력 풀은 보존하고 개인 기록 기본값을 채운다. 약한 세력 수비 강화와 강세 세력의 약세 타겟 완화로 전멸 쏠림을 늦춘다.
+
+- 2026-12-17 성 패널 부대 카드 버튼 겹침 수정(캐시 v42): 원인은 body.map-mode .btn-sub의 white-space:nowrap이 그리드 열(1fr=minmax(auto,1fr)) 최소 폭을 긴 보조 문구만큼 키워 공격/철수 버튼이 카드 밖으로 넘쳐 옆 카드와 포개진 것. 부대 카드·버튼 쌍·출정 방식 토글 열을 minmax(0,1fr)로 고정하고 보조 문구는 줄바꿈, button.primary 위 여백 제거, 폰에서는 부대 카드 한 열(640px 이상 2열, PC auto-fit), 340px 이하는 버튼 위아래 배치. 철수 행·파견 행 같은 패턴도 같은 방식으로 막았다.

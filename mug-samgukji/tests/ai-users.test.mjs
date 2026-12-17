@@ -226,9 +226,9 @@ check('화면·캐시: AI 명단과 실제 리더보드가 연결돼 있다', ()
   assert.ok(ui.includes('aiUserRoster(state, data)'));
   assert.ok(ui.includes('leaderboardCardHtml(state, Date.now(), data)'));
   assert.ok(features.includes('실제 AI 유저 40명'));
-  assert.ok(index.includes('styles.css?v=41'));
-  assert.ok(index.includes('src/main.js?v=41'));
-  assert.ok(sw.includes('mug-samgukji-v41'));
+  assert.ok(index.includes('styles.css?v=42'));
+  assert.ok(index.includes('src/main.js?v=42'));
+  assert.ok(sw.includes('mug-samgukji-v42'));
   assert.ok(sw.includes("'./src/ai-users.js'"));
 });
 
