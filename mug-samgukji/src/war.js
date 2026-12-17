@@ -977,6 +977,63 @@ function resetUnitStation(state, data, unitId, preferredId) {
   return unit.station;
 }
 
+// 부대 위치 정규화: 성 소유가 바뀌는 모든 경로(온라인·오프라인 점령/상실,
+// 협정 만료, 옛 세이브 불러오기) 뒤에 부대 station과 집결 편을 실제 상태에
+// 맞춘다. 규칙은 하나다.
+// - 집결 중인 부대는 그 성이 station이고, 편은 소유·협정 기준으로 정한다
+//   (내 성·협정 성이면 수비, 아니면 공격). 잘못된 편에 남은 기록은
+//   병력을 그대로 옮겨 바로잡는다.
+// - 행군 중인 부대는 집결지/출발지가 아군 성일 때만 그곳, 아니면
+//   가장 가까운 아군 성이 station이다.
+// - 대기 부대(집결·본대 행군 없음)의 station은 반드시 아군 성이다.
+//   머물던 성을 빼앗기면 가장 가까운 아군 성으로 옮겨 대기한다.
+//   전 성을 잃었으면 본거지(되찾을 목표)를 돌려준다.
+export function normalizeUnitStations(state, data) {
+  if (!Array.isArray(state.units) || !state.war || !state.war.castles) return;
+  for (const unit of state.units) {
+    const memberId = 'unit:' + unit.id;
+    let deployedCastleId = null;
+    for (const fortress of data.fortresses) {
+      const castle = state.war.castles[fortress.id];
+      if (!castle) continue;
+      const defendingSide = castle.owner === state.playerFaction ||
+        pactBetween(state, castle.owner, state.playerFaction);
+      const wantSide = defendingSide ? 'defenders' : 'attackers';
+      const otherSide = defendingSide ? 'attackers' : 'defenders';
+      const misplaced = castle[otherSide]
+        .filter((c) => c.memberId === memberId);
+      if (misplaced.length > 0) {
+        castle[otherSide] = castle[otherSide]
+          .filter((c) => c.memberId !== memberId);
+        for (const contingent of misplaced) {
+          contingent.faction = state.playerFaction;
+          addContingent(castle[wantSide], contingent);
+        }
+      }
+      if (castle[wantSide].some((c) => c.memberId === memberId)) {
+        deployedCastleId = fortress.id;
+      }
+    }
+    if (deployedCastleId) {
+      unit.station = deployedCastleId;
+      continue;
+    }
+    const march = unitMarch(state, unit.id);
+    if (march) {
+      const preferred = march.phase === 'rally-wait' ? march.rally : march.from;
+      unit.station = preferred && state.war.castles[preferred] &&
+        state.war.castles[preferred].owner === state.playerFaction
+        ? preferred
+        : nearestOwnedCastleId(state, data, preferred || unit.station);
+      continue;
+    }
+    if (!state.war.castles[unit.station] ||
+        state.war.castles[unit.station].owner !== state.playerFaction) {
+      unit.station = nearestOwnedCastleId(state, data, unit.station);
+    }
+  }
+}
+
 // 돌아온 병력은 상한까지 영지 대기 병력에 합치고, 넘는 만큼은 예비 병력으로
 // 분리한다. 병사가 사라지지는 않지만 대기 병력이 상한을 넘겨 표시되지도 않는다.
 function returnTroops(state, amount) {
@@ -1027,8 +1084,12 @@ export function unitDeployment(state, data, unitId) {
       station: unit ? unit.station : march.from,
     };
   }
-  const station = unit && state.war.castles[unit.station]
-    ? unit.station : FACTION_INFO[state.playerFaction].home;
+  // 대기 부대는 아군 성에서만 대기한다. station이 적 성으로 남은 옛 상태가
+  // 화면에 그대로 뜨지 않게 실제 출발점(가장 가까운 아군 성)으로 보여준다.
+  const station = unit && state.war.castles[unit.station] &&
+      state.war.castles[unit.station].owner === state.playerFaction
+    ? unit.station
+    : nearestOwnedCastleId(state, data, unit ? unit.station : null);
   return {
     kind: 'station', castleId: station, currentCastleId: station,
     troops: 0, reinforcing, nextReinforcement, station,
@@ -3766,9 +3827,13 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
       }
     }
   }
+  // 소유가 바뀐 성에 대기 중이던 내 부대는 가장 가까운 아군 성으로
+  // 옮겨 대기한다. 오프라인 정산 중 성을 빼앗겨도 적 도시에 남지 않는다.
+  normalizeUnitStations(state, data);
 }
 
 // (captureCastle 끝에서 기여 기록 초기화는 아래 battleTick 진입 시 처리)
+// 점령·상실 직후 부대 위치 정규화는 captureCastle 반환 전에 한다.
 
 // 내 부대 전투력에는 군주 무력 전역 배율을 곱한다. 예상 전투력 표시와
 // 틱 피해 결산이 이 배율을 함께 쓰도록 한곳에서 계산한다.
@@ -4564,6 +4629,10 @@ function tickOnce(state, data, events, quiet, rng, tickTime) {
   // 승패로 바뀐 사기를 집결 버프에 바로 반영해 표시와 결산이 어긋나지 않게 한다.
   refreshPlayerBuffs(state, data);
   updateEndgame(state, data, events, quiet);
+  // 틱 중 성 소유가 바뀌었으면(점령·상실) 대기 부대가 적 성에 남지 않게
+  // station과 집결 편을 실제 상태에 맞춘다. 오프라인 정산도 같은 틱을
+  // 돌리므로 온라인·오프라인 규칙이 갈라지지 않는다.
+  normalizeUnitStations(state, data);
   settleReserveTroops(state);
 }
 
@@ -4575,7 +4644,12 @@ export function settleWar(state, data, now, capSeconds, rngFn) {
   const cappedSeconds = Math.min(elapsedSeconds, cap);
   const ticks = Math.floor(cappedSeconds / TICK_SECONDS);
   const events = [];
-  if (ticks <= 0) return { ticks: 0, events, capped: elapsedSeconds > cap };
+  if (ticks <= 0) {
+    // 결산할 틱이 없어도 깨진 부대 위치는 바로잡아 화면에 적 성 대기가
+    // 뜨지 않게 한다(옛 세이브·가져온 세이브 복구).
+    normalizeUnitStations(state, data);
+    return { ticks: 0, events, capped: elapsedSeconds > cap };
+  }
   const quiet = ticks > 24; // 오래 비운 결산은 큰 사건만 남긴다
   // rngFn은 테스트에서 시드를 고정해 장기 시뮬레이션 흔들림을 없애는 용도다.
   const rng = rngFn || Math.random;
@@ -4593,6 +4667,8 @@ export function settleWar(state, data, now, capSeconds, rngFn) {
   state.war.lastTickAt += ticks * TICK_SECONDS * 1000;
   if (elapsedSeconds > cap) state.war.lastTickAt = now; // 상한을 넘긴 시간은 버린다
   cleanupDiplomacy(state, now);
+  // 협정 만료로 편이 어긋난 집결 부대까지 실제 상태에 맞춘다.
+  normalizeUnitStations(state, data);
   if (!quiet) maybeCreateDiplomacyOffer(state, data, now, rng);
   return { ticks, events, capped: elapsedSeconds > cap };
 }

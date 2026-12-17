@@ -45,7 +45,8 @@ import {
 } from './economy.js';
 import {
   BASE_MOVE_COOLDOWN_TICKS, createWarState, ensureWeeklyEvent, FACTION_INFO,
-  nearestOwnedCastleId, normalizeWar, PRESSURE_REWARD_MAX_CLAIMS, RANKS,
+  normalizeUnitStations, normalizeWar,
+  PRESSURE_REWARD_MAX_CLAIMS, RANKS,
   SUPPORT_COOLDOWN_TICKS, unitTroopCap,
 } from './war.js';
 import { emptyDaily, emptyWeekly, recordMission } from './missions.js';
@@ -665,28 +666,11 @@ export function normalizeState(raw, data, now) {
       formation: 'balanced', station: homeId,
     }, newUnitCondition())];
   }
-  // 집결 중이면 그 성, 행군 중이면 출발/집결 성을 station으로 맞춘다.
-  // 대기 부대의 station이 적 성이면 가장 가까운 아군 성으로 복구해
-  // 다음 파견이 이유 없이 막히지 않게 한다.
-  for (const unit of s.units) {
-    const memberId = 'unit:' + unit.id;
-    const deployed = data.fortresses.find((f) => {
-      const castle = s.war.castles[f.id];
-      return castle.attackers.concat(castle.defenders)
-        .some((c) => c.memberId === memberId);
-    });
-    const march = (s.war.marches || []).find((m) => m.unitId === unit.id);
-    if (deployed) unit.station = deployed.id;
-    else if (march) {
-      const preferred = march.phase === 'rally-wait' ? march.rally : march.from;
-      unit.station = s.war.castles[preferred] &&
-        s.war.castles[preferred].owner === factionId
-        ? preferred : nearestOwnedCastleId(s, data, preferred, factionId);
-    } else if (!s.war.castles[unit.station] ||
-        s.war.castles[unit.station].owner !== factionId) {
-      unit.station = nearestOwnedCastleId(s, data, unit.station, factionId);
-    }
-  }
+  // 부대 위치 정규화는 전쟁 결산과 같은 규칙을 쓴다: 집결 중이면 그 성
+  // (편은 소유·협정 기준), 행군 중이면 출발/집결 성, 대기 부대의
+  // station이 적 성이면 가장 가까운 아군 성으로 복구한다. 오프라인 중
+  // 성을 빼앗겨 적 도시에 남은 옛 세이브도 불러올 때 바로잡힌다.
+  normalizeUnitStations(s, data);
   // 교체된 장수 기준으로 행군·집결 기록의 이름·특기·버프를 다시 맞춘다.
   // 병력과 위치는 그대로라 마이그레이션 중 병력이 사라지지 않는다.
   for (const migrated of migratedEntries) {
