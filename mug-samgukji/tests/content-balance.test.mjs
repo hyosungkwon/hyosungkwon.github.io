@@ -197,7 +197,7 @@ check('마이그레이션: v15 세이브에 이벤트와 토벌 기록 기본값
   delete old.meta.stats.eventWins;
   const migrated = normalizeState(JSON.parse(JSON.stringify(old)), data, NOW);
   assert.equal(migrated.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 24);
+  assert.equal(STATE_VERSION, 25);
   assert.ok(migrated.war.event);
   assert.equal(migrated.war.event.week, '2026-12-14');
   assert.equal(migrated.meta.stats.eventWins, 0);

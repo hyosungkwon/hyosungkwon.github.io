@@ -43,8 +43,8 @@ function setOwners(state, faction, count) {
   });
 }
 
-check('STATE_VERSION 24 마이그레이션: 태세·진형·캠페인 기본값', () => {
-  assert.equal(STATE_VERSION, 24);
+check('STATE_VERSION 25 마이그레이션: 태세·진형·캠페인 기본값', () => {
+  assert.equal(STATE_VERSION, 25);
   const state = createNewState(data, NOW, 'wu');
   const raw = JSON.parse(JSON.stringify(state));
   raw.version = 20;
@@ -53,7 +53,7 @@ check('STATE_VERSION 24 마이그레이션: 태세·진형·캠페인 기본값'
   for (const castle of Object.values(raw.war.castles)) delete castle.stance;
   delete raw.war.endgame;
   const loaded = normalizeState(raw, data, NOW + 1000);
-  assert.equal(loaded.version, 24);
+  assert.equal(loaded.version, 25);
   assert.deepEqual(loaded.campaign.number, 1);
   assert.equal(loaded.campaign.challengeLevel, 0);
   assert.equal(loaded.units[0].formation, 'balanced');

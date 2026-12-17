@@ -221,24 +221,32 @@ export function checkinSheetHtml(state, now) {
       : '✓ 오늘 출석 완료 · 내일 다시 받기') + '</button>';
 }
 
-export function leaderboardCardHtml(state, now) {
-  const board = weeklyLeaderboard(state, now);
-  const rows = board.entries.slice(0, 10).map((entry) => {
+export function leaderboardCardHtml(state, now, data) {
+  const board = weeklyLeaderboard(state, now, null, data);
+  const visible = board.entries.slice(0, 10);
+  const player = board.entries.find((entry) => entry.isPlayer);
+  if (player && player.position > 10) visible.push(player);
+  const rows = visible.map((entry) => {
     const info = FACTION_INFO[entry.faction] || { color: '#777', flag: '?' };
     const medal = entry.position === 1 ? '🥇'
       : entry.position === 2 ? '🥈' : entry.position === 3 ? '🥉' : entry.position;
+    const detail = entry.isPlayer ? '나'
+      : entry.isAi
+        ? 'AI · ' + entry.personalityIcon + ' ' + entry.personalityName
+        : '로컬';
     return '<tr class="' + (entry.isPlayer ? 'me' : '') + '">' +
       '<td>' + medal + '</td>' +
       '<td><span class="legend-dot" style="background:' + info.color + '">' +
-      info.flag + '</span> ' + escapeHtml(entry.name) + '</td>' +
+      info.flag + '</span> ' + escapeHtml(entry.name) +
+      ' <span class="muted">' + detail + '</span></td>' +
       '<td>' + entry.castles + '성</td>' +
       '<td>' + fmt(entry.score) + '</td></tr>';
   }).join('');
   return '<section class="card">' +
     '<div class="card-head"><span class="card-icon">🏅</span><h2>주간 리더보드</h2>' +
     '<span class="muted">' + board.week + ' · 내 순위 ' + board.myPosition + '위</span></div>' +
-    '<p class="muted">이번 주 점령·방어·파견·전공으로 점수가 집계됩니다(로컬 리그 · 서버 연동 대비).</p>' +
-    '<table class="rank-table"><thead><tr><th>순위</th><th>군주</th><th>성</th><th>점수</th></tr></thead>' +
+    '<p class="muted">실제 AI 유저 40명과 함께 이번 주 파견·증원·철수·점령·방어·격파 기록으로 순위를 매깁니다.</p>' +
+    '<table class="rank-table"><thead><tr><th>순위</th><th>참가자</th><th>세력 성</th><th>점수</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table></section>';
 }
 

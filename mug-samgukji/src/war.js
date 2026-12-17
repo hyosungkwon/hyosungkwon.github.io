@@ -36,12 +36,17 @@ import {
   terrainTroopMultiplier, terrainWallMultiplier,
 } from './strategy.js';
 import {
+  AI_PERSONALITIES, aiEffectiveRank, aiPersonalityOf, createAiUserSaved,
+  normalizeAiUserSaved, recordAiUserAction,
+} from './ai-users.js';
+import {
   CHAT_LINES, DEFAULT_UNIT_LEADERSHIP, difficultyProfile, FACTION_INFO,
   FACTIONS, factionName, MAX_CHALLENGE_LEVEL, RANKS, UNIT_CAP_BASE,
   UNIT_CAP_PER_LEADERSHIP, UNIT_CAP_PER_RANK, WEEKLY_EVENTS,
   weeklyEventDefinition,
 } from './war-config.js';
 export {
+  AI_PERSONALITIES, aiPersonalityOf,
   CASTLE_STANCES, castleStanceOf, DEFAULT_UNIT_LEADERSHIP, difficultyProfile,
   FACTION_INFO, FACTIONS, factionName, FORMATIONS, formationOf,
   MAX_CHALLENGE_LEVEL, RANKS, subjectParticle, UNIT_CAP_BASE,
@@ -392,7 +397,8 @@ export function createWarState(data, now) {
   }
   const members = {};
   for (const m of data.members) {
-    members[m.id] = { pool: m.poolMax, nextDecisionTick: 6 + Math.floor(Math.random() * 18) };
+    members[m.id] = createAiUserSaved(
+      m, 6 + Math.floor(Math.random() * 18));
   }
   const factionTargets = {};
   for (const faction of FACTIONS) factionTargets[faction] = null;
@@ -486,11 +492,9 @@ export function normalizeWar(raw, data, now) {
   }
   for (const m of data.members) {
     const saved = raw.members && raw.members[m.id];
-    if (saved && typeof saved.pool === 'number' && Number.isFinite(saved.pool)) {
-      war.members[m.id] = {
-        pool: Math.max(0, Math.min(m.poolMax, Math.floor(saved.pool))),
-        nextDecisionTick: Math.max(0, Math.floor(saved.nextDecisionTick || 0)),
-      };
+    if (saved && typeof saved === 'object') {
+      war.members[m.id] = normalizeAiUserSaved(
+        m, saved, war.members[m.id].nextDecisionTick);
     }
   }
   // 행군 중인 내 부대와 AI 세력원. 형식이 깨진 항목은 버리고, 남은 틱은
@@ -1223,7 +1227,7 @@ function randomAllyChat(state, data, lines, rng) {
   const members = allyMembers(data, state.playerFaction);
   if (members.length === 0) return null;
   const member = members[Math.floor((rng || Math.random)() * members.length)];
-  return { who: member.name, text: pickLine(lines, rng) };
+  return { who: aiDisplayName(member), text: pickLine(lines, rng) };
 }
 
 function memberById(data, id) {
@@ -1232,6 +1236,142 @@ function memberById(data, id) {
 
 function leaderOf(data, faction) {
   return data.members.find((m) => m.faction === faction && m.leader) || null;
+}
+
+export function aiDisplayName(member) {
+  const personality = aiPersonalityOf(member);
+  return member.name + ' · ' + personality.icon + ' ' + personality.name;
+}
+
+function aiSaved(state, member) {
+  if (!state.war.members) state.war.members = {};
+  if (!state.war.members[member.id]) {
+    state.war.members[member.id] = createAiUserSaved(
+      member, state.war.tickCount + 6);
+  }
+  return state.war.members[member.id];
+}
+
+function recordAiAction(state, data, member, action, options, events, quiet) {
+  const saved = aiSaved(state, member);
+  const result = recordAiUserAction(saved, member, action, {
+    ...(options || {}),
+    tick: state.war.tickCount,
+  });
+  if (result && result.promoted) {
+    const rank = RANKS[result.rank];
+    pushLog(state, events, '🎖 AI 유저 ' + aiDisplayName(member) +
+      subjectParticle(member.name) + ' ' + rank.name + '(' + rank.hanja +
+      ')' + directionParticle(rank.name) + ' 승급했다. 개인 명성 ' +
+      fmt(saved.fame) + '.', member.faction === state.playerFaction);
+    if (!quiet && member.faction === state.playerFaction) {
+      pushChat(state, events, member.name,
+        rank.name + '의 자리에 올랐다. 더 큰 전장을 맡겠다.');
+    }
+  }
+  return result;
+}
+
+// AI 유저 한 명의 현재 배치. 한 번에 한 성만 맡고, 같은 성으로 가는
+// 행군은 증원으로 본다. 다른 성에 또 쪼개 보내지 않아 개인 단위가 보인다.
+export function aiDeployment(state, data, memberId) {
+  const contingents = [];
+  for (const fortress of data.fortresses) {
+    const castle = state.war.castles[fortress.id];
+    for (const side of ['attackers', 'defenders']) {
+      for (const contingent of castle[side]) {
+        if (contingent.memberId === memberId) {
+          contingents.push({ castleId: fortress.id, side, contingent });
+        }
+      }
+    }
+  }
+  const marches = (state.war.aiMarches || [])
+    .filter((march) => march.memberId === memberId);
+  const deployedTroops = contingents.reduce(
+    (sum, row) => sum + row.contingent.troops, 0);
+  const marchingTroops = marches.reduce((sum, march) => sum + march.troops, 0);
+  const castleId = contingents.length > 0 ? contingents[0].castleId
+    : marches.length > 0 ? marches[0].to : null;
+  return {
+    contingents, marches, deployedTroops, marchingTroops, castleId,
+    total: deployedTroops + marchingTroops,
+  };
+}
+
+// 화면 표시용 AI 유저 40명 명단. 저장된 개인 기록과 실제 배치·행군을
+// 합쳐 이름·관직·성향·병력·상태를 한 번에 돌려준다.
+export function aiUserRoster(state, data) {
+  return data.members.map((member) => {
+    const saved = aiSaved(state, member);
+    const deployment = aiDeployment(state, data, member.id);
+    const personality = aiPersonalityOf(member);
+    const rank = aiEffectiveRank(member, saved);
+    const castle = deployment.castleId
+      ? data.fortresses.find((f) => f.id === deployment.castleId) : null;
+    let status = '대기 · 병력 모으는 중';
+    if (deployment.contingents.length > 0) {
+      const side = deployment.contingents[0].side;
+      const totals = castleTotals(state.war.castles[deployment.castleId]);
+      status = (castle ? castle.name : '전장') + ' ' +
+        (side === 'attackers' ? '공격 중' : '수비 중') +
+        (totals.attack > 0 ? ' · 전투 중' : ' · 집결 중');
+    } else if (deployment.marches.length > 0) {
+      const remain = Math.max(0,
+        (Math.min(...deployment.marches.map((m) => m.arriveAtTick)) -
+          state.war.tickCount) * TICK_SECONDS);
+      status = (castle ? castle.name : '목표 성') + ' 행군 중 · 도착 ' +
+        remain + '초';
+    } else if (state.war.fallenFactions &&
+        state.war.fallenFactions[member.faction]) {
+      status = '세력 멸망 · 흩어짐';
+    }
+    return {
+      member, saved, personality, rank,
+      rankName: RANKS[rank].name,
+      pool: Math.floor(saved.pool || 0),
+      deployedTroops: deployment.deployedTroops,
+      marchingTroops: deployment.marchingTroops,
+      totalTroops: Math.floor(saved.pool || 0) + deployment.total,
+      castleId: deployment.castleId,
+      castleName: castle ? castle.name : null,
+      status,
+      fame: Math.floor(saved.fame || 0),
+      stats: saved.stats,
+      weekly: saved.weekly,
+      lastAction: saved.lastAction || '대기',
+    };
+  });
+}
+
+function aiFraction(range, rng) {
+  return range[0] + (range[1] - range[0]) * rng();
+}
+
+function scheduleAiDecision(state, member, minTicks, maxTicks, rng) {
+  const saved = aiSaved(state, member);
+  const span = Math.max(0, maxTicks - minTicks);
+  const tick = state.war.tickCount + minTicks +
+    Math.floor((rng || Math.random)() * (span + 1));
+  saved.nextDecisionTick = Math.min(saved.nextDecisionTick || tick, tick);
+  return saved.nextDecisionTick;
+}
+
+// 플레이어가 타겟이나 지원 요청을 정하면 아군 AI 유저 전원의 다음 판단을
+// 성향 순서대로 앞당긴다. 타겟 자체는 바꾸지 않으므로 플레이어 결정을
+// 덮지 않고, 각자 파견·증원·철수 중 하나로 반응한다.
+function scheduleFactionAiReaction(state, data, castleId, kind) {
+  const delayByPersonality = kind === 'support'
+    ? { support: 1, mobile: 2, defensive: 3, aggressive: 4, balanced: 5 }
+    : { support: 1, aggressive: 2, mobile: 3, balanced: 5, defensive: 8 };
+  const allies = data.members.filter((m) => m.faction === state.playerFaction);
+  allies.forEach((member, index) => {
+    const base = delayByPersonality[member.personality] || 5;
+    scheduleAiDecision(state, member, base + index, base + index + 2);
+    const saved = aiSaved(state, member);
+    saved.lastCastleId = castleId;
+  });
+  return allies;
 }
 
 function addContingent(list, contingent) {
@@ -2282,6 +2422,7 @@ export function setFactionTarget(state, data, castleId) {
   state.war.factionTargets[state.playerFaction] = castleId;
   state.war.playerSetTarget = true;
   const events = [];
+  const allies = scheduleFactionAiReaction(state, data, castleId, 'target');
   const joined = targetParticipation(state, data, castleId);
   pushChat(state, events, '나 (' + rank.name + ')',
     '다음 타겟은 ' + fortress.name + '이다. 병력을 모아라.' +
@@ -2289,8 +2430,16 @@ export function setFactionTarget(state, data, castleId) {
       ? ' 지금 세력원 ' + joined.memberCount + '명·병력 ' +
         fmt(joined.memberTroops) + '명이 집결해 있다.'
       : ''));
+  const responder = allies.find((m) => m.personality === 'support') ||
+    allies.find((m) => m.personality === 'aggressive') || allies[0];
+  if (responder) {
+    pushChat(state, events, aiDisplayName(responder),
+      pickLine(CHAT_LINES.targetResponse)
+        .replace('{castle}', fortress.name));
+  }
   pushLog(state, events, '세력 타겟이 ' + fortress.name +
-    directionParticle(fortress.name) + ' 정해졌다. 전령이 각 부대로 달려 나간다.', true);
+    directionParticle(fortress.name) +
+    ' 정해졌다. 아군 AI 유저 5명이 성향 순서대로 반응한다.', true);
   return { ok: true, events, participation: joined };
 }
 
@@ -2365,6 +2514,7 @@ export function requestSupport(state, data, castleId) {
     state.war.factionTargets[state.playerFaction] = castleId;
     state.war.playerSetTarget = true;
   }
+  scheduleFactionAiReaction(state, data, castleId, 'support');
   const events = [];
   pushChat(state, events, '나 (' + rank.name + ')', defending
     ? '📣 지원 요청: ' + fortress.name + subjectParticle(fortress.name) +
@@ -2379,7 +2529,7 @@ export function requestSupport(state, data, castleId) {
 
 // 틱마다 지원 요청 응답·마감을 처리한다. aiTick보다 먼저 불러, 응답한
 // 세력원이 같은 틱에 일반 판단으로 또 파견하지 않게 한다.
-function processSupportRequests(state, data, events, quiet, rng) {
+function processSupportRequests(state, data, events, quiet, rng, tickTime) {
   const req = state.war.supportRequest;
   if (!req) return;
   const fortress = data.fortresses.find((f) => f.id === req.castleId);
@@ -2421,9 +2571,35 @@ function processSupportRequests(state, data, events, quiet, rng) {
   const allies = data.members.filter((m) => m.faction === state.playerFaction);
   for (const member of allies) {
     if (req.joinedMemberIds.includes(member.id)) continue;
-    if ((rng || Math.random)() >= SUPPORT_RESPONSE_CHANCE) continue;
+    const personality = aiPersonalityOf(member);
+    const kindBonus = req.kind === 'defense'
+      ? (member.personality === 'defensive' || member.personality === 'support'
+        ? 1.35 : 0.85)
+      : (member.personality === 'aggressive' || member.personality === 'support'
+        ? 1.3 : 0.85);
+    const chance = Math.max(SUPPORT_RESPONSE_CHANCE * 0.7,
+      personality.supportChance * kindBonus);
+    if ((rng || Math.random)() >= chance) continue;
+    const deployment = aiDeployment(state, data, member.id);
+    if (deployment.castleId && deployment.castleId !== req.castleId) {
+      // 다른 성을 맡은 AI 유저는 병력을 쪼개지 않는다. 지원·기동·수비형은
+      // 먼저 철수해 다음 판단에서 지원 성으로 재배치할 수 있다.
+      const redeployChance = member.personality === 'support' ? 0.72
+        : member.personality === 'mobile' ? 0.62
+          : req.kind === 'defense' && member.personality === 'defensive'
+            ? 0.58 : 0.22;
+      if ((rng || Math.random)() < redeployChance) {
+        aiWithdraw(state, data, member, deployment.castleId, events, quiet, {
+          reason: '지원 요청 재배치', tickTime, rng, redeploy: true,
+        });
+      }
+      continue;
+    }
+    const fraction = aiFraction(req.kind === 'defense'
+      ? personality.defenseFraction : personality.attackFraction, rng || Math.random);
     // aiDispatch의 자체 로그·채팅은 끄고 지원 참여 소식으로 대신한다.
-    const dispatched = aiDispatch(state, data, member, req.castleId, 0.4, events, true);
+    const dispatched = aiDispatch(state, data, member, req.castleId, fraction,
+      events, true, { action: 'support', rng, tickTime });
     if (!dispatched) continue;
     const troops = dispatched.troops;
     req.joinedMemberIds.push(member.id);
@@ -2435,10 +2611,11 @@ function processSupportRequests(state, data, events, quiet, rng) {
     if (saved) {
       saved.nextDecisionTick = Math.max(saved.nextDecisionTick, tick + 30);
     }
-    pushChat(state, events, member.name, req.kind === 'defense'
+    pushChat(state, events, aiDisplayName(member), req.kind === 'defense'
       ? fortress.name + ' 수비를 돕겠다. 지금 간다.'
-      : '지원 요청을 받았다. ' + fortress.name + directionParticle(fortress.name) + ' 간다.');
-    pushLog(state, events, '📣 ' + member.name + subjectParticle(member.name) +
+      : pickLine(CHAT_LINES.support, rng));
+    pushLog(state, events, '📣 AI 유저 ' + aiDisplayName(member) +
+      subjectParticle(member.name) +
       ' 지원 요청에 응해 ' + fortress.name + directionParticle(fortress.name) +
       ' 병력 ' + fmt(troops) +
       '명을 보냈다. 약 ' + (dispatched.arriveTicks * TICK_SECONDS) +
@@ -2446,7 +2623,7 @@ function processSupportRequests(state, data, events, quiet, rng) {
     if (!quiet) {
       events.push({
         type: 'banner',
-        text: '지원 참여: ' + member.name + ' · 명성 +' + gainedFame,
+        text: '지원 참여: ' + aiDisplayName(member) + ' · 명성 +' + gainedFame,
       });
     }
   }
@@ -2490,7 +2667,7 @@ export function promoteRank(state, data) {
     directionParticle(next.name) + ' 올랐다. 깃발이 한 단계 높아졌다.', true);
   const leader = leaderOf(data, state.playerFaction);
   if (leader) {
-    pushChat(state, events, leader.name, next.name + '의 자리에 오르다니, 기대가 크다.');
+    pushChat(state, events, aiDisplayName(leader), next.name + '의 자리에 오르다니, 기대가 크다.');
   }
   return { ok: true, rank: next, events };
 }
@@ -2555,7 +2732,7 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
       '세력 타겟이 ' + fortress.name + directionParticle(fortress.name) +
       ' 옮겨졌다. 북소리가 방향을 바꾼다.', true);
     if (!quiet && leader) {
-      pushChat(state, events, leader.name,
+      pushChat(state, events, aiDisplayName(leader),
         pickLine(CHAT_LINES.target)
           .replace('{castle}', fortress.name)
           .replace('{obj}', objectParticle(fortress.name)));
@@ -2563,13 +2740,18 @@ function refreshFactionTarget(state, data, faction, events, quiet) {
   }
 }
 
-// AI 세력원도 즉시 합류하지 않는다. 가장 가까운 아군 공급 거점에서 출발해
-// 병종별 행군 시간 뒤에 도착하고, 도착 전에는 집결 병력·전투력에 들어가지 않는다.
-export function aiDispatch(state, data, member, castleId, fraction, events, quiet) {
-  const saved = state.war.members[member.id];
+// AI 유저도 즉시 합류하지 않는다. 가장 가까운 아군 공급 거점에서 출발해
+// 병종별 행군 시간 뒤에 도착하고, 도착 전에는 집결 병력·전투력에 들어가지
+// 않는다. 한 명은 한 성만 맡으며 같은 성에 더 보내는 것만 증원으로 친다.
+export function aiDispatch(state, data, member, castleId, fraction, events, quiet, options) {
+  const opts = options || {};
+  const rng = opts.rng || Math.random;
+  const saved = aiSaved(state, member);
   const castle = state.war.castles[castleId];
   const fortress = data.fortresses.find((f) => f.id === castleId);
-  if (!saved || !castle || !fortress) return null;
+  if (!castle || !fortress) return null;
+  const deployment = aiDeployment(state, data, member.id);
+  if (deployment.castleId && deployment.castleId !== castleId) return null;
   // 불가침 협정 중에는 상대 AI도, 내 세력원도 협정 상대를 공격하러 가지 않는다.
   if (castle.owner !== member.faction &&
       ((member.faction === state.playerFaction &&
@@ -2578,26 +2760,30 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
         isNonAggressionActive(state, member.faction)))) return null;
   const troops = Math.floor(saved.pool * fraction);
   if (troops < 100) return null;
-  const defendingCastle = castle.owner === member.faction;
-  // AI는 기병 기동진만 써서 진형이 장기 쏠림을 키우지 않게 한다.
-  // 돌격·방진의 큰 보정은 플레이어 선택의 몫으로 남긴다.
-  const formation = member.troopType === 'cavalry' ? 'maneuver' : 'balanced';
+  const defending = castle.owner === member.faction ||
+    pactBetween(state, castle.owner, member.faction);
+  const personality = aiPersonalityOf(member);
+  // 성향은 판단과 이동으로 드러내고 진형 보정은 기존 균형·기동진만 써서
+  // 개인화가 장기 쏠림을 키우지 않게 한다.
+  const formation = member.personality === 'mobile' ||
+      member.troopType === 'cavalry' ? 'maneuver' : 'balanced';
   const plan = reinforcementPlan(
     state, data, member.faction, castleId, member.troopType, formation);
   if (!plan || plan.ticks < 1) return null;
   saved.pool -= troops;
-  const defending = defendingCastle;
   const difficultyBonus = difficultyProfile(state).aiPowerMultiplier - 1;
-  const buff = RANKS[member.rank].buff + 0.05 +
+  const effectiveRank = aiEffectiveRank(member, saved);
+  const buff = RANKS[effectiveRank].buff + 0.05 +
     (member.faction === state.playerFaction && state.rank >= 6 ? 0.05 : 0) +
     (member.faction === state.playerFaction
       ? difficultyBonus * 0.5
       : castle.owner === state.playerFaction ? difficultyBonus : 0);
   if (!Array.isArray(state.war.aiMarches)) state.war.aiMarches = [];
   const tick = state.war.tickCount;
+  const reinforcement = deployment.total > 0;
   const march = {
     id: 'ai-march-' + tick + '-' + member.id + '-' + state.war.aiMarches.length,
-    kind: 'march',
+    kind: reinforcement ? 'reinforce' : 'march',
     ai: true,
     unitId: null,
     memberId: member.id,
@@ -2630,32 +2816,108 @@ export function aiDispatch(state, data, member, castleId, fraction, events, quie
     rallyWaitTicks: RALLY_WAIT_TICKS,
   };
   state.war.aiMarches.push(march);
-  if (!quiet && member.faction === state.playerFaction && !member.leader &&
-      castleId === state.war.factionTargets[state.playerFaction] &&
-      Math.random() < 0.35) {
-    pushChat(state, events, member.name, pickLine(CHAT_LINES.dispatch));
+  const action = opts.action || (reinforcement ? 'reinforce' : 'dispatch');
+  recordAiAction(state, data, member, action, {
+    castleId, tickTime: opts.tickTime, reinforcement,
+  }, events, quiet);
+  if (!quiet && member.faction === state.playerFaction &&
+      rng() < personality.chatChance) {
+    pushChat(state, events, aiDisplayName(member),
+      pickLine(reinforcement ? CHAT_LINES.reinforce : CHAT_LINES.dispatch, rng));
   }
   if (!quiet && (member.faction === state.playerFaction ||
       castleId === state.war.factionTargets[state.playerFaction] ||
       castle.owner === state.playerFaction)) {
     const origin = data.fortresses.find((f) => f.id === plan.origin);
-    pushLog(state, events, member.name + subjectParticle(member.name) +
-      ' 병력 ' + fmt(troops) + '명을 이끌고 ' +
-      (origin ? origin.name + objectParticle(origin.name) + ' 떠나 ' : '') + fortress.name +
-      (defending ? ' 수성으로 향한다. 약 ' : ' 공략으로 향한다. 약 ') +
+    pushLog(state, events, 'AI 유저 ' + aiDisplayName(member) +
+      subjectParticle(member.name) + ' 병력 ' + fmt(troops) + '명을 ' +
+      (reinforcement ? '증원으로 ' : '') + '이끌고 ' +
+      (origin ? origin.name + objectParticle(origin.name) + ' 떠나 ' : '') +
+      fortress.name + (defending ? ' 수성으로 향한다. 약 ' : ' 공략으로 향한다. 약 ') +
       (plan.ticks * TICK_SECONDS) + '초 뒤 도착한다.');
   }
-  return { troops, march, arriveTicks: plan.ticks, origin: plan.origin };
+  return {
+    troops, march, arriveTicks: plan.ticks, origin: plan.origin,
+    reinforcement,
+  };
 }
 
-function aiTick(state, data, events, quiet, rng) {
+// AI 유저 철수: 집결 병력과 같은 성으로 가는 행군을 모두 예비 풀로
+// 되돌린다. 병력은 사라지지 않으며 다음 판단에서 재배치할 수 있다.
+export function aiWithdraw(state, data, member, castleId, events, quiet, options) {
+  const opts = options || {};
+  const rng = opts.rng || Math.random;
+  const saved = aiSaved(state, member);
+  const deployment = aiDeployment(state, data, member.id);
+  const targetCastleId = castleId || deployment.castleId;
+  if (!targetCastleId || deployment.castleId !== targetCastleId) return null;
+  let returned = 0;
+  const castle = state.war.castles[targetCastleId];
+  if (castle) {
+    for (const side of ['attackers', 'defenders']) {
+      castle[side] = castle[side].filter((contingent) => {
+        if (contingent.memberId !== member.id) return true;
+        returned += contingent.troops;
+        return false;
+      });
+    }
+  }
+  state.war.aiMarches = (state.war.aiMarches || []).filter((march) => {
+    if (march.memberId !== member.id || march.to !== targetCastleId) return true;
+    returned += march.troops;
+    return false;
+  });
+  if (returned <= 0) return null;
+  saved.pool += returned;
+  recordAiAction(state, data, member, 'withdraw', {
+    castleId: targetCastleId, tickTime: opts.tickTime,
+  }, events, quiet);
+  const personality = aiPersonalityOf(member);
+  saved.nextDecisionTick = state.war.tickCount + (opts.redeploy
+    ? 2 + Math.floor(rng() * 5)
+    : Math.max(8, Math.floor(personality.decisionTicks[0] * 0.6)));
+  const fortress = data.fortresses.find((f) => f.id === targetCastleId);
+  const reason = opts.reason || '전열 정비';
+  if (!quiet && member.faction === state.playerFaction &&
+      rng() < personality.chatChance) {
+    pushChat(state, events, aiDisplayName(member),
+      pickLine(CHAT_LINES.withdraw, rng));
+  }
+  if (!quiet && (member.faction === state.playerFaction ||
+      targetCastleId === state.war.factionTargets[state.playerFaction] ||
+      (castle && castle.owner === state.playerFaction))) {
+    pushLog(state, events, 'AI 유저 ' + aiDisplayName(member) +
+      subjectParticle(member.name) + ' ' +
+      (fortress ? fortress.name : '전장') + '에서 병력 ' + fmt(returned) +
+      '명을 철수시켰다. (' + reason + ')');
+  }
+  return { returned, castleId: targetCastleId, reason };
+}
+
+function aiThreatenedCastles(state, data, faction) {
+  return data.fortresses
+    .filter((f) => {
+      if (state.war.castles[f.id].owner !== faction) return false;
+      const totals = castleTotals(state.war.castles[f.id]);
+      return totals.attack > 0 && totals.defense < totals.attack * 1.3;
+    })
+    .sort((a, b) => {
+      const at = castleTotals(state.war.castles[a.id]);
+      const bt = castleTotals(state.war.castles[b.id]);
+      return (at.defense / Math.max(1, at.attack)) -
+        (bt.defense / Math.max(1, bt.attack)) || bt.attack - at.attack;
+    });
+}
+
+function aiTick(state, data, events, quiet, rng, tickTime) {
   const war = state.war;
   for (const faction of FACTIONS) refreshFactionTarget(state, data, faction, events, quiet);
   for (const member of data.members) {
     // 멸망한 AI 세력은 부활하지 않는다. 플레이어 세력 동맹은 재기를 돕는다.
     if (member.faction !== state.playerFaction &&
         war.fallenFactions && war.fallenFactions[member.faction]) continue;
-    const saved = war.members[member.id];
+    const saved = aiSaved(state, member);
+    const personality = aiPersonalityOf(member);
     // AI 병력 회복의 절반은 도시 징병 풀에서 나온다 (플레이어 몫 25%는 남겨 둔다).
     // 전부 풀에 묶으면 영토를 잃은 세력이 회복도 못 해 눈덩이가 굴러간다.
     const regenMultiplier = member.faction === state.playerFaction
@@ -2680,30 +2942,132 @@ function aiTick(state, data, events, quiet, rng) {
       saved.pool += desired * 0.5 + drawn;
     }
     if (war.tickCount < saved.nextDecisionTick) continue;
-    saved.nextDecisionTick = war.tickCount + 30 + Math.floor(rng() * 31);
-    // 자기 세력 성이 공격받고 있으면 수비를 우선한다.
-    const threatened = data.fortresses
-      .filter((f) => {
-        if (war.castles[f.id].owner !== member.faction) return false;
-        const totals = castleTotals(war.castles[f.id]);
-        return totals.attack > 0 && totals.defense < totals.attack * 1.3;
-      })
-      .sort((a, b) => castleTotals(war.castles[a.id]).defense -
-        castleTotals(war.castles[b.id]).defense)[0];
-    const ownedCount = ownedCastleIds(state, data, member.faction).length;
-    const defendChance = ownedCount <= 3 ? 0.35 : 0.6;
-    if (threatened && rng() < defendChance) {
-      aiDispatch(state, data, member, threatened.id, 0.5, events, quiet);
-      continue;
-    }
+    saved.nextDecisionTick = war.tickCount + personality.decisionTicks[0] +
+      Math.floor(rng() * (personality.decisionTicks[1] -
+        personality.decisionTicks[0] + 1));
+    const threatened = aiThreatenedCastles(state, data, member.faction);
+    const deployment = aiDeployment(state, data, member.id);
     const target = war.factionTargets[member.faction];
-    if (target && reachableCastleIds(state, data, member.faction).includes(target)) {
-      const targetCastle = war.castles[target];
-      if (targetCastle && targetCastle.owner === state.playerFaction &&
-          isNonAggressionActive(state, member.faction)) {
+    const support = member.faction === state.playerFaction
+      ? war.supportRequest : null;
+
+    if (deployment.castleId) {
+      const castleId = deployment.castleId;
+      const castle = war.castles[castleId];
+      const totals = castleTotals(castle);
+      const side = deployment.contingents.length > 0
+        ? deployment.contingents[0].side : null;
+      const urgentThreat = threatened.find((f) => f.id !== castleId &&
+        castleTotals(war.castles[f.id]).defense <
+          castleTotals(war.castles[f.id]).attack * 0.85);
+      let withdrawReason = '';
+      if (deployment.contingents.length === 0) {
+        // 행군 목적지가 이미 안전해졌거나 협정 상대가 되면 회군한다.
+        const destinationSafe = castle.owner === member.faction &&
+          totals.attack <= 0;
+        const pactTarget = castle.owner !== member.faction &&
+          pactBetween(state, castle.owner, member.faction);
+        if (destinationSafe || pactTarget) withdrawReason = '목적지 상황 종료';
+      } else if (side === 'attackers' && totals.defense > 0) {
+        const odds = totals.attack / Math.max(1, totals.defense);
+        let threshold = personality.retreatRatio;
+        // 플레이어가 직접 찍은 타겟과 지원 요청 성은 쉽게 접지 않는다.
+        if (member.faction === state.playerFaction && war.playerSetTarget &&
+            castleId === target) threshold = Math.min(threshold, 0.3);
+        if (support && support.castleId === castleId) {
+          threshold = Math.min(threshold, 0.35);
+        }
+        if (odds < threshold && rng() < 0.78) {
+          withdrawReason = '불리한 공성전';
+        }
+      }
+      if (!withdrawReason && urgentThreat &&
+          ['defensive', 'support', 'mobile'].includes(member.personality) &&
+          !(support && support.castleId === castleId) &&
+          rng() < (member.personality === 'defensive' ? 0.72 : 0.52)) {
+        withdrawReason = '아군 성 긴급 수비 재배치';
+      }
+      if (!withdrawReason && target && castleId !== target &&
+          side === 'attackers' &&
+          ['support', 'aggressive'].includes(member.personality) &&
+          reachableCastleIds(state, data, member.faction).includes(target) &&
+          totals.attack < totals.defense * 0.85 && rng() < 0.42) {
+        withdrawReason = '세력 타겟 합류 재배치';
+      }
+      if (withdrawReason) {
+        aiWithdraw(state, data, member, castleId, events, quiet, {
+          reason: withdrawReason, tickTime, rng,
+          redeploy: Boolean(urgentThreat || target),
+        });
         continue;
       }
-      aiDispatch(state, data, member, target, 0.3 + rng() * 0.15, events, quiet);
+      // 같은 성에 머물면 성향에 따라 증원을 보낸다. 이미 우세한 전투에는
+      // 지원형만 조금 보태고, 나머지는 예비 병력을 아낀다.
+      const battleActive = totals.attack > 0;
+      const ownSideTroops = side === 'attackers' ? totals.attack : totals.defense;
+      const enemyTroops = side === 'attackers' ? totals.defense : totals.attack;
+      const needsHelp = battleActive &&
+        ownSideTroops < enemyTroops * 1.25;
+      if (saved.pool >= 180 && (needsHelp || castleId === target ||
+          (support && support.castleId === castleId)) &&
+          rng() < personality.reinforceChance) {
+        const baseFraction = castle.owner === member.faction
+          ? personality.defenseFraction : personality.attackFraction;
+        aiDispatch(state, data, member, castleId,
+          aiFraction(baseFraction, rng) * 0.45, events, quiet,
+          { rng, tickTime });
+      }
+      continue;
+    }
+
+    const ownedCount = ownedCastleIds(state, data, member.faction).length;
+    const threatenedCastle = threatened[0];
+    if (threatenedCastle) {
+      // 성이 적을수록 남은 성을 지키는 쪽으로 기울어 전멸 쏠림을 늦춘다.
+      const defendChance = Math.min(0.96, personality.defendChance *
+        (ownedCount <= 3 ? 1.35 : ownedCount <= 5 ? 1.12 : 1));
+      if (rng() < defendChance) {
+        aiDispatch(state, data, member, threatenedCastle.id,
+          aiFraction(personality.defenseFraction, rng), events, quiet,
+          { rng, tickTime });
+        continue;
+      }
+    }
+    if (target && reachableCastleIds(state, data, member.faction).includes(target)) {
+      const targetCastle = war.castles[target];
+      const targetOwnerCount = ownedCastleIds(state, data, targetCastle.owner).length;
+      const weakTarget = targetOwnerCount <= 2 && ownedCount >= 8;
+      const targetChance = personality.targetChance * (weakTarget ? 0.45 : 1);
+      if (!(targetCastle && targetCastle.owner === state.playerFaction &&
+          isNonAggressionActive(state, member.faction)) &&
+          rng() < targetChance) {
+        // 타겟이 이미 크게 우세하면 공격·기동형은 옆 전선을 새로 연다.
+        // 다만 이미 약해진 세력의 마지막 성들을 한꺼번에 노리지는 않는다.
+        const totals = castleTotals(targetCastle);
+        const crowded = totals.attack > totals.defense * 1.9;
+        let secondary = crowded &&
+          ['aggressive', 'mobile'].includes(member.personality)
+          ? weakestAdjacentEnemy(state, data, member.faction) : null;
+        if (secondary && ownedCount >= 8 &&
+            ownedCastleIds(state, data, war.castles[secondary].owner).length <= 2) {
+          secondary = null;
+        }
+        aiDispatch(state, data, member,
+          secondary && secondary !== target ? secondary : target,
+          aiFraction(personality.attackFraction, rng) * (weakTarget ? 0.7 : 1),
+          events, quiet, { rng, tickTime });
+        continue;
+      }
+    }
+    // 타겟이 없거나 닿지 않으면 공격·기동형만 스스로 약한 이웃 성을 노린다.
+    if (['aggressive', 'mobile'].includes(member.personality) && rng() < 0.34) {
+      const secondary = weakestAdjacentEnemy(state, data, member.faction);
+      if (secondary && !(ownedCount >= 8 &&
+          ownedCastleIds(state, data, war.castles[secondary].owner).length <= 2)) {
+        aiDispatch(state, data, member, secondary,
+          aiFraction(personality.attackFraction, rng), events, quiet,
+          { rng, tickTime });
+      }
     }
   }
 }
@@ -3227,6 +3591,15 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
     '군 깃발이 성루에 올랐다. ' + factionName(previousOwner) + '군 수비대는 흩어졌다.', true);
   castle.history = (castle.history || []).concat(
     [factionName(winner) + '군이 ' + factionName(previousOwner) + '군에게서 점령']).slice(-5);
+  for (const contingent of castle.defenders) {
+    const member = memberById(data, contingent.memberId);
+    if (member && (contingent.faction === winner ||
+        pactBetween(state, winner, contingent.faction))) {
+      recordAiAction(state, data, member, 'capture', {
+        castleId: fortress.id, tickTime,
+      }, events, quiet);
+    }
+  }
   const captureBattle = castle.battle;
   castle.battle = emptyBattleContribution();
   castle._captureBattle = captureBattle;
@@ -3242,7 +3615,7 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
   if (!quiet && winner === state.playerFaction) {
     const leader = leaderOf(data, winner);
     if (leader) {
-      pushChat(state, events, leader.name,
+      pushChat(state, events, aiDisplayName(leader),
         fortress.name + objectParticle(fortress.name) + ' 얻었다. ' +
         pickLine(CHAT_LINES.capture));
     }
@@ -3252,7 +3625,7 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
   if (!quiet && previousOwner === state.playerFaction) {
     const leader = leaderOf(data, previousOwner);
     if (leader) {
-      pushChat(state, events, leader.name,
+      pushChat(state, events, aiDisplayName(leader),
         fortress.name + objectParticle(fortress.name) + ' 내줬다. ' +
         pickLine(CHAT_LINES.loss));
     }
@@ -3388,7 +3761,7 @@ function captureCastle(state, data, fortress, castle, events, quiet, tickTime) {
         homeName + '부터 되찾자.', true);
       const leader = leaderOf(data, state.playerFaction);
       if (!quiet && leader) {
-        pushChat(state, events, leader.name,
+        pushChat(state, events, aiDisplayName(leader),
           '아직 끝나지 않았다. ' + homeName + directionParticle(homeName) + ' 다시 간다.');
       }
     }
@@ -3487,6 +3860,7 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
   const dipAtkMult = diplomacyAttackMultiplier(state, castle.owner);
   let atkDamage = 0;
   let playerAtkDamage = 0;
+  const damageByContingent = new Map();
   for (const c of castle.attackers) {
     const isPlayer = isPlayerContingent(c);
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
@@ -3496,6 +3870,7 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
       rulerPowerMultiplierFor(state, c) *
       (isPlayer ? traits.attackPowerMultiplier * dipAtkMult * ambushMult : 1);
     atkDamage += damage;
+    damageByContingent.set(c, damage);
     if (isPlayer) playerAtkDamage += damage;
   }
   let defDamage = castle.garrison * GARRISON_DAMAGE_RATE *
@@ -3516,6 +3891,7 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
       (isPlayer ? traits.defensePowerMultiplier * ambushMult : 1);
     defDamage += damage;
     contingentDefDamage += damage;
+    damageByContingent.set(c, damage);
     if (isPlayer) playerDefDamage += damage;
   }
   const rawAtkDamage = atkDamage;
@@ -3572,9 +3948,18 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
         text: fortress.name + '에서 ' + fallen.name +
           subjectParticle(fallen.name) + ' 전멸했다.',
       });
-    } else if (!quiet && watched) {
-      pushLog(state, events,
-        fallen.name + subjectParticle(fallen.name) + ' ' + fortress.name + ' 앞에서 무너졌다.');
+    } else {
+      const member = memberById(data, fallen.memberId);
+      if (member) {
+        recordAiAction(state, data, member, 'defeat', {
+          castleId: fortress.id, tickTime,
+        }, events, quiet);
+      }
+      if (!quiet && watched) {
+        pushLog(state, events,
+          (member ? 'AI 유저 ' + aiDisplayName(member) : fallen.name) +
+          subjectParticle(fallen.name) + ' ' + fortress.name + ' 앞에서 무너졌다.');
+      }
     }
   }
 
@@ -3586,6 +3971,20 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
   const playerKills =
     (rawAtkDamage > 0 ? defenseLoss * (playerAtkDamage / rawAtkDamage) : 0) +
     (rawDefDamage > 0 ? attackLoss * (playerDefDamage / rawDefDamage) : 0);
+  for (const [contingent, damage] of damageByContingent) {
+    const member = memberById(data, contingent.memberId);
+    if (!member || damage <= 0) continue;
+    const isAttacker = castle.attackers.includes(contingent) ||
+      fallenAttackers.includes(contingent);
+    const kills = isAttacker
+      ? (rawAtkDamage > 0 ? defenseLoss * (damage / rawAtkDamage) : 0)
+      : (rawDefDamage > 0 ? attackLoss * (damage / rawDefDamage) : 0);
+    if (kills > 0) {
+      recordAiAction(state, data, member, 'kills', {
+        amount: kills, castleId: fortress.id, tickTime,
+      }, events, quiet);
+    }
+  }
   if (playerKills > 0) {
     if (!state.war.rewardLedger) {
       state.war.rewardLedger = {
@@ -3624,6 +4023,16 @@ function battleTick(state, data, fortress, castle, events, quiet, tickTime) {
     const resolvedBattle = castle.battle;
     castle.battle = emptyBattleContribution();
     castle._defenseBattle = resolvedBattle;
+    if (resolvedBattle && resolvedBattle.defTotal > 0) {
+      for (const contingent of castle.defenders) {
+        const member = memberById(data, contingent.memberId);
+        if (member && contingent.faction === castle.owner) {
+          recordAiAction(state, data, member, 'defense', {
+            castleId: fortress.id, tickTime,
+          }, events, quiet);
+        }
+      }
+    }
     if (castle.owner === state.playerFaction &&
         castle.defenders.some(isPlayerContingent)) {
       // 방어 성공: 참여한 내 부대 사기 상승, 군주는 공훈 획득.
@@ -3703,6 +4112,7 @@ function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
   const eventTraits = traitEffects(state);
   let playerDamage = 0;
   let allyDamage = 0;
+  const allyDamageByContingent = new Map();
   for (const { c, side } of sided) {
     const damage = c.troops * DAMAGE_RATE * (1 + c.buff) *
       counterMultiplierForSkill(c.troopType, definition.troopType,
@@ -3717,7 +4127,10 @@ function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
           : eventTraits.attackPowerMultiplier)
         : 1);
     if (isPlayerContingent(c)) playerDamage += damage;
-    else allyDamage += damage * 0.5;
+    else {
+      allyDamage += damage * 0.5;
+      allyDamageByContingent.set(c, damage * 0.5);
+    }
   }
   const totalDamage = playerDamage + allyDamage;
   const eventLoss = Math.min(event.troops, Math.max(1, Math.round(totalDamage)));
@@ -3725,6 +4138,15 @@ function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
     ? eventLoss * (playerDamage / totalDamage) : 0;
   event.troops = Math.max(0, event.troops - eventLoss);
   event.playerDamage = (event.playerDamage || 0) + actualPlayerDamage;
+  for (const [contingent, damage] of allyDamageByContingent) {
+    const member = memberById(data, contingent.memberId);
+    if (member && totalDamage > 0) {
+      recordAiAction(state, data, member, 'kills', {
+        amount: eventLoss * (damage / totalDamage),
+        castleId: fortress.id, tickTime,
+      }, events, quiet);
+    }
+  }
   const killExact = (event.killCarry || 0) + actualPlayerDamage;
   const kills = Math.floor(killExact);
   event.killCarry = killExact - kills;
@@ -3764,10 +4186,19 @@ function processWeeklyEventBattle(state, data, events, quiet, tickTime) {
           text: definition.name + '에서 ' + c.name +
             subjectParticle(c.name) + ' 전멸했다.',
         });
-      } else if (!quiet) {
-        pushLog(state, events,
-          c.name + subjectParticle(c.name) + ' ' + definition.name +
-          ' 전투에서 물러났다.');
+      } else {
+        const member = memberById(data, c.memberId);
+        if (member) {
+          recordAiAction(state, data, member, 'defeat', {
+            castleId: fortress.id, tickTime,
+          }, events, quiet);
+        }
+        if (!quiet) {
+          pushLog(state, events,
+            (member ? 'AI 유저 ' + aiDisplayName(member) : c.name) +
+            subjectParticle(c.name) + ' ' + definition.name +
+            ' 전투에서 물러났다.');
+        }
       }
     }
   }
@@ -3835,7 +4266,7 @@ function briefingChat(state, data, events) {
   }
   if (target) text += '. 타겟은 ' + target.name + '이다';
   text += '.';
-  pushChat(state, events, leader.name, text);
+  pushChat(state, events, aiDisplayName(leader), text);
 }
 
 
@@ -4120,8 +4551,8 @@ function tickOnce(state, data, events, quiet, rng, tickTime) {
     }
   }
   refreshPlayerBuffs(state, data);
-  processSupportRequests(state, data, events, quiet, rng);
-  aiTick(state, data, events, quiet, rng);
+  processSupportRequests(state, data, events, quiet, rng, tickTime);
+  aiTick(state, data, events, quiet, rng, tickTime);
   if (!quiet && state.war.tickCount % 90 === 0) briefingChat(state, data, events);
   if (!quiet && state.war.tickCount % 54 === 27) {
     const chatter = randomAllyChat(state, data, CHAT_LINES.idle, rng);

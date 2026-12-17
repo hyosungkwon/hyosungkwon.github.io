@@ -70,7 +70,7 @@ import { emptyMultiplayer, normalizeMultiplayer } from './multiplayer.js';
 
 export const SAVE_KEY = 'mug_samgukji_v1';
 export const BACKUP_KEY = 'mug_samgukji_v1_backup';
-export const STATE_VERSION = 24;
+export const STATE_VERSION = 25;
 
 // 특기: 파견 전투에 반영되는 장수 고유 효과
 export const SKILLS = {

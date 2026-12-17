@@ -236,7 +236,7 @@ check('옛 세이브 마이그레이션: 별·돌파·장수 뽑기 기본값과
   });
   const loaded = normalizeState(raw, data, NOW);
   assert.equal(loaded.version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 24);
+  assert.equal(STATE_VERSION, 25);
   assert.deepEqual(loaded.generalGacha, { pityEpic: 0, totalDraws: 0 });
   assert.equal(loaded.general.stars, 1);
   const hwanggae = loaded.roster.find((r) => r.id === 'hwanggae');

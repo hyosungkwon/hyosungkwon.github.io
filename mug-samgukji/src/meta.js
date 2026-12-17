@@ -5,6 +5,9 @@
 import { fameGain } from './hero.js';
 import { addTroopsWithReserve } from './economy.js';
 import { awardSeasonTraitPoints } from './traits.js';
+import {
+  aiEffectiveRank, aiPersonalityOf, initialAiFame,
+} from './ai-users.js';
 
 export const SEASON_DAYS = 7;
 export const SEASON_MS = SEASON_DAYS * 24 * 60 * 60 * 1000;
@@ -397,27 +400,42 @@ export function factionStandings(state, data, factionIds) {
   }).sort((a, b) => (b.castles - a.castles) || (b.troops - a.troops));
 }
 
-// 누적 명성 순위: AI 세력원은 관직까지 오른 누적 명성(승급 비용 합)에
-// 보유 풀을 더해 추정하고, 플레이어는 실제 누적 획득 명성을 쓴다.
+// 누적 명성 순위: AI 유저 40명은 각자 쌓은 개인 명성과 전적을 쓰고,
+// 플레이어는 실제 누적 획득 명성을 쓴다. 옛 세이브는 초기 개인 명성으로
+// 이관되므로 순위가 갑자기 비지 않는다.
 export function fameRanking(state, data, ranks, playerName) {
   const cumulative = [0];
   for (let i = 1; i < ranks.length; i += 1) {
     cumulative[i] = cumulative[i - 1] + (ranks[i].fameCost || 0);
   }
   const meta = ensureMeta(state);
-  const rows = data.members.map((member) => ({
-    name: member.name,
-    faction: member.faction,
-    rank: member.rank,
-    fame: (cumulative[member.rank] || 0) + Math.floor((member.poolMax || 0) / 10),
-    isPlayer: false,
-  }));
+  const rows = data.members.map((member) => {
+    const saved = state.war && state.war.members
+      ? state.war.members[member.id] : null;
+    const personality = aiPersonalityOf(member);
+    return {
+      id: member.id,
+      name: member.name,
+      faction: member.faction,
+      rank: aiEffectiveRank(member, saved),
+      personality: personality.id,
+      personalityName: personality.name,
+      personalityIcon: personality.icon,
+      fame: saved && typeof saved.fame === 'number'
+        ? Math.floor(saved.fame) : initialAiFame(member),
+      stats: saved && saved.stats ? saved.stats : null,
+      weeklyScore: saved && saved.weekly ? saved.weekly.score || 0 : 0,
+      isAi: true,
+      isPlayer: false,
+    };
+  });
   rows.push({
     name: playerName || '나',
     faction: state.playerFaction,
     rank: state.rank || 0,
     fame: Math.max(meta.stats.fameEarned || 0,
-      (cumulative[state.rank || 0] || 0) + Math.floor(state.fame || 0)),
+      Math.floor(state.fame || 0)),
+    isAi: false,
     isPlayer: true,
   });
   rows.sort((a, b) => b.fame - a.fame);

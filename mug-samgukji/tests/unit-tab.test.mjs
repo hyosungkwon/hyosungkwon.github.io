@@ -102,10 +102,10 @@ check('빈 상태 걸어보기: 부대 파견 후 철수해도 총병력이 보�
   assert.equal(playerTroopTotals(state, data).total, before);
 });
 
-check('캐시 v40가 index와 서비스 워커에서 맞춰져 있다', () => {
-  assert.ok(index.includes('styles.css?v=40'));
-  assert.ok(index.includes('src/main.js?v=40'));
-  assert.ok(sw.includes('mug-samgukji-v40'));
+check('캐시 v41가 index와 서비스 워커에서 맞춰져 있다', () => {
+  assert.ok(index.includes('styles.css?v=41'));
+  assert.ok(index.includes('src/main.js?v=41'));
+  assert.ok(sw.includes('mug-samgukji-v41'));
 });
 
 console.log('unit-tab: ' + passed + ' passed');

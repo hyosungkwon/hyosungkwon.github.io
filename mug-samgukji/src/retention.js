@@ -7,6 +7,7 @@ import { fameGain } from './hero.js';
 import { recordMetaEvent } from './meta.js';
 import { FACTION_INFO, FACTIONS, RANKS } from './war-config.js';
 import { generalById } from './data.js';
+import { aiEffectiveRank, aiPersonalityOf } from './ai-users.js';
 
 // ---------- ① 7일 연속 접속 보상 ----------
 
@@ -127,25 +128,65 @@ export function weeklyPlayerScore(state) {
   return Math.max(0, captures + defenses + dispatches + kills + fame);
 }
 
-export function weeklyLeaderboard(state, now, extraEntries) {
+export function weeklyLeaderboard(state, now, extraEntries, data) {
   const week = weekKey(now);
   const myScore = weeklyPlayerScore(state);
   const myName = state.character ? state.character.name : '나 (' +
     (RANKS[state.rank] ? RANKS[state.rank].name : '종사') + ')';
-  const rows = RIVAL_LORDS.map((lord) => {
-    const h = hashStr(week + '|' + lord.name + '|' + lord.seed);
-    const tierScale = 1 + ((state.rank || 0) * 0.25);
-    const score = Math.floor((250 + (h % 2400)) * tierScale);
-    const castles = 3 + (h % 12);
-    return {
-      name: lord.name,
-      faction: lord.faction,
-      score,
-      castles,
-      isPlayer: false,
-      source: 'local',
-    };
-  });
+  const actualData = data && Array.isArray(data.members) ? data
+    : extraEntries && Array.isArray(extraEntries.members) ? extraEntries : null;
+  let rows;
+  if (actualData) {
+    // 실제 AI 유저 40명의 이번 주 행동 점수로 순위를 매긴다. 가짜 라이벌
+    // 숫자가 아니라 파견·증원·철수·점령·방어·격파 기록이 그대로 반영된다.
+    const factionCastles = {};
+    for (const faction of FACTIONS) factionCastles[faction] = 0;
+    if (state.war && state.war.castles) {
+      for (const castle of Object.values(state.war.castles)) {
+        if (factionCastles[castle.owner] !== undefined) {
+          factionCastles[castle.owner] += 1;
+        }
+      }
+    }
+    rows = actualData.members.map((member) => {
+      const saved = state.war && state.war.members
+        ? state.war.members[member.id] : null;
+      const weekly = saved && saved.weekly && saved.weekly.week === week
+        ? saved.weekly : null;
+      const personality = aiPersonalityOf(member);
+      return {
+        id: member.id,
+        name: member.name,
+        faction: member.faction,
+        rank: aiEffectiveRank(member, saved),
+        personality: personality.id,
+        personalityName: personality.name,
+        personalityIcon: personality.icon,
+        score: weekly ? weekly.score || 0 : 0,
+        fame: saved && typeof saved.fame === 'number' ? saved.fame : 0,
+        castles: factionCastles[member.faction] || 0,
+        isAi: true,
+        isPlayer: false,
+        source: 'ai-user',
+      };
+    });
+  } else {
+    rows = RIVAL_LORDS.map((lord) => {
+      const h = hashStr(week + '|' + lord.name + '|' + lord.seed);
+      const tierScale = 1 + ((state.rank || 0) * 0.25);
+      const score = Math.floor((250 + (h % 2400)) * tierScale);
+      const castles = 3 + (h % 12);
+      return {
+        name: lord.name,
+        faction: lord.faction,
+        score,
+        castles,
+        isAi: false,
+        isPlayer: false,
+        source: 'local',
+      };
+    });
+  }
   if (Array.isArray(extraEntries)) {
     for (const entry of extraEntries) {
       if (entry && typeof entry.score === 'number') rows.push(entry);
@@ -157,12 +198,17 @@ export function weeklyLeaderboard(state, now, extraEntries) {
   rows.push({
     name: myName,
     faction: state.playerFaction,
+    rank: state.rank || 0,
     score: myScore,
+    fame: state.fame || 0,
     castles: myCastles,
+    isAi: false,
     isPlayer: true,
     source: 'player',
   });
-  rows.sort((a, b) => b.score - a.score || (b.isPlayer ? 1 : 0) - (a.isPlayer ? 1 : 0));
+  rows.sort((a, b) => b.score - a.score ||
+    (b.fame || 0) - (a.fame || 0) ||
+    (b.isPlayer ? 1 : 0) - (a.isPlayer ? 1 : 0));
   return {
     week,
     entries: rows.map((r, i) => Object.assign({ position: i + 1 }, r)),

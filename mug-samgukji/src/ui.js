@@ -36,6 +36,7 @@ import {
   unitGenerals,
 } from './state.js';
 import { GENERAL_PORTRAITS } from './portraits.js';
+import { aiEffectiveRank, aiPersonalityOf } from './ai-users.js';
 import {
   buffWithCondition, CHARACTER_ALLOC_CAP, CHARACTER_BASE_STAT, CHARACTER_KEY,
   CHARACTER_NAME_MAX, CHARACTER_POINT_POOL, CHARACTER_STAT_CAP, fameGain,
@@ -45,7 +46,7 @@ import {
   UNIT_TRAIN_COST_GOLD, UNIT_TRAIN_GAIN,
 } from './hero.js';
 import {
-  applyCastleStancePreset, CASTLE_STANCE_PRESETS, castleStanceGroups,
+  aiDisplayName, aiUserRoster, applyCastleStancePreset, CASTLE_STANCE_PRESETS, castleStanceGroups,
   CASTLE_STANCES, castleStanceOf, castleTotals, chooseEndgame,
   difficultyProfile, dispatchBulk, dispatchGrainRate, dispatchPlayer,
   effectiveStation, endgameStatus, ensureWeeklyEvent, FACTION_INFO, FACTIONS,
@@ -1663,7 +1664,7 @@ function marchOverlayHtml() {
       group.units += 1;
       group.troops += march.troops;
       group.icons.push(troop.icon);
-      group.labels.push(march.name + ' ' + fmt(march.troops) + '명');
+      group.labels.push(aiMarchLabel(march) + ' ' + fmt(march.troops) + '명');
       group.depart = Math.max(group.depart, march.rallyDepartAtTick);
       rallyGroups.set(key, group);
     } else {
@@ -1675,12 +1676,12 @@ function marchOverlayHtml() {
       const pos = placeOverlay(point);
       html += '<span class="march-dot' + sideCls + (blocked ? ' blocked' : '') +
         pos.cls + '" style="' + pos.style +
-        '" title="' + escapeHtml(sideLabel + march.name + ' ' +
+        '" title="' + escapeHtml(sideLabel + aiMarchLabel(march) + ' ' +
           fmt(march.troops) + '명 · ' +
           (blocked ? march.blockedReason : '도착까지 ' + remainSeconds + '초')) +
         '"><span class="march-dot-icon">' +
         troop.icon + counterBadgeHtml(march.troopType, enemyMain, march.skill, march.stars) +
-        '</span><small>' + sideLabel + escapeHtml(march.name) +
+        '</span><small>' + sideLabel + escapeHtml(aiMarchLabel(march)) +
         (march.kind === 'reinforce' ? ' 증원' : '') + ' · ' +
         fmt(march.troops) +
         '명</small><small>' + (blocked
@@ -1725,6 +1726,23 @@ function generalBuff(key) {
   return buff;
 }
 
+function aiMemberById(memberId) {
+  return data.members.find((member) => member.id === memberId) || null;
+}
+
+function aiMemberLabel(memberId) {
+  const member = aiMemberById(memberId);
+  if (!member) return null;
+  const saved = state.war.members ? state.war.members[member.id] : null;
+  return 'AI 유저 ' + aiDisplayName(member) + ' · ' +
+    RANKS[aiEffectiveRank(member, saved)].name;
+}
+
+function aiMarchLabel(march) {
+  const member = march && march.memberId ? aiMemberById(march.memberId) : null;
+  return member ? aiDisplayName(member) + ' 부대' : march.name;
+}
+
 function contingentListHtml(title, contingents, enemyMainType) {
   if (contingents.length === 0) return '';
   let html = '<p class="contingent-title">' + title + '</p><ul class="contingent-list">';
@@ -1733,9 +1751,11 @@ function contingentListHtml(title, contingents, enemyMainType) {
     const unit = String(c.memberId).startsWith('unit:')
       ? state.units.find((u) => u.id === String(c.memberId).slice(5)) : null;
     const record = unit ? findGeneralRecord(state, unit.generalKey) : null;
+    const aiLabel = aiMemberLabel(c.memberId);
     html += '<li class="' + (isPlayerContingent(c) ? 'mine' : '') + '">' +
       recordPortraitHtml(record, 'portrait-mini') +
-      troop.icon + ' ' + c.name + ' · ' + fmt(c.troops) + '명 ' +
+      troop.icon + ' ' + escapeHtml(aiLabel || c.name) + ' · ' +
+      fmt(c.troops) + '명 ' +
       counterBadgeHtml(c.troopType, enemyMainType, c.skill, c.stars) +
       (c.buff > 0 ? ' <span class="muted">버프 +' + Math.round(c.buff * 100) + '%</span>' : '') +
       '</li>';
@@ -1879,7 +1899,7 @@ function expectedPowerHtml(fortress, castle, unit, dispatchAmount, canDispatch) 
 }
 
 // 성 패널 집결 칩: 내 부대(집결·행군)는 병종 아이콘과 상성 배지까지,
-// 세력원·적은 합계만 한 줄로 보여준다.
+// 아군 AI 유저는 개인별로, 적 집결군은 합계와 참여 AI 수로 보여준다.
 function panelContingentsHtml(fortress, castle) {
   const defending = castle.owner === state.playerFaction;
   const side = defending ? castle.defenders : castle.attackers;
@@ -1909,9 +1929,11 @@ function panelContingentsHtml(fortress, castle) {
   }
   const allies = side.filter(
     (c) => c.faction === state.playerFaction && !isPlayerContingent(c));
-  if (allies.length > 0) {
-    chips.push('<span class="contingent-chip">세력원 ' + allies.length + '명 · ' +
-      fmt(allies.reduce((sum, c) => sum + c.troops, 0)) + '명</span>');
+  for (const c of allies) {
+    const troop = troopTypeById(data, c.troopType);
+    chips.push('<span class="contingent-chip ally">' + troop.icon + ' ' +
+      escapeHtml(aiMemberLabel(c.memberId) || c.name) + ' · ' +
+      fmt(c.troops) + '명</span>');
   }
   for (const m of (state.war.aiMarches || []).filter((x) => x.to === fortress.id)) {
     const troop = troopTypeById(data, m.troopType);
@@ -1920,15 +1942,21 @@ function panelContingentsHtml(fortress, castle) {
     const ally = m.faction === state.playerFaction;
     chips.push('<span class="contingent-chip ' + (ally ? 'ally' : 'enemy') +
       ' marching">' + troop.icon + ' ' + (ally ? '아군 ' : '적군 ') +
-      escapeHtml(m.name) + ' ' + fmt(m.troops) + '명 · 도착 ' + remain + '초</span>');
+      escapeHtml(aiMarchLabel(m)) + ' ' + fmt(m.troops) + '명 · 도착 ' + remain + '초</span>');
   }
   const enemyTroops = enemySide.reduce((sum, c) => sum + c.troops, 0) +
     (defending ? 0 : castle.garrison);
   if (enemyTroops > 0) {
     const enemyTroop = enemyMain ? troopTypeById(data, enemyMain) : null;
-    chips.push('<span class="contingent-chip enemy">' +
+    const enemyAiNames = enemySide
+      .map((c) => aiMemberLabel(c.memberId)).filter(Boolean);
+    chips.push('<span class="contingent-chip enemy"' +
+      (enemyAiNames.length > 0
+        ? ' title="' + escapeHtml(enemyAiNames.join(' · ')) + '"' : '') + '>' +
       (enemyTroop ? enemyTroop.icon + ' ' : '') +
-      (defending ? '공격군 ' : '수비 ') + fmt(enemyTroops) + '명</span>');
+      (defending ? '공격군 ' : '수비 ') + fmt(enemyTroops) + '명' +
+      (enemyAiNames.length > 0 ? ' · AI 유저 ' + enemyAiNames.length + '명' : '') +
+      '</span>');
   }
   if (chips.length === 0) return '';
   return '<div class="panel-contingents">' + chips.join('') + '</div>';
@@ -1965,7 +1993,7 @@ function supportButtonHtml(fortress, castle) {
       (status.cooldownRemainingTicks * TICK_SECONDS) + '초 뒤 가능</span></button>';
   }
   return '<button data-action="request-support" data-castle="' + fortress.id +
-    '">📣 지원 요청<span class="btn-sub">세력원 참여 시 명성 +' +
+    '">📣 지원 요청<span class="btn-sub">AI 유저 참여 시 명성 +' +
     fameGain(state, SUPPORT_FAME_PER_MEMBER) + '/명' +
     (state.character
       ? ' (군주 지력 ' + pctText(rulerEffects(state).fameBonusPct) + ')'
@@ -2290,7 +2318,7 @@ function castlePanelHtml() {
     const joined = targetParticipation(state, data, fortress.id);
     html += '<p class="target-line">🎯 ' +
       (isTarget ? '세력 타겟' : '지원 요청 중') +
-      ' · 참여 세력원 ' + joined.memberCount + '명 · 집결 ' +
+      ' · 참여 AI 유저 ' + joined.memberCount + '명 · 집결 ' +
       fmt(joined.memberTroops) + '명' +
       (joined.myTroops > 0 ? ' · 내 병력 ' + fmt(joined.myTroops) + '명' : '') +
       (joined.marchingTroops > 0
@@ -2362,7 +2390,7 @@ function castleDetailHtml() {
     weeklyEventPanelHtml(fortress) +
     (isTarget || (support && support.castleId === fortress.id)
       ? '<p class="target-line">🎯 ' + (isTarget ? '세력 타겟' : '지원 요청 중') +
-        ' · 참여 세력원 ' + joined.memberCount + '명 · 집결 ' +
+        ' · 참여 AI 유저 ' + joined.memberCount + '명 · 집결 ' +
         fmt(joined.memberTroops) + '명' +
         (joined.myTroops > 0 ? ' · 내 병력 ' + fmt(joined.myTroops) + '명' : '') +
         (joined.marchingTroops > 0
@@ -2508,7 +2536,7 @@ function logPanelHtml() {
       state.war.warLog.slice(-limit).map((line) => '<li>' + escapeHtml(line) + '</li>').join('') + '</ul>';
   } else {
     body = state.war.chatLog.length === 0
-      ? '<p class="muted">아직 오간 말이 없다. 세력원이 모이면 소식이 흐른다.</p>'
+      ? '<p class="muted">아직 오간 말이 없다. AI 유저들이 움직이면 소식이 흐른다.</p>'
       : '<ul class="log-list chat-log">' + state.war.chatLog.slice(-limit)
         .map((line) => '<li><strong>' + escapeHtml(line.who) + '</strong> ' + escapeHtml(line.text) + '</li>').join('') +
         '</ul>';
@@ -2658,8 +2686,52 @@ function recordsHtml() {
   const rankRowHtml = (row) =>
     '<tr' + (row.isPlayer ? ' class="me"' : '') + '><td>' + row.place +
     '</td><td>' + escapeHtml(row.name) + (row.isPlayer ? ' (나)' : '') +
+    (row.isAi ? ' <span class="ai-badge">AI</span>' : '') +
     '</td><td>' + FACTION_INFO[row.faction].name + '군 · ' +
-    RANKS[row.rank].name + '</td><td>' + fmt(row.fame) + '</td></tr>';
+    RANKS[row.rank].name +
+    (row.personalityName
+      ? ' · ' + row.personalityIcon + ' ' + row.personalityName : '') +
+    '</td><td>' + fmt(row.fame) + '</td></tr>';
+  const aiRoster = aiUserRoster(state, data);
+  const aiFactionOrder = [state.playerFaction]
+    .concat(FACTIONS.filter((faction) => faction !== state.playerFaction));
+  const aiRosterGroups = aiFactionOrder.map((faction) => {
+    const info = FACTION_INFO[faction];
+    const rows = aiRoster.filter((row) => row.member.faction === faction)
+      .map((row) => {
+        const stats = row.stats || {};
+        const weeklyScore = row.weekly ? row.weekly.score || 0 : 0;
+        return '<div class="ai-user-row">' +
+          '<div class="ai-user-main"><strong>' +
+          escapeHtml(row.member.name) + '</strong> ' +
+          '<span class="ai-badge">AI</span> ' +
+          '<span>' + row.personality.icon + ' ' + row.personality.name +
+          '</span><span class="muted">' + row.rankName + ' · ' +
+          escapeHtml(row.status) + '</span></div>' +
+          '<div class="ai-user-numbers"><strong>총 ' +
+          fmt(row.totalTroops) + '명</strong><span>예비 ' + fmt(row.pool) +
+          ' · 배치 ' + fmt(row.deployedTroops) + ' · 행군 ' +
+          fmt(row.marchingTroops) + '</span><span>명성 ' + fmt(row.fame) +
+          ' · 주간 ' + fmt(weeklyScore) + '점</span></div>' +
+          '<div class="ai-user-stats">점령 ' + fmt(stats.captures || 0) +
+          ' · 방어 ' + fmt(stats.defenses || 0) + ' · 격파 ' +
+          fmt(stats.kills || 0) + ' · 파견 ' + fmt(stats.dispatches || 0) +
+          ' · 증원 ' + fmt(stats.reinforcements || 0) + ' · 철수 ' +
+          fmt(stats.withdrawals || 0) + ' · 최근 ' +
+          escapeHtml(row.lastAction || '대기') + '</div></div>';
+      }).join('');
+    return '<div class="ai-roster-group"><h3><span class="legend-dot" style="background:' +
+      info.color + '">' + info.flag + '</span> ' + info.name + '군 AI 유저 5명' +
+      (faction === state.playerFaction ? ' · 내 세력' : '') + '</h3>' +
+      rows + '</div>';
+  }).join('');
+  const aiRosterCard = '<section class="card ai-roster-card">' +
+    '<div class="card-head"><span class="card-icon">🤖</span>' +
+    '<h2>AI 유저 40명</h2><span class="muted">세력별 5명 · 성향별 판단</span></div>' +
+    '<p class="muted">공격형·수비형·지원형·균형형·기동형이 각 세력에 한 명씩 있어 ' +
+    '파견·증원·철수와 타겟·지원 요청 반응을 따로 합니다. 내 세력 AI도 ' +
+    '플레이어가 정한 타겟을 바꾸지 않습니다.</p>' +
+    '<div class="ai-roster-groups">' + aiRosterGroups + '</div></section>';
   const unificationRows = (meta.unificationHistory || []).slice().reverse()
     .map((h) => '<div class="record-row"><span>' + h.campaign + '번째 판 · ' +
       escapeHtml(h.factionName || '') + '군 통일 · 도전 단계 ' +
@@ -2708,7 +2780,7 @@ function recordsHtml() {
     ' · 전쟁 보상 ×' + difficulty.warRewardMultiplier.toFixed(2) +
     '</p><p class="muted">' + state.campaign.number + '번째 판 · 도전 단계 ' +
     difficulty.challengeLevel + ' · 관직·시즌·도전 단계가 오를수록 완만히 강해지고 보상도 함께 오른다. ' +
-    '아군 세력원에게는 적용하지 않는다.</p></section>';
+    '아군 AI 유저에게는 적용하지 않는다.</p></section>';
   const endgameSummary = (() => {
     const status = endgameStatus(state, data);
     if (!['pending', 'ruling', 'resistance'].includes(status.endgame.status)) {
@@ -2737,9 +2809,9 @@ function recordsHtml() {
     '<section class="card"><div class="card-head"><span class="card-icon">🗺</span>' +
     '<h2>세력 현황</h2></div><table class="rank-table"><thead><tr><th>순위</th>' +
     '<th>세력</th><th>보유 성</th><th>총병력</th></tr></thead><tbody>' +
-    factionRows + '</tbody></table></section>' +
+    factionRows + '</tbody></table></section>' + aiRosterCard +
     '<section class="card"><div class="card-head"><span class="card-icon">🎖</span>' +
-    '<h2>누적 명성 순위</h2><span class="muted">세력원은 관직 기준 추정</span></div>' +
+    '<h2>누적 명성 순위</h2><span class="muted">AI 유저 개인 명성 기준</span></div>' +
     '<table class="rank-table"><thead><tr><th>순위</th><th>이름</th><th>소속·관직</th>' +
     '<th>누적 명성</th></tr></thead><tbody>' +
     topRows.map(rankRowHtml).join('') +
@@ -2980,7 +3052,7 @@ function sheetHtml() {
   else if (openSheet === 'units') content = unitSheetHtml();
   else if (openSheet === 'locations') content = unitLocationsHtml();
   else if (openSheet === 'missions') content = missionsCardHtml();
-  else if (openSheet === 'records') content = recordsHtml() + leaderboardCardHtml(state, Date.now());
+  else if (openSheet === 'records') content = recordsHtml() + leaderboardCardHtml(state, Date.now(), data);
   else if (openSheet === 'log') content = logPanelHtml();
   else if (openSheet === 'info') content = myInfoHtml() + rankCardHtml();
   else if (openSheet === 'castle') content = castleDetailHtml();
@@ -5157,7 +5229,7 @@ function onAction(action, target) {
     if (result.ok) {
       const fortress = data.fortresses.find((f) => f.id === target.dataset.castle);
       showBanner('📣 ' + (fortress ? fortress.name : '') +
-        ' 지원 요청을 보냈다. 세력원 참여 시 명성 +' + SUPPORT_FAME_PER_MEMBER + '/명.');
+        ' 지원 요청을 보냈다. AI 유저 참여 시 명성 +' + SUPPORT_FAME_PER_MEMBER + '/명.');
     }
     afterWarAction(result);
   } else if (action === 'withdraw-unit') {
