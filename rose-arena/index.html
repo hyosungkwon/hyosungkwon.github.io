@@ -335,7 +335,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
   <main class="view" id="luckyView">
     <div class="section">
       <h2>🍀 행운 뽑기</h2>
-      <p class="sub">매일 1회 무료, 추가 뽑기는 보석 15개입니다. 확률: 골드150 25% · 보석5 20% · 골드300 18% · 카드 12% · 보석15 10% · 골드600 7% · 보석30 5% · 영웅 카드 3%</p>
+      <p class="sub">매일 1회 무료, 추가 뽑기는 보석 20개입니다. 확률: 골드150 25% · 보석5 20% · 골드300 18% · 카드 12% · 보석15 10% · 골드600 7% · 보석30 5% · 영웅 카드 3%</p>
     </div>
     <div class="wheelwrap"><div class="wheelpin">▼</div><div class="wheel" id="wheel"></div><button class="wheelcenter" id="spinBtn">뽑기</button></div>
     <p class="center" id="luckyMsg" style="font-weight:800;color:#27356e;min-height:24px"></p>
@@ -371,6 +371,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <div class="packbtns">
         <button class="bigbtn" id="openPackBtn">팩 구매<small>🪙 100 · 카드 3장</small></button>
         <button class="bigbtn" id="openPack5Btn">5개 팩 구매<small>🪙 450 · 카드 15장 (10% 할인)</small></button>
+        <button class="bigbtn" id="openPackGemBtn" style="background:linear-gradient(180deg,#7dd3fc,#0284c7)">보석으로 팩 구매<small>💎 10 · 카드 3장</small></button>
       </div>
       <p class="rates" id="pityText"></p>
       <p class="rates">등급 확률 — 일반 45% · 희귀 30% · 영웅 18% · 전설 7%<br>최대 레벨 카드가 중복되면 골드 40으로 바뀝니다.</p>
@@ -846,9 +847,9 @@ function go(view){
 }
 var SHOP_ITEMS = [
   { id:"dailyGift", icon:"🎁", name:"일일 선물", desc:"골드 200 + 보석 10 (매일 1회)", price:"무료", tag:"매일" },
-  { id:"goldS", icon:"🪙", name:"골드 주머니", desc:"골드 600", price:"💎 20" },
-  { id:"goldL", icon:"💰", name:"골드 상자", desc:"골드 2,000", price:"💎 60", tag:"인기" },
-  { id:"gemS", icon:"💎", name:"보석 조각", desc:"보석 15", price:"🪙 500" },
+  { id:"goldS", icon:"🪙", name:"골드 주머니", desc:"골드 200", price:"💎 20" },
+  { id:"goldL", icon:"💰", name:"골드 상자", desc:"골드 600", price:"💎 60", tag:"인기" },
+  { id:"gemS", icon:"💎", name:"보석 조각", desc:"보석 15", price:"🪙 150" },
   { id:"epicPack", icon:"🎴", name:"영웅 확정 팩", desc:"영웅 이상 카드 1장 확정 + 카드 2장", price:"💎 50", tag:"추천" }
 ];
 function renderShop(){
@@ -868,12 +869,12 @@ function buyShop(id){
     state.lastDaily = todayStr(); state.gold += 200; state.gems += 10;
     toast("일일 선물 🪙 +200 · 💎 +10");
   } else if (id === "goldS" || id === "goldL"){
-    var cost = id === "goldS" ? 20 : 60, gain = id === "goldS" ? 600 : 2000;
+    var cost = id === "goldS" ? 20 : 60, gain = id === "goldS" ? 200 : 600;
     if (state.gems < cost){ toast("보석이 부족합니다. 일일 선물과 대전 승리로 모으세요"); return; }
     state.gems -= cost; state.gold += gain; toast("🪙 +" + gain);
   } else if (id === "gemS"){
-    if (state.gold < 500){ toast("골드가 부족합니다"); return; }
-    state.gold -= 500; state.gems += 15; toast("💎 +15");
+    if (state.gold < 150){ toast("골드가 부족합니다"); return; }
+    state.gold -= 150; state.gems += 15; toast("💎 +15");
   } else if (id === "epicPack"){
     if (state.gems < 50){ toast("보석이 부족합니다. 일일 선물과 대전 승리로 모으세요"); return; }
     state.gems -= 50;
@@ -959,14 +960,14 @@ function renderLucky(){
     var a = i * seg;
     return '<span class="wheellabel" style="transform:rotate(' + a + 'deg) translate(58px,-50%) rotate(90deg)">' + pr.label + '</span>';
   }).join("");
-  $("spinSub").textContent = free ? "오늘 무료 뽑기 가능" : "추가 뽑기 💎 15";
+  $("spinSub").textContent = free ? "오늘 무료 뽑기 가능" : "추가 뽑기 💎 20";
 }
 function spinLucky(){
   if (spinning) return;
   var free = state.lastLucky !== todayStr();
   if (!free){
-    if (state.gems < 15){ toast("보석이 부족합니다. 내일 무료 뽑기를 이용하세요"); return; }
-    state.gems -= 15;
+    if (state.gems < 20){ toast("보석이 부족합니다. 내일 무료 뽑기를 이용하세요"); return; }
+    state.gems -= 20;
   } else state.lastLucky = todayStr();
   spinning = true; sfx("tap");
   var roll = Math.random() * 100, idx = 0;
@@ -1291,13 +1292,19 @@ function renderPity(){
     ? "🎯 천장 확정! 이번 팩에서 영웅 이상이 확정으로 나옵니다."
     : "🎯 천장까지 " + (9 - state.pity) + "팩 — 10팩 안에 영웅 이상 확정";
 }
-function openPack(count){
+function openPack(count, payGem){
   count = count || 1;
   var cost = count === 5 ? 450 : PACK_COST;
   if (state.packBusy) return;
-  if (state.gold < cost){ toast("골드가 부족합니다. 대전에서 이겨 골드를 모으세요"); return; }
+  if (payGem){
+    if (state.gems < 10){ toast("보석이 부족합니다. 일일 선물과 행운 뽑기로 모으세요"); return; }
+    state.gems -= 10;
+  } else {
+    if (state.gold < cost){ toast("골드가 부족합니다. 대전에서 이겨 골드를 모으세요"); return; }
+    state.gold -= cost;
+  }
   state.packBusy = true;
-  state.gold -= cost; renderTop();
+  renderTop();
   var pack = $("packBtn");
   pack.classList.remove("shaking"); void pack.offsetWidth; pack.classList.add("shaking");
   sfx("tap");
@@ -1720,6 +1727,7 @@ $("deckBattleBtn").addEventListener("click", openVersus);
 $("autoDeckBtn").addEventListener("click", function(){ autoDeck(); sfx("pack"); toast("가장 강한 6장으로 자동 편성했습니다"); renderAll(); });
 $("openPackBtn").addEventListener("click", function(){ openPack(1); });
 $("openPack5Btn").addEventListener("click", function(){ openPack(5); });
+$("openPackGemBtn").addEventListener("click", function(){ openPack(1, true); });
 $("packBtn").addEventListener("click", function(){ openPack(1); });
 $("leaveBtn").addEventListener("click", function(){
   if (state.battle && !state.battle.over && state.battle.busy) return;
