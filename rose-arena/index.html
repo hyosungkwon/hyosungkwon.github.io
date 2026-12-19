@@ -222,6 +222,7 @@ body.in-battle #nav{display:none}
       <div class="enemyinfo" id="enemyInfo"></div>
     </div>
     <button class="bigbtn" id="startBtn">⚔️ 대전 시작<small id="startSub">덱 6장 · 3대3 출전 + 대기 3장</small></button>
+    <button class="bigbtn" id="shareBtn" style="margin-top:10px;background:linear-gradient(160deg,#3a5a8f,#1d2f52);box-shadow:0 10px 26px #1d2f5266">🔗 내 덱 링크 공유<small>친구가 링크를 열면 내 덱과 고스트 대전을 할 수 있어요</small></button>
     <div class="quickrow">
       <button class="quick" data-go="packView"><span class="ic">🎴</span>카드 팩<small>골드로 새 카드</small></button>
       <button class="quick" data-go="deckView"><span class="ic">🃏</span>덱 편성<small id="deckQuickSub">6장 선택</small></button>
@@ -576,14 +577,70 @@ function grantCard(id){
     }
   }
 }
+/* ---------- 고스트 대전 (덱 링크 공유) ---------- */
+function encodeGhost(){
+  var data = { d: state.deck.map(function(id){ return [id, levelOf(id)]; }), p: state.points };
+  return btoa(JSON.stringify(data)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeGhost(code){
+  try {
+    var json = atob(code.replace(/-/g,"+").replace(/_/g,"/"));
+    var data = JSON.parse(json);
+    if (!data || !Array.isArray(data.d) || data.d.length !== 6) return null;
+    var seen = {}, team = [];
+    for (var i=0;i<6;i++){
+      var id = Number(data.d[i][0]), lv = Math.floor(data.d[i][1]);
+      if (!CARDS[id] || seen[id] || !(lv >= 1)) return null;
+      seen[id] = 1;
+      team.push({ id:id, level:Math.min(MAX_LEVEL, lv), power:powerOf(id, Math.min(MAX_LEVEL, lv), 1) });
+    }
+    return team;
+  } catch (e) { return null; }
+}
+var ghostTeam = null;
+try {
+  var gParam = new URLSearchParams(location.search).get("g");
+  if (gParam) ghostTeam = decodeGhost(gParam);
+} catch (e) {}
+function shareDeck(){
+  if (state.deck.length < 6){ toast("덱 6장을 먼저 편성하세요"); go("deckView"); return; }
+  var url = location.origin + location.pathname + "?g=" + encodeGhost();
+  var text = "🌹 로즈 아레나 — 내 덱(전투력 " + deckPower() + ")과 고스트 대전 해보세요!";
+  if (navigator.share){
+    navigator.share({ title:"로즈 아레나 고스트 대전", text:text, url:url }).catch(function(){});
+  } else if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text + "\n" + url).then(function(){ toast("덱 링크가 복사됐어요. 친구에게 보내세요!"); });
+  } else {
+    prompt("아래 링크를 복사해 친구에게 보내세요", url);
+  }
+}
+function startGhostBattle(){
+  if (!ghostTeam) return;
+  if (state.deck.length < 6){ toast("덱 6장을 먼저 편성하세요"); go("deckView"); return; }
+  state.battle = {
+    stage: state.stage, ghost: true, turn: "player", sel: -1, busy: false, over: false,
+    player: { field: state.deck.slice(0,3).map(function(id){ return makeUnit(id, levelOf(id), 1); }),
+              bench: state.deck.slice(3,6).map(function(id){ return makeUnit(id, levelOf(id), 1); }) },
+    enemy:  { field: ghostTeam.slice(0,3).map(function(t){ return makeUnit(t.id, t.level, 1); }),
+              bench: ghostTeam.slice(3,6).map(function(t){ return makeUnit(t.id, t.level, 1); }) }
+  };
+  go("battleView");
+  setLog("👻 고스트 대전 — 친구의 덱 6장을 모두 쓰러뜨리세요!");
+  renderBattle(); sfx("tap");
+}
 function renderGifts(){
   var html = "";
+  if (ghostTeam){
+    var gTotal = ghostTeam.reduce(function(sum,t){ return sum + t.power; }, 0);
+    html += '<button class="giftbtn" id="ghostBtn">👻 친구의 고스트 덱이 도착했어요!<small>상대 전투력 ' + gTotal + ' · 눌러서 바로 대전하기 (승리 시 🪙 150)</small></button>';
+  }
   if (!state.welcomeDone)
     html += '<button class="giftbtn" id="welcomeBtn">🎁 첫 접속 선물 — 전설 확정 팩<small>지금 열면 전설 카드 1장이 확정으로 나옵니다</small></button>';
   else if (state.lastDaily !== todayStr())
     html += '<button class="giftbtn" id="dailyBtn">📅 오늘의 보상 받기<small>매일 접속하면 골드 200을 드립니다</small></button>';
   $("giftArea").innerHTML = html;
-  var wb = $("welcomeBtn"), db = $("dailyBtn");
+  var wb = $("welcomeBtn"), db = $("dailyBtn"), gb = $("ghostBtn");
+  if (gb) gb.addEventListener("click", startGhostBattle);
   if (wb) wb.addEventListener("click", openWelcomePack);
   if (db) db.addEventListener("click", function(){
     state.lastDaily = todayStr(); state.gold += 200;
@@ -850,8 +907,8 @@ function unitHTML(side, u, idx){
 }
 function renderBattle(){
   var b = state.battle; if (!b) return;
-  $("battleTitle").textContent = "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
-  $("enemyLabel").textContent = "상대 여전사 (" + sideAliveCount("enemy") + "장 남음)";
+  $("battleTitle").textContent = b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
+  $("enemyLabel").textContent = (b.ghost ? "친구의 고스트 덱" : "상대 영웅") + " (" + sideAliveCount("enemy") + "장 남음)";
   $("enemyBench").innerHTML = benchHTML("enemy");
   $("playerBench").innerHTML = benchHTML("player");
   $("enemyField").innerHTML = b.enemy.field.map(function(u,i){ return unitHTML("enemy", u, i); }).join("");
@@ -1059,11 +1116,11 @@ function endBattle(won){
   renderBattle();
   var goldReward, pointReward = 0;
   if (won){
-    goldReward = 110 + b.stage * 20;
-    pointReward = 18 + b.stage * 4;
+    goldReward = b.ghost ? 150 : 110 + b.stage * 20;
+    pointReward = b.ghost ? 25 : 18 + b.stage * 4;
     state.gold += goldReward;
     state.points += pointReward;
-    if (b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
+    if (!b.ghost && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
     sfx("win");
   } else {
     goldReward = 45;
@@ -1071,11 +1128,11 @@ function endBattle(won){
     sfx("lose");
   }
   renderTop(); renderHome();
-  var hasNext = won && b.stage < STAGES.length;
+  var hasNext = won && !b.ghost && b.stage < STAGES.length;
   $("resultSheet").innerHTML =
     '<h3>' + (won ? "🏆 승리!" : "🌹 패배…") + '</h3>'
     + '<p class="center">' + (won
-        ? "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
+        ? (b.ghost ? "친구의 고스트 덱을 꺾었습니다! 링크를 보내 복수전을 신청해 보세요." : "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!") + "<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
         : "상대 영웅들이 아직 남아 있습니다.<br>덱을 강화하거나 카드 팩을 열어 다시 도전하세요.")
     + '<br><b style="color:var(--gold);font-size:17px">🪙 +' + goldReward + ' 골드</b></p>'
     + '<div class="rowbtns" style="flex-direction:column">'
@@ -1086,7 +1143,7 @@ function endBattle(won){
   setTimeout(function(){ $("resultOverlay").classList.add("on"); }, 450);
   $("retryBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
-    state.stage = b.stage; startBattle();
+    if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
   });
   $("resultHomeBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
@@ -1164,6 +1221,7 @@ $("leaveBtn").addEventListener("click", function(){
   state.battle = null; go("homeView");
 });
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
+$("shareBtn").addEventListener("click", shareDeck);
 $("soundBtn").textContent = state.sound ? "🔊" : "🔇";
 $("resetBtn").addEventListener("click", function(){
   if (!confirm("저장된 진행 상황을 모두 지우고 처음부터 시작할까요?")) return;
