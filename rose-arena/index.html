@@ -256,6 +256,13 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .tieritem .rw{font-size:12.5px;font-weight:800;text-align:right;line-height:1.5}
 .tierbar{height:10px;background:#ffffff33;border-radius:99px;overflow:hidden;margin-top:7px}
 .tierbar i{display:block;height:100%;background:linear-gradient(90deg,#ffd166,#ff8fc7);border-radius:99px}
+.bookrow{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding:8px 16px 2px}
+.bookbtn{border-radius:16px;padding:12px 4px;background:linear-gradient(160deg,#4a2a6e,#2a1a4e);color:#fff;border:2.5px solid #8a6ec9;font-weight:900;font-size:14px;box-shadow:0 8px 18px #4a2a6e44}
+.bookbtn small{display:block;font-size:11px;color:#ffd166;margin-top:3px;font-weight:700}
+.bookbtn.sel{border-color:#ffd166;box-shadow:0 0 0 2px #ffd166,0 10px 22px #ffb70355}
+.bookhead{display:flex;align-items:center;gap:10px;padding:10px 16px 0}
+.bookhead .grow{flex:1;text-align:center;font-weight:900;font-size:16px;color:#27356e}
+.pagebtn{width:44px;height:44px;border-radius:50%;background:#ffffffdd;border:2px solid #e3c8f2;color:#7c4dff;font-size:17px;font-weight:900;box-shadow:0 5px 14px #b48ad433}
 </style>
 </head>
 <body>
@@ -360,7 +367,10 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <p class="sub" id="colSub">카드를 누르면 능력 확인과 강화가 가능합니다.</p>
     </div>
     <div class="progressbar"><div class="progressfill" id="colProgress" style="width:0%"></div></div>
+    <div class="bookrow" id="bookRow"></div>
+    <div class="bookhead"><button class="pagebtn" id="bookPrev">◀</button><div class="grow" id="bookTitle"></div><button class="pagebtn" id="bookNext">▶</button></div>
     <div class="grid4" id="colGrid"></div>
+    <div id="bookReward"></div>
   </main>
 
   <!-- 대전 -->
@@ -476,7 +486,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: []
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -505,6 +515,7 @@ function sanitizeSave(d){
   out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
   out.tier = Math.max(1, Math.floor(d.tier) || 1);
   out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
+  out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 20; }) : [];
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
 }
@@ -517,7 +528,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks;
     return true;
   } catch (e) { return false; }
 }
@@ -526,7 +537,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -918,15 +929,54 @@ function renderDeck(){
 }
 
 /* ---------- 컬렉션 / 상세 / 강화 ---------- */
+/* ---------- 컬렉션 북 ---------- */
+var BOOK_SIZE = 9, currentBook = 0;
+function bookCards(book){
+  var order = { legend:0, epic:1, rare:2, common:3 };
+  var sorted = CARDS.slice().sort(function(a,b){
+    return order[a.rarity] - order[b.rarity] || b.power - a.power;
+  });
+  return sorted.slice(book * BOOK_SIZE, book * BOOK_SIZE + BOOK_SIZE);
+}
+function bookCount(){ return Math.ceil(CARDS.length / BOOK_SIZE); }
+function bookReward(book){ return { gold: 400 + book * 200, gems: 20 + book * 10 }; }
 function renderCollection(){
   var ownedCount = Object.keys(state.owned).length;
-  $("colSub").textContent = "도감 완성도 " + ownedCount + "/" + CARDS.length + "종 (" + Math.round(ownedCount/CARDS.length*100) + "%) · 카드를 누르면 능력 확인과 강화가 가능합니다.";
+  $("colSub").textContent = "도감 완성도 " + ownedCount + "/" + CARDS.length + "종 (" + Math.round(ownedCount/CARDS.length*100) + "%) · 책을 완성하면 보상을 받습니다.";
   $("colProgress").style.width = Math.round(ownedCount/CARDS.length*100) + "%";
-  $("colGrid").innerHTML = CARDS.map(function(c){
+  var booksHtml = "";
+  for (var b = 0; b < bookCount(); b++){
+    var cards = bookCards(b);
+    var have = cards.filter(function(c){ return levelOf(c.id); }).length;
+    booksHtml += '<button class="bookbtn' + (b === currentBook ? " sel" : "") + '" data-book="' + b + '">📖 BOOK ' + (b+1)
+      + '<small>' + have + '/' + cards.length + (state.claimedBooks.indexOf(b) >= 0 ? ' · 완료' : '') + '</small></button>';
+  }
+  $("bookRow").innerHTML = booksHtml;
+  document.querySelectorAll("[data-book]").forEach(function(btn){
+    btn.addEventListener("click", function(){ currentBook = Number(btn.getAttribute("data-book")); sfx("tap"); renderCollection(); });
+  });
+  var cards = bookCards(currentBook);
+  var have = cards.filter(function(c){ return levelOf(c.id); }).length;
+  $("bookTitle").textContent = "BOOK " + (currentBook+1) + " · " + have + "/" + cards.length;
+  $("colGrid").innerHTML = cards.map(function(c){
     return cardHTML(c.id, { locked: !levelOf(c.id), attrs:' data-col-card="'+c.id+'"' });
   }).join("");
-  document.querySelectorAll("[data-col-card]").forEach(function(b){
-    b.addEventListener("click", function(){ openDetail(Number(b.getAttribute("data-col-card"))); });
+  document.querySelectorAll("[data-col-card]").forEach(function(btn){
+    btn.addEventListener("click", function(){ openDetail(Number(btn.getAttribute("data-col-card"))); });
+  });
+  var rw = bookReward(currentBook);
+  var claimed = state.claimedBooks.indexOf(currentBook) >= 0;
+  var complete = have >= cards.length;
+  $("bookReward").innerHTML = '<div class="shopitem"><span class="sic">🏆</span><div class="grow"><b>BOOK ' + (currentBook+1) + ' 완성 보상</b>'
+    + '<p>🪙 ' + rw.gold + ' · 💎 ' + rw.gems + (complete ? '' : ' · ' + (cards.length - have) + '장 더 모으면 받을 수 있어요') + '</p></div>'
+    + '<button class="buy" id="bookClaimBtn"' + ((complete && !claimed) ? '' : ' disabled') + '>' + (claimed ? '받음' : '받기') + '</button></div>';
+  var cb = $("bookClaimBtn");
+  if (cb) cb.addEventListener("click", function(){
+    if (state.claimedBooks.indexOf(currentBook) >= 0) return;
+    state.claimedBooks.push(currentBook);
+    state.gold += rw.gold; state.gems += rw.gems;
+    sfx("win"); toast("BOOK " + (currentBook+1) + " 완성 보상 🪙 +" + rw.gold + " · 💎 +" + rw.gems);
+    renderTop(); renderCollection(); saveGame();
   });
 }
 function upgradeCost(id){ return 50 + levelOf(id) * 40; }
@@ -1422,6 +1472,8 @@ $("leaveBtn").addEventListener("click", function(){
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
 $("shareBtn").addEventListener("click", shareDeck);
 $("tierStartBtn").addEventListener("click", startTierBattle);
+$("bookPrev").addEventListener("click", function(){ currentBook = (currentBook + bookCount() - 1) % bookCount(); sfx("tap"); renderCollection(); });
+$("bookNext").addEventListener("click", function(){ currentBook = (currentBook + 1) % bookCount(); sfx("tap"); renderCollection(); });
 document.querySelector(".hero").style.backgroundImage = "url(" + CARD_IMGS[0] + ")";
 $("soundBtn").textContent = state.sound ? "🔊" : "🔇";
 $("resetBtn").addEventListener("click", function(){
