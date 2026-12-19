@@ -503,7 +503,7 @@ function cardHTML(id, opts){
   return '<button type="button" class="card r-'+c.rarity+(locked?" locked":"")+(opts.sel?" sel":"")+(opts.inDeck?" indeck":"")+'"'
     + (opts.inDeck ? ' data-slot="'+opts.inDeck+'번"' : "")
     + (opts.attrs || "") + ' aria-label="'+c.name+'">'
-    + '<img src="+CARD_IMGS[id]+" alt="'+c.name+' 일러스트" loading="lazy">'
+    + '<img src="'+CARD_IMGS[id]+'" alt="'+c.name+' 일러스트" loading="lazy">'
     + '<span class="shade"></span>'
     + (lv ? '<span class="stars">'+stars(lv)+'</span>' : "")
     + '<span class="power">'+pw+'</span>'
@@ -574,7 +574,7 @@ function renderHome(){
   var total = team.reduce(function(s,t){ return s+t.power; },0);
   var lead = team[0];
   $("enemyInfo").innerHTML =
-    '<img src="+CARD_IMGS[lead.id]+" alt="상대 대표 카드">'
+    '<img src="'+CARD_IMGS[lead.id]+'" alt="상대 대표 카드">'
     + '<div class="grow"><b>스테이지 '+state.stage+' · '+STAGES[state.stage-1].name+'</b>'
     + '<p>상대 대표: '+cardOf(lead.id).name+' (파워 '+lead.power+') · 상대 총 전투력 '+total+'</p>'
     + '<p>승리 보상 🪙 '+(110 + state.stage*20)+' · 랭크 점수 +'+(18 + state.stage*4)+'</p></div>';
@@ -592,7 +592,7 @@ function renderDeck(){
       slots += '<button class="slot" data-slot-empty="'+i+'">빈 슬롯<span class="snum">'+(i<3?"출전":"대기")+' '+(i+1)+'</span></button>';
     } else {
       slots += '<button class="slot'+(i<3?" field":"")+'" data-slot-remove="'+i+'" aria-label="'+cardOf(id).name+' 빼기">'
-        + '<img src="+CARD_IMGS[id]+" alt="">'
+        + '<img src="'+CARD_IMGS[id]+'" alt="">'
         + '<span class="snum">'+(i<3?"출전":"대기")+' '+(i+1)+' · ⚔'+powerOf(id)+'</span></button>';
     }
   }
@@ -753,7 +753,7 @@ function benchHTML(side){
   var html = "<span>대기</span>";
   b.bench.forEach(function(u){
     if (!u) html += '<span class="benchdot empty"></span>';
-    else html += '<span class="benchdot'+(u.alive?"":" dead")+'"><img src="+CARD_IMGS[u.id]+" alt=""></span>';
+    else html += '<span class="benchdot'+(u.alive?"":" dead")+'"><img src="'+CARD_IMGS[u.id]+'" alt=""></span>';
   });
   return html;
 }
