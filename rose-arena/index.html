@@ -65,6 +65,9 @@ body.in-battle #nav{display:none}
 .enemyinfo p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
 .bigbtn{display:block;width:calc(100% - 32px);margin:12px auto 6px;padding:13px;border-radius:18px;font-size:20px;font-weight:900;letter-spacing:1px;color:#fff;background:linear-gradient(160deg,#ff7096,var(--rose2) 60%,#8f0f38);box-shadow:0 10px 26px #c9184a66,inset 0 1px 0 #ffffff88;min-height:56px}
 .bigbtn small{display:block;font-size:12px;font-weight:500;opacity:.9;letter-spacing:0}
+.giftbtn{display:block;width:100%;margin:12px 0 2px;padding:15px;border-radius:16px;border:2px solid var(--legend);background:linear-gradient(150deg,#5a2a12,#3a1230 70%);color:#ffe9b0;font-weight:900;font-size:16px;box-shadow:0 0 20px #ffb70355;animation:giftpulse 1.6s ease-in-out infinite}
+.giftbtn small{display:block;font-size:12px;color:#ffd9a0;font-weight:600;margin-top:3px}
+@keyframes giftpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}
 .quickrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:12px 16px 20px}
 .quick{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 4px;font-weight:800;font-size:14px;min-height:76px}
 .quick .ic{display:block;font-size:26px;margin-bottom:5px}
@@ -205,12 +208,13 @@ body.in-battle #nav{display:none}
   <main class="view on" id="homeView">
     <div class="hero">
       <h1>장미 궁전의<br><b>카드 대전</b></h1>
-      <p>여전사 카드를 모아 6장 덱을 짜고, 아레나에서 겨루세요.</p>
+      <p>영웅 카드를 모아 6장 덱을 짜고, 아레나에서 겨루세요.</p>
       <div class="rankrow">
         <div class="rankbadge"><small>현재 랭크</small><span id="rankName">신예</span> · <span id="pointText">0</span>점</div>
         <div class="rankbadge"><small>내 덱 전투력</small><span id="deckPower">0</span></div>
       </div>
     </div>
+    <div id="giftArea"></div>
     <div class="section">
       <h2>챔피언십 스테이지</h2>
       <p class="sub">스테이지를 고르고 대전 시작을 누르세요. 이기면 다음 스테이지가 열립니다.</p>
@@ -256,6 +260,7 @@ body.in-battle #nav{display:none}
       </button>
       <div class="packreveal" id="packReveal"></div>
       <button class="bigbtn" id="openPackBtn" style="width:100%;margin:14px 0 4px">팩 열기 · 🪙 100</button>
+      <p class="rates" id="pityText"></p>
       <p class="rates">등급 확률 — 일반 45% · 희귀 30% · 영웅 18% · 전설 7%<br>최대 레벨 카드가 중복되면 골드 40으로 바뀝니다.</p>
     </div>
   </main>
@@ -365,10 +370,10 @@ var CARDS = [
   {id:35, name:"오리온", title:"별점술사", rarity:"common", power:9, ability:"random"}
 ];
 var STAGES = [
-  {name:"장미 정원", scale:.72}, {name:"백합 회랑", scale:.85}, {name:"달빛 테라스", scale:.98},
-  {name:"수정 온실", scale:1.10}, {name:"황혼의 다리", scale:1.22}, {name:"흑요석 홀", scale:1.35},
-  {name:"용의 둥지", scale:1.48}, {name:"심해 신전", scale:1.62}, {name:"별빛 첨탑", scale:1.78},
-  {name:"여왕의 옥좌", scale:1.95}
+  {name:"장미 정원", scale:.50}, {name:"백합 회랑", scale:.60}, {name:"달빛 테라스", scale:.70},
+  {name:"수정 온실", scale:.78}, {name:"황혼의 다리", scale:.88}, {name:"흑요석 홀", scale:.98},
+  {name:"용의 둥지", scale:1.08}, {name:"심해 신전", scale:1.20}, {name:"별빛 첨탑", scale:1.32},
+  {name:"여왕의 옥좌", scale:1.45}
 ];
 var RANKS = [
   {name:"신예", at:0}, {name:"브론즈", at:60}, {name:"실버", at:160}, {name:"골드", at:320},
@@ -381,7 +386,8 @@ var SAVE_KEY = "rose-arena-save-v1";
 var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
-  deck: [], view: "homeView", battle: null, sound: true, packBusy: false
+  deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
+  welcomeDone: false, pity: 0, lastDaily: ""
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -405,6 +411,9 @@ function sanitizeSave(d){
     if (out.owned[id] && out.deck.indexOf(id) < 0 && out.deck.length < 6) out.deck.push(id);
   });
   out.sound = d.sound !== false;
+  out.welcomeDone = d.welcomeDone === true;
+  out.pity = Math.min(9, Math.max(0, Math.floor(d.pity) || 0));
+  out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
 }
 function loadSave(){
@@ -416,6 +425,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily;
     return true;
   } catch (e) { return false; }
 }
@@ -423,7 +433,8 @@ var lastSavedJson = "";
 function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
-      unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound };
+      unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -550,12 +561,57 @@ function enemyTeamFor(stage){
     return { id:c.id, level:lv, power:powerOf(c.id, lv, scale) };
   });
 }
+function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function grantCard(id){
+  var lv = levelOf(id);
+  if (!lv) state.owned[id] = 1;
+  else if (lv < MAX_LEVEL) state.owned[id] = lv + 1;
+  else state.gold += 40;
+  if (state.deck.indexOf(id) < 0){
+    if (state.deck.length < 6) state.deck.push(id);
+    else {
+      var wi = 0;
+      state.deck.forEach(function(d,i){ if (powerOf(d) < powerOf(state.deck[wi])) wi = i; });
+      if (powerOf(id) > powerOf(state.deck[wi])) state.deck[wi] = id;
+    }
+  }
+}
+function renderGifts(){
+  var html = "";
+  if (!state.welcomeDone)
+    html += '<button class="giftbtn" id="welcomeBtn">🎁 첫 접속 선물 — 전설 확정 팩<small>지금 열면 전설 카드 1장이 확정으로 나옵니다</small></button>';
+  else if (state.lastDaily !== todayStr())
+    html += '<button class="giftbtn" id="dailyBtn">📅 오늘의 보상 받기<small>매일 접속하면 골드 200을 드립니다</small></button>';
+  $("giftArea").innerHTML = html;
+  var wb = $("welcomeBtn"), db = $("dailyBtn");
+  if (wb) wb.addEventListener("click", openWelcomePack);
+  if (db) db.addEventListener("click", function(){
+    state.lastDaily = todayStr(); state.gold += 200;
+    sfx("win"); toast("오늘의 보상 🪙 +200"); renderTop(); renderHome(); saveGame();
+  });
+}
+function openWelcomePack(){
+  if (state.welcomeDone) return;
+  state.welcomeDone = true;
+  var legends = CARDS.filter(function(c){ return c.rarity === "legend"; });
+  var legendId = legends[Math.floor(Math.random()*legends.length)].id;
+  var ids = [legendId, drawCard(), drawCard()];
+  ids.forEach(grantCard);
+  sfx("win"); renderTop(); renderHome(); saveGame();
+  $("resultSheet").innerHTML =
+    '<h3>🎁 전설 확정 팩!</h3><p class="center">첫 접속 선물로 전설 <b style="color:var(--legend)">' + cardOf(legendId).name + '</b> 카드를 얻었습니다.</p>'
+    + '<div class="packreveal" style="padding:8px 0">' + ids.map(function(id){ return cardHTML(id); }).join("") + '</div>'
+    + '<div class="rowbtns"><button class="btn gold" id="welcomeOkBtn">덱에 넣고 시작하기</button></div>';
+  $("resultOverlay").classList.add("on");
+  $("welcomeOkBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); });
+}
 function renderHome(){
+  renderGifts(); renderPity();
   $("rankName").textContent = rankOf(state.points);
   $("pointText").textContent = state.points;
   $("deckPower").textContent = deckPower();
   $("deckQuickSub").textContent = state.deck.length + "/6장 편성";
-  $("colQuickSub").textContent = Object.keys(state.owned).length + "/12종 보유";
+  $("colQuickSub").textContent = Object.keys(state.owned).length + "/" + CARDS.length + "종 보유";
   var html = "";
   STAGES.forEach(function(s, i){
     var n = i+1, locked = n > state.unlocked;
@@ -679,6 +735,16 @@ function drawCard(){
   var pool = CARDS.filter(function(c){ return c.rarity === rarity; });
   return pool[Math.floor(Math.random() * pool.length)].id;
 }
+function drawEpicPlus(){
+  var pool = CARDS.filter(function(c){ return c.rarity === "epic" || c.rarity === "legend"; });
+  return pool[Math.floor(Math.random() * pool.length)].id;
+}
+function renderPity(){
+  var el = $("pityText"); if (!el) return;
+  el.textContent = state.pity >= 9
+    ? "🎯 천장 확정! 이번 팩에서 영웅 이상이 확정으로 나옵니다."
+    : "🎯 천장까지 " + (9 - state.pity) + "팩 — 10팩 안에 영웅 이상 확정";
+}
 function openPack(){
   if (state.packBusy) return;
   if (state.gold < PACK_COST){ toast("골드가 부족합니다. 대전에서 이겨 골드를 모으세요"); return; }
@@ -690,13 +756,17 @@ function openPack(){
   $("packReveal").innerHTML = "";
   setTimeout(function(){
     var results = [];
+    var pityHit = state.pity >= 9;
     for (var i=0;i<3;i++){
-      var id = drawCard(), lv = levelOf(id), badge;
+      var id = (i === 0 && pityHit) ? drawEpicPlus() : drawCard(), lv = levelOf(id), badge;
       if (!lv){ state.owned[id] = 1; badge = "NEW!"; }
       else if (lv < MAX_LEVEL){ state.owned[id] = lv + 1; badge = "Lv." + (lv+1) + " ↑"; }
       else { state.gold += 40; badge = "🪙+40"; }
       results.push({ id:id, badge:badge });
     }
+    var gotEpicPlus = results.some(function(r){ var rr = cardOf(r.id).rarity; return rr === "epic" || rr === "legend"; });
+    state.pity = gotEpicPlus ? 0 : Math.min(9, state.pity + 1);
+    renderPity(); saveGame();
     // 덱에 빈자리가 있으면 새 카드로 채움
     results.forEach(function(r){
       if (state.deck.length < 6 && state.deck.indexOf(r.id) < 0) state.deck.push(r.id);
@@ -1006,7 +1076,7 @@ function endBattle(won){
     '<h3>' + (won ? "🏆 승리!" : "🌹 패배…") + '</h3>'
     + '<p class="center">' + (won
         ? "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
-        : "상대의 여전사들이 아직 남아 있습니다.<br>덱을 강화하거나 카드 팩을 열어 다시 도전하세요.")
+        : "상대 영웅들이 아직 남아 있습니다.<br>덱을 강화하거나 카드 팩을 열어 다시 도전하세요.")
     + '<br><b style="color:var(--gold);font-size:17px">🪙 +' + goldReward + ' 골드</b></p>'
     + '<div class="rowbtns" style="flex-direction:column">'
     + (hasNext ? '<button class="btn gold" id="nextStageBtn">다음 스테이지 ▶</button>' : "")
