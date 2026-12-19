@@ -28,7 +28,7 @@ button:active{transform:scale(.97)}
 #topbar .logo b{color:var(--rose)}
 .pill{display:inline-flex;align-items:center;gap:5px;background:#00000055;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-weight:800;font-size:14px;min-height:32px}
 .pill .coin{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,var(--gold) 55%,#b8860b);display:inline-block;box-shadow:inset 0 0 0 2px #0003}
-#soundBtn{margin-left:auto;width:40px;height:40px;border-radius:12px;background:#00000044;border:1px solid var(--line);font-size:18px}
+#soundBtn,#resetBtn{margin-left:auto;width:40px;height:40px;border-radius:12px;background:#00000044;border:1px solid var(--line);font-size:18px}
 /* views */
 .view{flex:1;overflow-y:auto;display:none;scrollbar-width:none}
 .view::-webkit-scrollbar{display:none}
@@ -193,6 +193,7 @@ body.in-battle #nav{display:none}
     <div class="logo">로즈 <b>아레나</b></div>
     <span class="pill"><span class="coin"></span><span id="goldText">0</span></span>
     <span class="pill" id="rankPill">신예</span>
+    <button id="resetBtn" aria-label="저장 초기화" title="저장 초기화">↺</button>
     <button id="soundBtn" aria-label="소리 켜기/끄기">🔊</button>
   </header>
 
@@ -347,12 +348,61 @@ var RANKS = [
 ];
 var PACK_COST = 100, MAX_LEVEL = 5;
 
-/* ---------- 상태 (세션 내 유지) ---------- */
+/* ---------- 상태 (localStorage 자동 저장) ---------- */
+var SAVE_KEY = "rose-arena-save-v1";
 var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {2:1,3:1,4:1,5:1,7:1,8:1,9:1,10:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false
 };
+//SAVE_LOGIC_START
+function sanitizeSave(d){
+  if (!d || typeof d !== "object") return null;
+  var out = {};
+  out.gold = (isFinite(d.gold) && d.gold >= 0) ? Math.floor(d.gold) : 500;
+  out.points = (isFinite(d.points) && d.points >= 0) ? Math.floor(d.points) : 0;
+  out.unlocked = Math.min(10, Math.max(1, Math.floor(d.unlocked) || 1));
+  out.stage = Math.min(out.unlocked, Math.max(1, Math.floor(d.stage) || 1));
+  out.owned = {};
+  if (d.owned && typeof d.owned === "object") {
+    Object.keys(d.owned).forEach(function(k){
+      var id = Number(k), lv = Math.floor(d.owned[k]);
+      if (CARDS[id] && lv >= 1) out.owned[id] = Math.min(MAX_LEVEL, lv);
+    });
+  }
+  if (!Object.keys(out.owned).length) out.owned = {2:1,3:1,4:1,5:1,7:1,8:1,9:1,10:1};
+  out.deck = [];
+  if (Array.isArray(d.deck)) d.deck.forEach(function(id){
+    id = Number(id);
+    if (out.owned[id] && out.deck.indexOf(id) < 0 && out.deck.length < 6) out.deck.push(id);
+  });
+  out.sound = d.sound !== false;
+  return out;
+}
+function loadSave(){
+  try {
+    var raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    var d = sanitizeSave(JSON.parse(raw));
+    if (!d) return false;
+    state.gold = d.gold; state.points = d.points;
+    state.stage = d.stage; state.unlocked = d.unlocked;
+    state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
+    return true;
+  } catch (e) { return false; }
+}
+var lastSavedJson = "";
+function saveGame(){
+  try {
+    var data = { gold: state.gold, points: state.points, stage: state.stage,
+      unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound };
+    var json = JSON.stringify(data);
+    if (json === lastSavedJson) return;
+    localStorage.setItem(SAVE_KEY, json);
+    lastSavedJson = json;
+  } catch (e) {}
+}
+//SAVE_LOGIC_END
 function $(id){ return document.getElementById(id); }
 function cardOf(id){ return CARDS[id]; }
 function levelOf(id){ return state.owned[id] || 0; }
@@ -372,7 +422,18 @@ function autoDeck(){
   ids.sort(function(a,b){ return powerOf(b) - powerOf(a); });
   state.deck = ids.slice(0,6);
 }
-autoDeck();
+var hadSave = loadSave();
+if (state.deck.length < 6) {
+  var fillIds = Object.keys(state.owned).map(Number)
+    .filter(function(id){ return state.deck.indexOf(id) < 0; })
+    .sort(function(a,b){ return powerOf(b) - powerOf(a); });
+  while (state.deck.length < 6 && fillIds.length) state.deck.push(fillIds.shift());
+}
+saveGame();
+setInterval(saveGame, 1500);
+document.addEventListener("visibilitychange", function(){ if (document.hidden) saveGame(); });
+window.addEventListener("beforeunload", saveGame);
+window.addEventListener("pagehide", saveGame);
 
 /* ---------- 사운드 ---------- */
 var audioCtx = null;
@@ -1005,6 +1066,12 @@ $("leaveBtn").addEventListener("click", function(){
   state.battle = null; go("homeView");
 });
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
+$("soundBtn").textContent = state.sound ? "🔊" : "🔇";
+$("resetBtn").addEventListener("click", function(){
+  if (!confirm("저장된 진행 상황을 모두 지우고 처음부터 시작할까요?")) return;
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  location.reload();
+});
 $("soundBtn").addEventListener("click", function(){
   state.sound = !state.sound;
   this.textContent = state.sound ? "🔊" : "🔇";
