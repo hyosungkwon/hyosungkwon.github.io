@@ -267,7 +267,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .wheel{position:absolute;inset:0;border-radius:50%;border:10px solid #ffd166;box-shadow:0 16px 36px #7c4dff44;transition:transform 4.2s cubic-bezier(.12,.8,.08,1)}
 .wheelpin{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:30px;color:#ff5d8f;z-index:3;text-shadow:0 2px 6px #0003}
 .wheelcenter{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:92px;height:92px;border-radius:50%;background:linear-gradient(180deg,#ff8fc7,#ff5d8f);color:#fff;font-weight:900;font-size:19px;border:5px solid #fff;box-shadow:0 10px 24px #ff5d8f66;z-index:2}
-.wheellabel{position:absolute;top:50%;left:50%;font-weight:900;font-size:14px;color:#27356e;transform-origin:0 0;white-space:nowrap}
+.wheellabel{position:absolute;top:50%;left:50%;font-weight:900;font-size:15px;text-shadow:0 1px 0 #fff8;color:#27356e;transform-origin:0 0;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -850,7 +850,7 @@ function renderLucky(){
   $("wheel").style.background = "conic-gradient(from " + (-seg/2) + "deg," + grad + ")";
   $("wheel").innerHTML = LUCKY_PRIZES.map(function(pr, i){
     var a = i * seg;
-    return '<span class="wheellabel" style="transform:rotate(' + a + 'deg) translate(58px,-50%) rotate(90deg)">' + pr.label + '</span>';
+    return '<span class="wheellabel" style="transform:rotate(' + a + 'deg) translate(102px,-50%) rotate(90deg)">' + pr.label + '</span>';
   }).join("");
   $("spinSub").textContent = free ? "오늘 무료 뽑기 가능" : "추가 뽑기 💎 20";
 }
@@ -1105,7 +1105,8 @@ function renderCollection(){
   });
   var cards = pageCards(currentBook, currentPage);
   var have = cards.filter(function(c){ return levelOf(c.id); }).length;
-  $("bookTitle").textContent = "BOOK " + (currentBook+1) + " · " + (currentPage+1) + "/12페이지 · " + have + "/9";
+  var faction = cards.length ? cards[0].title.split(" · ")[0] : "";
+  $("bookTitle").textContent = "BOOK " + (currentBook+1) + " 중세 · " + faction + " · " + have + "/9";
   $("colGrid").innerHTML = cards.map(function(c){
     return cardHTML(c.id, { locked: !levelOf(c.id), attrs:' data-col-card="'+c.id+'"' });
   }).join("");
@@ -1124,7 +1125,7 @@ function renderCollection(){
     if (state.claimedBooks.indexOf(claimKey) >= 0) return;
     state.claimedBooks.push(claimKey);
     state.gold += rw.gold; state.gems += rw.gems;
-    sfx("win"); toast((currentPage+1) + "페이지 완성 보상 🪙 +" + rw.gold + " · 💎 +" + rw.gems);
+    sfx("win"); toast(faction + " 완성 보상 🪙 +" + rw.gold + " · 💎 +" + rw.gems);
     renderTop(); renderCollection(); saveGame();
   });
 }
