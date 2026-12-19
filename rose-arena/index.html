@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
 <title>로즈 아레나 카드 대전</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -192,14 +192,62 @@ body.in-battle #nav{display:none}
 .petal{position:absolute;top:-20px;width:13px;height:10px;background:radial-gradient(circle at 30% 30%,#ffd6e7,#ff8fb5);border-radius:80% 0 80% 0;opacity:.85;animation:fall linear infinite;pointer-events:none;z-index:2}
 @keyframes fall{to{transform:translateY(105dvh) rotate(560deg)}}
 @media(prefers-reduced-motion:reduce){.petal{display:none}*{animation-duration:.01s!important;transition-duration:.01s!important}}
+/* ===== 밝은 파스텔 UI 개편 (원작 구성 참고, 오리지널 표현) ===== */
+:root{--bg:#f3eafd;--panel:#ffffff;--panel2:#fdf4ff;--line:#e3c8f2;--ink:#27356e;--muted:#7a7fb0;--rose:#ff5d8f;--rose2:#e75480}
+html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:var(--ink)}
+#app{background:linear-gradient(180deg,#ffe9f4 0%,#eaf6ff 45%,#f1eaff 100%);box-shadow:0 0 60px #b48ad455}
+#topbar{background:transparent;border-bottom:none;padding:12px 12px 6px}
+#topbar .pill{background:#ffffffdd;border:1.5px solid #d9e6ff;color:#27356e;box-shadow:0 3px 10px #7aa2ff33;border-radius:14px;padding:6px 12px}
+#soundBtn,#resetBtn{background:#ffffffdd;border:1.5px solid #d9e6ff;color:#27356e;margin-left:0}
+#resetBtn{margin-left:auto}
+.hero{margin:6px 14px 0;border-radius:26px;overflow:hidden;background-size:cover;background-position:top center;min-height:300px;display:flex;flex-direction:column;justify-content:flex-end;padding:18px;position:relative;box-shadow:0 14px 34px #c9184a33}
+.hero::after{background:linear-gradient(180deg,transparent 35%,#2a0a2acc 82%)}
+.hero h1{color:#fff;font-size:32px}
+.hero p{color:#ffe3ee}
+.rankbadge{background:#ffffffee;border:2px solid #ffd166;color:#27356e;border-radius:16px}
+.rankbadge small{color:#7a7fb0}
+.section h2{color:#27356e;font-family:"Noto Sans KR",sans-serif;font-weight:900}
+.section .sub{color:var(--muted)}
+.stagebtn{background:#ffffffcc;border:2px solid #d9e6ff;color:#27356e;border-radius:16px;box-shadow:0 4px 12px #7aa2ff22}
+.stagebtn small{color:#7a7fb0}
+.stagebtn.sel{border-color:#ffb703;background:linear-gradient(160deg,#fff3d6,#ffe3ee);box-shadow:0 0 0 2px #ffb703,0 8px 18px #ffb70344}
+.enemyinfo{background:#ffffffdd;border:2px solid #e3c8f2;color:#27356e}
+.enemyinfo p{color:#7a7fb0}
+.bigbtn{background:linear-gradient(180deg,#4da3ff,#1e6fe8);border-radius:22px;box-shadow:0 12px 28px #1e6fe855,inset 0 2px 0 #ffffff88;font-size:23px;padding:16px}
+#startBtn{background:linear-gradient(180deg,#5db9ff,#1663d9)}
+#shareBtn{background:linear-gradient(180deg,#b388ff,#7c4dff)!important;box-shadow:0 12px 28px #7c4dff55!important}
+.giftbtn{width:calc(100% - 32px);margin:12px auto 2px;background:linear-gradient(150deg,#fff3d6,#ffe3ee);color:#8a4b00;border-color:#ffb703}
+.giftbtn small{color:#b06a00}
+.quick{background:#ffffffdd;border:2px solid #e3c8f2;color:#27356e;border-radius:20px;box-shadow:0 6px 16px #b48ad433}
+.quick small{color:#7a7fb0}
+.guide{background:#ffffffcc;border:2px dashed #e3c8f2;color:#4a4f8a}
+.guide b{color:#e75480}
+#nav{margin:8px 12px calc(10px + env(safe-area-inset-bottom,0px));border-radius:28px;background:#ffffffee;border:2px solid #e3c8f2;box-shadow:0 12px 30px #7aa2ff33;padding:4px}
+#nav button{color:#7a7fb0;border-radius:22px}
+#nav button.on{color:#1663d9;background:linear-gradient(180deg,#e3f0ff,#ffe3ee);box-shadow:none}
+#nav button.center .ic{font-size:26px}
+.btn{background:linear-gradient(180deg,#4da3ff,#1e6fe8);border:none;border-radius:18px}
+.btn.gold{background:linear-gradient(180deg,#ffd166,#f5a623);color:#5a3800}
+.slot{background:#ffffffaa;border-color:#c9b8f2;color:#7a7fb0}
+.slot.field{border-color:#ff5d8f}
+.packbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.packbtns .bigbtn{width:100%;margin:10px 0 4px;font-size:19px}
+.rates{color:#7a7fb0}
+.progressbar{background:#ffffffaa}
+.sheet{background:linear-gradient(180deg,#fff,#fdf4ff);color:#27356e}
+.sheet p{color:#4a4f8a}
+#colGrid{background:linear-gradient(160deg,#4a2a6e,#2a1a4e);border:4px solid #ffd166;border-radius:22px;margin:4px 14px 20px;padding:14px;box-shadow:0 16px 36px #4a2a6e55}
+.grid4{grid-template-columns:repeat(3,1fr)}
+@media(min-width:460px){.grid4{grid-template-columns:repeat(3,1fr)}}
+#battleView{background:linear-gradient(180deg,#2a1230,#160a18)}
 </style>
 </head>
 <body>
 <div id="app">
   <header id="topbar">
-    <div class="logo">로즈 <b>아레나</b></div>
+    <span class="pill lvlpill">⭐<span id="rankPill">신예</span></span>
     <span class="pill"><span class="coin"></span><span id="goldText">0</span></span>
-    <span class="pill" id="rankPill">신예</span>
+    <span class="pill">💎<span id="gemText">0</span></span>
     <button id="resetBtn" aria-label="저장 초기화" title="저장 초기화">↺</button>
     <button id="soundBtn" aria-label="소리 켜기/끄기">🔊</button>
   </header>
@@ -260,7 +308,10 @@ body.in-battle #nav{display:none}
         <span class="ptext">장미 팩<small>카드 3장 · 일반~전설</small></span>
       </button>
       <div class="packreveal" id="packReveal"></div>
-      <button class="bigbtn" id="openPackBtn" style="width:100%;margin:14px 0 4px">팩 열기 · 🪙 100</button>
+      <div class="packbtns">
+        <button class="bigbtn" id="openPackBtn">팩 구매<small>🪙 100 · 카드 3장</small></button>
+        <button class="bigbtn" id="openPack5Btn">5개 팩 구매<small>🪙 450 · 카드 15장 (10% 할인)</small></button>
+      </div>
       <p class="rates" id="pityText"></p>
       <p class="rates">등급 확률 — 일반 45% · 희귀 30% · 영웅 18% · 전설 7%<br>최대 레벨 카드가 중복되면 골드 40으로 바뀝니다.</p>
     </div>
@@ -296,10 +347,11 @@ body.in-battle #nav{display:none}
   </main>
 
   <nav id="nav">
-    <button data-go="homeView" class="on"><span class="ic">🏠</span>홈</button>
-    <button data-go="deckView"><span class="ic">🃏</span>덱</button>
-    <button data-go="packView"><span class="ic">🎴</span>팩</button>
-    <button data-go="colView"><span class="ic">👑</span>컬렉션</button>
+    <button data-go="packView"><span class="ic">🏪</span>상점</button>
+    <button data-go="deckView"><span class="ic">🎀</span>덱</button>
+    <button data-go="homeView" class="on center"><span class="ic">👑</span>경기</button>
+    <button data-go="packView"><span class="ic">🎴</span>카드</button>
+    <button data-go="colView"><span class="ic">📖</span>컬렉션</button>
   </nav>
 </div>
 
@@ -388,7 +440,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: ""
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -414,6 +466,7 @@ function sanitizeSave(d){
   out.sound = d.sound !== false;
   out.welcomeDone = d.welcomeDone === true;
   out.pity = Math.min(9, Math.max(0, Math.floor(d.pity) || 0));
+  out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
 }
@@ -426,7 +479,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems;
     return true;
   } catch (e) { return false; }
 }
@@ -435,7 +488,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -527,7 +580,8 @@ function cardHTML(id, opts){
 }
 function renderTop(){
   $("goldText").textContent = state.gold;
-  $("rankPill").textContent = "👑 " + rankOf(state.points);
+  $("gemText").textContent = state.gems;
+  $("rankPill").textContent = rankOf(state.points);
 }
 function go(view){
   state.view = view;
@@ -543,7 +597,7 @@ function go(view){
 }
 function renderAll(){
   renderTop(); renderHome(); renderDeck(); renderCollection();
-  $("openPackBtn").innerHTML = "팩 열기 · 🪙 " + PACK_COST + (state.gold < PACK_COST ? " (골드 부족)" : "");
+  $("openPackBtn").innerHTML = "팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
 }
 
 /* ---------- 홈 ---------- */
@@ -637,14 +691,14 @@ function renderGifts(){
   if (!state.welcomeDone)
     html += '<button class="giftbtn" id="welcomeBtn">🎁 첫 접속 선물 — 전설 확정 팩<small>지금 열면 전설 카드 1장이 확정으로 나옵니다</small></button>';
   else if (state.lastDaily !== todayStr())
-    html += '<button class="giftbtn" id="dailyBtn">📅 오늘의 보상 받기<small>매일 접속하면 골드 200을 드립니다</small></button>';
+    html += '<button class="giftbtn" id="dailyBtn">📅 오늘의 보상 받기<small>매일 접속하면 골드 200 + 보석 10을 드립니다</small></button>';
   $("giftArea").innerHTML = html;
   var wb = $("welcomeBtn"), db = $("dailyBtn"), gb = $("ghostBtn");
   if (gb) gb.addEventListener("click", startGhostBattle);
   if (wb) wb.addEventListener("click", openWelcomePack);
   if (db) db.addEventListener("click", function(){
-    state.lastDaily = todayStr(); state.gold += 200;
-    sfx("win"); toast("오늘의 보상 🪙 +200"); renderTop(); renderHome(); saveGame();
+    state.lastDaily = todayStr(); state.gold += 200; state.gems += 10;
+    sfx("win"); toast("오늘의 보상 🪙 +200 · 💎 +10"); renderTop(); renderHome(); saveGame();
   });
 }
 function openWelcomePack(){
@@ -802,11 +856,13 @@ function renderPity(){
     ? "🎯 천장 확정! 이번 팩에서 영웅 이상이 확정으로 나옵니다."
     : "🎯 천장까지 " + (9 - state.pity) + "팩 — 10팩 안에 영웅 이상 확정";
 }
-function openPack(){
+function openPack(count){
+  count = count || 1;
+  var cost = count === 5 ? 450 : PACK_COST;
   if (state.packBusy) return;
-  if (state.gold < PACK_COST){ toast("골드가 부족합니다. 대전에서 이겨 골드를 모으세요"); return; }
+  if (state.gold < cost){ toast("골드가 부족합니다. 대전에서 이겨 골드를 모으세요"); return; }
   state.packBusy = true;
-  state.gold -= PACK_COST; renderTop();
+  state.gold -= cost; renderTop();
   var pack = $("packBtn");
   pack.classList.remove("shaking"); void pack.offsetWidth; pack.classList.add("shaking");
   sfx("tap");
@@ -814,7 +870,7 @@ function openPack(){
   setTimeout(function(){
     var results = [];
     var pityHit = state.pity >= 9;
-    for (var i=0;i<3;i++){
+    for (var i=0;i<3*count;i++){
       var id = (i === 0 && pityHit) ? drawEpicPlus() : drawCard(), lv = levelOf(id), badge;
       if (!lv){ state.owned[id] = 1; badge = "NEW!"; }
       else if (lv < MAX_LEVEL){ state.owned[id] = lv + 1; badge = "Lv." + (lv+1) + " ↑"; }
@@ -1119,6 +1175,7 @@ function endBattle(won){
     goldReward = b.ghost ? 150 : 110 + b.stage * 20;
     pointReward = b.ghost ? 25 : 18 + b.stage * 4;
     state.gold += goldReward;
+    state.gems += 2;
     state.points += pointReward;
     if (!b.ghost && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
     sfx("win");
@@ -1214,14 +1271,16 @@ document.querySelectorAll("[data-go]").forEach(function(b){
 $("startBtn").addEventListener("click", openVersus);
 $("deckBattleBtn").addEventListener("click", openVersus);
 $("autoDeckBtn").addEventListener("click", function(){ autoDeck(); sfx("pack"); toast("가장 강한 6장으로 자동 편성했습니다"); renderAll(); });
-$("openPackBtn").addEventListener("click", openPack);
-$("packBtn").addEventListener("click", openPack);
+$("openPackBtn").addEventListener("click", function(){ openPack(1); });
+$("openPack5Btn").addEventListener("click", function(){ openPack(5); });
+$("packBtn").addEventListener("click", function(){ openPack(1); });
 $("leaveBtn").addEventListener("click", function(){
   if (state.battle && !state.battle.over && state.battle.busy) return;
   state.battle = null; go("homeView");
 });
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
 $("shareBtn").addEventListener("click", shareDeck);
+document.querySelector(".hero").style.backgroundImage = "url(" + CARD_IMGS[0] + ")";
 $("soundBtn").textContent = state.sound ? "🔊" : "🔇";
 $("resetBtn").addEventListener("click", function(){
   if (!confirm("저장된 진행 상황을 모두 지우고 처음부터 시작할까요?")) return;
