@@ -256,7 +256,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .tieritem .rw{font-size:12.5px;font-weight:800;text-align:right;line-height:1.5}
 .tierbar{height:10px;background:#ffffff33;border-radius:99px;overflow:hidden;margin-top:7px}
 .tierbar i{display:block;height:100%;background:linear-gradient(90deg,#ffd166,#ff8fc7);border-radius:99px}
-.bookrow{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding:8px 16px 2px}
+.bookrow{display:flex;gap:9px;padding:8px 16px 2px;overflow-x:auto;scrollbar-width:none}.bookrow::-webkit-scrollbar{display:none}.bookbtn{flex:none;min-width:92px}
 .bookbtn{border-radius:16px;padding:12px 4px;background:linear-gradient(160deg,#4a2a6e,#2a1a4e);color:#fff;border:2.5px solid #8a6ec9;font-weight:900;font-size:14px;box-shadow:0 8px 18px #4a2a6e44}
 .bookbtn small{display:block;font-size:11px;color:#ffd166;margin-top:3px;font-weight:700}
 .bookbtn.sel{border-color:#ffd166;box-shadow:0 0 0 2px #ffd166,0 10px 22px #ffb70355}
@@ -466,8 +466,59 @@ var CARDS = [
   {id:32, name:"아이린", title:"얼음 조각가", rarity:"common", power:9, ability:"blast"},
   {id:33, name:"휴고", title:"대장장이", rarity:"common", power:10, ability:"strike"},
   {id:34, name:"소피아", title:"도서관 사서", rarity:"common", power:8, ability:"buff"},
-  {id:35, name:"오리온", title:"별점술사", rarity:"common", power:9, ability:"random"}
+  {id:35, name:"오리온", title:"별점술사", rarity:"common", power:9, ability:"random"},
+  {id:36, name:"릴리스", title:"뱀파이어 여왕", rarity:"legend", power:19, ability:"drain", img:36},
+  {id:37, name:"엘로완", title:"엘프 왕자", rarity:"epic", power:15, ability:"pierce", img:37},
+  {id:38, name:"아리엘라", title:"인어 공주", rarity:"epic", power:14, ability:"heal", img:38},
+  {id:39, name:"잭스", title:"해적 선장", rarity:"rare", power:13, ability:"strike", img:39},
+  {id:40, name:"가브리엘라", title:"천사 수호자", rarity:"legend", power:18, ability:"shield", img:40},
+  {id:41, name:"아스모데", title:"마왕", rarity:"legend", power:20, ability:"blast", img:41},
+  {id:42, name:"유메", title:"여우 무녀", rarity:"rare", power:12, ability:"random", img:42},
+  {id:43, name:"프로스트", title:"얼음 왕자", rarity:"epic", power:15, ability:"blast", img:43},
+  {id:44, name:"피닉시아", title:"불사조 무희", rarity:"epic", power:15, ability:"blast", img:44},
+  {id:45, name:"브륀힐드", title:"발키리", rarity:"legend", power:18, ability:"strike", img:45},
+  {id:46, name:"다케루", title:"사무라이 영주", rarity:"epic", power:15, ability:"pierce", img:46},
+  {id:47, name:"자스민", title:"사막 공주", rarity:"rare", power:12, ability:"buff", img:47},
+  {id:48, name:"블라드", title:"뱀파이어 귀족", rarity:"epic", power:14, ability:"drain", img:48},
+  {id:49, name:"실비아", title:"숲의 드루이드", rarity:"rare", power:11, ability:"heal", img:49},
+  {id:50, name:"아르투르", title:"성기사", rarity:"epic", power:14, ability:"shield", img:50},
+  {id:51, name:"네온", title:"사이버 아이돌", rarity:"rare", power:12, ability:"buff", img:51},
+  {id:52, name:"켄지", title:"낭인 검객", rarity:"rare", power:13, ability:"pierce", img:52},
+  {id:53, name:"엘사리아", title:"눈의 여왕", rarity:"legend", power:19, ability:"blast", img:53},
+  {id:54, name:"앤", title:"해적 여왕", rarity:"epic", power:14, ability:"drain", img:54},
+  {id:55, name:"멀린", title:"대마법사", rarity:"legend", power:18, ability:"random", img:55},
+  {id:56, name:"루루", title:"토끼 마술사", rarity:"common", power:9, ability:"random", img:56},
+  {id:57, name:"롤랑", title:"기사단장", rarity:"rare", power:13, ability:"shield", img:57},
+  {id:58, name:"플로렌스", title:"꽃의 요정", rarity:"common", power:8, ability:"heal", img:58},
+  {id:59, name:"드레이크", title:"용기사", rarity:"epic", power:15, ability:"strike", img:59},
+  {id:60, name:"미미", title:"메이드 카페", rarity:"common", power:8, ability:"buff", img:60},
+  {id:61, name:"세바스찬", title:"집사", rarity:"common", power:9, ability:"shield", img:61},
+  {id:62, name:"레이나", title:"레이싱 퀸", rarity:"common", power:9, ability:"strike", img:62},
+  {id:63, name:"연화", title:"한복 공주", rarity:"rare", power:12, ability:"heal", img:63},
+  {id:64, name:"이준", title:"한복 왕자", rarity:"rare", power:12, ability:"buff", img:64},
+  {id:65, name:"서연", title:"오피스 레이디", rarity:"common", power:8, ability:"buff", img:65},
+  {id:66, name:"도윤", title:"CEO", rarity:"common", power:9, ability:"strike", img:66},
+  {id:67, name:"하린", title:"간호사", rarity:"common", power:8, ability:"heal", img:67},
+  {id:68, name:"민준", title:"의사", rarity:"common", power:9, ability:"heal", img:68},
+  {id:69, name:"지아", title:"경찰관", rarity:"common", power:9, ability:"shield", img:69},
+  {id:70, name:"태양", title:"소방관", rarity:"common", power:10, ability:"blast", img:70},
+  {id:71, name:"소율", title:"신부", rarity:"rare", power:11, ability:"buff", img:71}
 ];
+/* 시즌 변형 확장: 베이스 72종 x 시즌 6종 = 총 504종 수집 카드 */
+var SEASON_THEMES = [
+  { name:"벚꽃", hue:35 }, { name:"한여름", hue:85 }, { name:"할로윈", hue:150 },
+  { name:"크리스마스", hue:210 }, { name:"새해", hue:270 }, { name:"황금", hue:325 }
+];
+(function(){
+  var base = CARDS.slice();
+  base.forEach(function(c){ if (c.img == null) c.img = c.id; });
+  SEASON_THEMES.forEach(function(th, ti){
+    base.forEach(function(c){
+      CARDS.push({ id: CARDS.length, name: c.name + " · " + th.name, title: th.name + " 시즌 · " + c.title,
+        rarity: c.rarity, power: c.power + (ti % 3), ability: c.ability, img: c.img, hue: th.hue });
+    });
+  });
+})();
 var STAGES = [
   {name:"장미 정원", scale:.50}, {name:"백합 회랑", scale:.60}, {name:"달빛 테라스", scale:.70},
   {name:"수정 온실", scale:.78}, {name:"황혼의 다리", scale:.88}, {name:"흑요석 홀", scale:.98},
@@ -515,7 +566,7 @@ function sanitizeSave(d){
   out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
   out.tier = Math.max(1, Math.floor(d.tier) || 1);
   out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
-  out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 20; }) : [];
+  out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 100; }) : [];
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
 }
@@ -617,7 +668,7 @@ function cardHTML(id, opts){
   return '<button type="button" class="card r-'+c.rarity+(locked?" locked":"")+(opts.sel?" sel":"")+(opts.inDeck?" indeck":"")+'"'
     + (opts.inDeck ? ' data-slot="'+opts.inDeck+'번"' : "")
     + (opts.attrs || "") + ' aria-label="'+c.name+'">'
-    + '<img src="'+CARD_IMGS[id]+'" alt="'+c.name+' 일러스트" loading="lazy">'
+    + '<img src="'+CARD_IMGS[c.img != null ? c.img : id]+'" alt="'+c.name+' 일러스트" loading="lazy"' + (c.hue ? ' style="filter:hue-rotate(' + c.hue + 'deg) saturate(1.15)"' : '') + '>'
     + '<span class="shade"></span>'
     + (lv ? '<span class="stars">'+stars(lv)+'</span>' : "")
     + '<span class="power">'+pw+'</span>'
@@ -881,7 +932,7 @@ function renderHome(){
   var total = team.reduce(function(s,t){ return s+t.power; },0);
   var lead = team[0];
   $("enemyInfo").innerHTML =
-    '<img src="'+CARD_IMGS[lead.id]+'" alt="상대 대표 카드">'
+    '<img src="'+CARD_IMGS[cardOf(lead.id).img != null ? cardOf(lead.id).img : lead.id]+'" alt="상대 대표 카드">'
     + '<div class="grow"><b>스테이지 '+state.stage+' · '+STAGES[state.stage-1].name+'</b>'
     + '<p>상대 대표: '+cardOf(lead.id).name+' (파워 '+lead.power+') · 상대 총 전투력 '+total+'</p>'
     + '<p>승리 보상 🪙 '+(110 + state.stage*20)+' · 랭크 점수 +'+(18 + state.stage*4)+'</p></div>';
@@ -899,7 +950,7 @@ function renderDeck(){
       slots += '<button class="slot" data-slot-empty="'+i+'">빈 슬롯<span class="snum">'+(i<3?"출전":"대기")+' '+(i+1)+'</span></button>';
     } else {
       slots += '<button class="slot'+(i<3?" field":"")+'" data-slot-remove="'+i+'" aria-label="'+cardOf(id).name+' 빼기">'
-        + '<img src="'+CARD_IMGS[id]+'" alt="">'
+        + '<img src="'+CARD_IMGS[cardOf(id).img != null ? cardOf(id).img : id]+'" alt="">'
         + '<span class="snum">'+(i<3?"출전":"대기")+' '+(i+1)+' · ⚔'+powerOf(id)+'</span></button>';
     }
   }
@@ -1115,7 +1166,7 @@ function benchHTML(side){
   var html = "<span>대기</span>";
   b.bench.forEach(function(u){
     if (!u) html += '<span class="benchdot empty"></span>';
-    else html += '<span class="benchdot'+(u.alive?"":" dead")+'"><img src="'+CARD_IMGS[u.id]+'" alt=""></span>';
+    else html += '<span class="benchdot'+(u.alive?"":" dead")+'"><img src="'+CARD_IMGS[cardOf(u.id).img != null ? cardOf(u.id).img : u.id]+'" alt=""></span>';
   });
   return html;
 }
