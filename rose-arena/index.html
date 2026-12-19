@@ -268,6 +268,13 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .wheelpin{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:30px;color:#ff5d8f;z-index:3;text-shadow:0 2px 6px #0003}
 .wheelcenter{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:92px;height:92px;border-radius:50%;background:linear-gradient(180deg,#ff8fc7,#ff5d8f);color:#fff;font-weight:900;font-size:19px;border:5px solid #fff;box-shadow:0 10px 24px #ff5d8f66;z-index:2}
 .wheellabel{position:absolute;top:50%;left:50%;font-weight:900;font-size:15px;text-shadow:0 1px 0 #fff8;color:#27356e;transform-origin:0 0;white-space:nowrap}
+.champitem{display:flex;align-items:center;gap:12px;margin:10px 16px;padding:12px 14px;background:#ffffffdd;border:2px solid #e3c8f2;border-radius:20px;box-shadow:0 6px 16px #b48ad433}
+.champitem.locked{opacity:.5}
+.champitem img{width:52px;height:70px;object-fit:cover;border-radius:10px}
+.champitem .grow{flex:1;min-width:0}
+.champitem b{font-size:15.5px;color:#27356e}
+.champitem p{margin:2px 0 0;color:#7a7fb0;font-size:12.5px;line-height:1.45}
+.storycard{margin:10px 16px;padding:16px;background:linear-gradient(160deg,#fff7e6,#ffe9f3);border:2px solid #ffd166;border-radius:20px;color:#5b3a1e;font-size:14.5px;line-height:1.65}
 </style>
 </head>
 <body>
@@ -291,6 +298,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       </div>
     </div>
     <div id="giftArea"></div>
+    <div id="champArea"></div>
     <div id="tierArea"></div>
     <div id="luckyArea"></div>
     <div class="section">
@@ -340,6 +348,15 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
     <div class="wheelwrap"><div class="wheelpin">▼</div><div class="wheel" id="wheel"></div><button class="wheelcenter" id="spinBtn">뽑기</button></div>
     <p class="center" id="luckyMsg" style="font-weight:800;color:#27356e;min-height:24px"></p>
     <button class="bigbtn" id="spinBtn2">행운 뽑기<small id="spinSub"></small></button>
+  </main>
+
+  <!-- 챔피언 스테이지 -->
+  <main class="view" id="champView">
+    <div class="section">
+      <h2>👑 챔피언 스테이지</h2>
+      <p class="sub">BOOK 1 중세 · 세력 챔피언을 차례로 꺾고 시대의 이야기를 완성하세요.</p>
+    </div>
+    <div id="champList"></div>
   </main>
 
   <!-- 덱 -->
@@ -577,7 +594,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {2:1,3:1,5:1,6:1,7:1,8:1,12:1,15:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: [], lastLucky: ""
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: [], lastLucky: "", champ: 0
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -606,6 +623,7 @@ function sanitizeSave(d){
   out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
   out.tier = Math.max(1, Math.floor(d.tier) || 1);
   out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
+  out.champ = Math.min(12, Math.max(0, Math.floor(d.champ) || 0));
   out.lastLucky = typeof d.lastLucky === "string" ? d.lastLucky : "";
   out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 100; }) : [];
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
@@ -620,7 +638,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks; state.lastLucky = d.lastLucky;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks; state.lastLucky = d.lastLucky; state.champ = d.champ;
     if (d.v !== SAVE_VERSION){ state.owned = {2:1,3:1,5:1,6:1,7:1,8:1,12:1,15:1}; state.deck = []; state.claimedBooks = []; state.welcomeDone = false; }
     return true;
   } catch (e) { return false; }
@@ -630,7 +648,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks, lastLucky: state.lastLucky, v: SAVE_VERSION };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks, lastLucky: state.lastLucky, champ: state.champ, v: SAVE_VERSION };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -727,7 +745,7 @@ function renderTop(){
 }
 function go(view){
   state.view = view;
-  ["homeView","deckView","packView","colView","battleView","shopView","tierView","luckyView"].forEach(function(v){
+  ["homeView","deckView","packView","colView","battleView","shopView","tierView","luckyView","champView"].forEach(function(v){
     $(v).classList.toggle("on", v === view);
   });
   document.body.classList.toggle("in-battle", view === "battleView");
@@ -885,8 +903,75 @@ function spinLucky(){
     sfx("win"); renderTop(); renderLucky(); saveGame();
   }, 4400);
 }
+/* ---------- 챔피언 스테이지 (BOOK 1 중세 스토리) ---------- */
+var FACTION_STORY = [
+  ["장미 왕국","대륙의 중심, 장미 여왕이 다스리는 왕국. 소환사의 여정은 이곳에서 시작된다.","여왕은 아레나의 자격을 시험하겠다며 왕실 챔피언을 내보낸다."],
+  ["흑룡 제국","북쪽의 거대한 제국. 흑룡 황제는 장미 왕좌를 노리며 군세를 모으고 있다.","황제의 챔피언을 꺾어야 제국의 야망을 늦출 수 있다."],
+  ["성광 교단","빛의 신을 모시는 교단. 암흑 시대의 기억을 간직한 유일한 세력이다.","대사제는 소환사가 예언의 인물인지 시험한다."],
+  ["은빛 숲","엘프들의 고향. 인간의 전쟁에 지쳐 숲을 닫아걸었다.","엘프 여왕의 인정을 받아야 숲의 길을 열 수 있다."],
+  ["심해 연방","바다를 지배하는 인어와 해적의 연방. 교역로의 주인이 누구인지 다툰다.","인어 여왕은 바다의 법대로 결투를 제안한다."],
+  ["화염 사막","불꽃과 모래의 땅. 연금술과 화약의 비밀이 잠들어 있다.","사막 여왕은 강자만이 비전을 볼 자격이 있다고 말한다."],
+  ["설원 북방","바이킹과 발키리의 땅. 혹한이 전사를 만든다.","바이킹 여왕은 술잔 대신 결투로 손님을 맞이한다."],
+  ["그림자 길드","정보와 암살을 파는 길드. 대륙의 모든 비밀이 이곳을 거친다.","길드 마스터는 소환사의 목에 걸린 현상금을 거론한다."],
+  ["수정 탑","마법사들의 탑. 암흑 시대의 봉인을 연구하고 있다.","대마법사는 봉인이 약해지고 있다고 경고한다."],
+  ["백합 기사단","명예를 목숨보다 중히 여기는 기사단. 약자를 지키는 검이다.","기사단장은 소환사의 검에 정의가 있는지 묻는다."],
+  ["뱀파이어 영지","밤의 귀족들이 다스리는 영지. 오래된 피의 계약이 남아 있다.","뱀파이어 여왕은 계약의 후계자를 시험한다."],
+  ["떠돌이 용병단","어느 세력에도 속하지 않은 자유로운 검들. 돈보다 의리를 따른다.","용병 대장은 마지막 시험으로 전력을 다해 덤빈다."]
+];
+function champDeck(idx){
+  var cards = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; });
+  var scale = 0.55 + idx * 0.07;
+  return { scale: scale, team: cards.slice(0,6).map(function(c){ return { id:c.id, level:1+Math.floor(idx/4), power:powerOf(c.id,1+Math.floor(idx/4),scale) }; }) };
+}
+function renderChamp(){
+  var cur = Math.min(state.champ, 11);
+  $("champArea").innerHTML =
+    '<button class="giftbtn" id="champBtn" style="background:linear-gradient(150deg,#b45309,#7c2d12);color:#fff;border-color:#ffd166">'
+    + '👑 챔피언 스테이지 · ' + FACTION_STORY[cur][0] + ' (' + state.champ + '/12)'
+    + '<small style="color:#fde68a">' + (state.champ >= 12 ? "BOOK 1 중세 완주! 다음 북이 곧 열립니다" : "세력 챔피언을 꺾고 이야기를 이어가세요") + '</small></button>';
+  $("champBtn").addEventListener("click", function(){ go("champView"); });
+  $("champList").innerHTML = FACTION_STORY.map(function(f, idx){
+    var cleared = idx < state.champ, open = idx <= state.champ;
+    var champ = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
+    var info = champDeck(idx);
+    var total = info.team.reduce(function(sum,t){ return sum + t.power; }, 0);
+    return '<div class="champitem' + (open ? "" : " locked") + '"><img src="' + CARD_IMGS[champ.img] + '" alt="">'
+      + '<div class="grow"><b>' + (cleared ? "👑 " : "") + f[0] + '</b><p>' + f[1] + '</p>'
+      + '<p>챔피언 ' + champ.name + ' · 상대 전투력 ' + total + ' vs 내 덱 ' + deckPower() + '</p></div>'
+      + '<button class="buy" data-champ="' + idx + '"' + (open ? "" : " disabled") + ' style="flex:none;padding:11px 14px;border-radius:999px;background:linear-gradient(180deg,#f59e0b,#b45309);color:#fff;font-weight:900;border:none">'
+      + (cleared ? "재도전" : open ? "도전" : "잠김") + '</button></div>';
+  }).join("");
+  document.querySelectorAll("[data-champ]").forEach(function(b){
+    b.addEventListener("click", function(){ showChampStory(Number(b.getAttribute("data-champ"))); });
+  });
+}
+function showChampStory(idx){
+  var f = FACTION_STORY[idx];
+  var champ = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
+  $("resultSheet").innerHTML = '<h3>👑 ' + f[0] + '</h3>'
+    + '<div class="storycard">' + f[1] + '<br><br>' + f[2] + '</div>'
+    + '<div class="detailcard">' + cardHTML(champ.id) + '</div>'
+    + '<div class="rowbtns"><button class="btn gold" id="champStartBtn">챔피언과 대전</button><button class="btn" id="champCloseBtn">닫기</button></div>';
+  $("resultOverlay").classList.add("on");
+  $("champCloseBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); });
+  $("champStartBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); startChampBattle(idx); });
+}
+function startChampBattle(idx){
+  if (state.deck.length < 6){ toast("덱 6장을 먼저 편성하세요"); go("deckView"); return; }
+  var info = champDeck(idx);
+  state.battle = {
+    stage: state.stage, champ: idx, turn: "player", sel: -1, busy: false, over: false,
+    player: { field: state.deck.slice(0,3).map(function(id){ return makeUnit(id, levelOf(id), 1); }),
+              bench: state.deck.slice(3,6).map(function(id){ return makeUnit(id, levelOf(id), 1); }) },
+    enemy:  { field: info.team.slice(0,3).map(function(t){ return makeUnit(t.id, t.level, info.scale); }),
+              bench: info.team.slice(3,6).map(function(t){ return makeUnit(t.id, t.level, info.scale); }) }
+  };
+  go("battleView");
+  setLog("👑 " + FACTION_STORY[idx][0] + " 챔피언전 — 상대 6장을 모두 쓰러뜨리세요!");
+  renderBattle(); sfx("tap");
+}
 function renderAll(){
-  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier(); renderLucky();
+  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier(); renderLucky(); renderChamp();
   $("openPackBtn").innerHTML = "팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
 }
 
@@ -1298,7 +1383,7 @@ function unitHTML(side, u, idx){
 }
 function renderBattle(){
   var b = state.battle; if (!b) return;
-  $("battleTitle").textContent = b.tier ? "🏆 티어 챌린지 " + b.tier : b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
+  $("battleTitle").textContent = b.champ != null ? "👑 " + FACTION_STORY[b.champ][0] + " 챔피언전" : b.tier ? "🏆 티어 챌린지 " + b.tier : b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
   $("enemyLabel").textContent = (b.ghost ? "친구의 고스트 덱" : "상대 영웅") + " (" + sideAliveCount("enemy") + "장 남음)";
   $("enemyBench").innerHTML = benchHTML("enemy");
   $("playerBench").innerHTML = benchHTML("player");
@@ -1513,6 +1598,14 @@ function endBattle(won){
     state.gems += 2;
     state.points += pointReward;
     if (!b.ghost && !b.tier && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
+    if (b.champ != null && b.champ >= state.champ){
+      state.champ = Math.min(12, b.champ + 1);
+      var factionCards = CARDS.slice(b.champ*9, b.champ*9+9);
+      var rewardCard = factionCards[Math.floor(Math.random()*9)].id;
+      grantCard(rewardCard);
+      state.gold += 200; state.gems += 10;
+      b.champClear = { faction: FACTION_STORY[b.champ][0], card: rewardCard };
+    }
     if (b.tier){
       state.tierWins += 1;
       if (state.tierWins >= 5){
@@ -1530,11 +1623,11 @@ function endBattle(won){
     sfx("lose");
   }
   renderTop(); renderHome();
-  var hasNext = won && !b.ghost && !b.tier && b.stage < STAGES.length;
+  var hasNext = won && !b.ghost && !b.tier && b.champ == null && b.stage < STAGES.length;
   $("resultSheet").innerHTML =
     '<h3>' + (won ? "🏆 승리!" : "🌹 패배…") + '</h3>'
     + '<p class="center">' + (won
-        ? (b.tierClear ? "🏆 티어 " + b.clearedTier + " 완료! 보상 🪙 " + b.tierClear.gold + " · 💎 " + b.tierClear.gems + " · 카드 1장을 받았습니다."
+        ? (b.champClear ? "👑 " + b.champClear.faction + " 챔피언 격파! 보상 🪙 200 · 💎 10 · " + cardOf(b.champClear.card).name + " 카드 획득. 이야기가 이어집니다." : b.tierClear ? "🏆 티어 " + b.clearedTier + " 완료! 보상 🪙 " + b.tierClear.gold + " · 💎 " + b.tierClear.gems + " · 카드 1장을 받았습니다."
           : b.tier ? "티어 챌린지 " + state.tier + " 진행 " + state.tierWins + "/5승"
           : b.ghost ? "친구의 고스트 덱을 꺾었습니다! 링크를 보내 복수전을 신청해 보세요." : "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!") + "<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
         : "상대 영웅들이 아직 남아 있습니다.<br>덱을 강화하거나 카드 팩을 열어 다시 도전하세요.")
@@ -1547,7 +1640,7 @@ function endBattle(won){
   setTimeout(function(){ $("resultOverlay").classList.add("on"); }, 450);
   $("retryBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
-    if (b.tier) startTierBattle(); else if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
+    if (b.champ != null) startChampBattle(b.champ); else if (b.tier) startTierBattle(); else if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
   });
   $("resultHomeBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
