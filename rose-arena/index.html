@@ -335,7 +335,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
   <main class="view" id="luckyView">
     <div class="section">
       <h2>🍀 행운 뽑기</h2>
-      <p class="sub">매일 1회 무료, 추가 뽑기는 보석 15개입니다.</p>
+      <p class="sub">매일 1회 무료, 추가 뽑기는 보석 15개입니다. 확률: 골드150 25% · 보석5 20% · 골드300 18% · 카드 12% · 보석15 10% · 골드600 7% · 보석30 5% · 영웅 카드 3%</p>
     </div>
     <div class="wheelwrap"><div class="wheelpin">▼</div><div class="wheel" id="wheel"></div><button class="wheelcenter" id="spinBtn">뽑기</button></div>
     <p class="center" id="luckyMsg" style="font-weight:800;color:#27356e;min-height:24px"></p>
@@ -937,10 +937,10 @@ function startTierBattle(){
 }
 /* ---------- 행운 뽑기 ---------- */
 var LUCKY_PRIZES = [
-  { label:"🪙 300", color:"#ffe29a" }, { label:"💎 15", color:"#bde0fe" },
-  { label:"🎴 카드", color:"#ffc8dd" }, { label:"🪙 600", color:"#caffbf" },
-  { label:"💎 30", color:"#a0c4ff" }, { label:"🎴 영웅", color:"#ffadad" },
-  { label:"🪙 150", color:"#fdffb6" }, { label:"💎 5", color:"#e2c6ff" }
+  { label:"🪙 150", color:"#fdffb6", weight:25 }, { label:"💎 5", color:"#e2c6ff", weight:20 },
+  { label:"🪙 300", color:"#ffe29a", weight:18 }, { label:"🎴 카드", color:"#ffc8dd", weight:12 },
+  { label:"💎 15", color:"#bde0fe", weight:10 }, { label:"🪙 600", color:"#caffbf", weight:7 },
+  { label:"💎 30", color:"#a0c4ff", weight:5 }, { label:"🎴 영웅", color:"#ffadad", weight:3 }
 ];
 var wheelAngle = 0, spinning = false;
 function renderLucky(){
@@ -969,7 +969,8 @@ function spinLucky(){
     state.gems -= 15;
   } else state.lastLucky = todayStr();
   spinning = true; sfx("tap");
-  var idx = Math.floor(Math.random() * LUCKY_PRIZES.length);
+  var roll = Math.random() * 100, idx = 0;
+  for (var wi = 0; wi < LUCKY_PRIZES.length; wi++){ roll -= LUCKY_PRIZES[wi].weight; if (roll < 0){ idx = wi; break; } idx = wi; }
   var seg = 360 / LUCKY_PRIZES.length;
   var target = 360 * 6 + (360 - idx * seg);
   wheelAngle += target - (wheelAngle % 360);
@@ -979,14 +980,14 @@ function spinLucky(){
   setTimeout(function(){
     spinning = false;
     var msg = "";
-    if (idx === 0){ state.gold += 300; msg = "🪙 골드 300 획득!"; }
-    else if (idx === 1){ state.gems += 15; msg = "💎 보석 15 획득!"; }
-    else if (idx === 2){ var c1 = drawCard(); grantCard(c1); msg = "🎴 " + cardOf(c1).name + " 카드 획득!"; }
-    else if (idx === 3){ state.gold += 600; msg = "🪙 골드 600 획득!"; }
-    else if (idx === 4){ state.gems += 30; msg = "💎 보석 30 획득!"; }
-    else if (idx === 5){ var c2 = drawEpicPlus(); grantCard(c2); msg = "🎴 영웅 이상 " + cardOf(c2).name + " 획득!"; }
-    else if (idx === 6){ state.gold += 150; msg = "🪙 골드 150 획득!"; }
-    else { state.gems += 5; msg = "💎 보석 5 획득!"; }
+    if (idx === 0){ state.gold += 150; msg = "🪙 골드 150 획득!"; }
+    else if (idx === 1){ state.gems += 5; msg = "💎 보석 5 획득!"; }
+    else if (idx === 2){ state.gold += 300; msg = "🪙 골드 300 획득!"; }
+    else if (idx === 3){ var c1 = drawCard(); grantCard(c1); msg = "🎴 " + cardOf(c1).name + " 카드 획득!"; }
+    else if (idx === 4){ state.gems += 15; msg = "💎 보석 15 획득!"; }
+    else if (idx === 5){ state.gold += 600; msg = "🪙 골드 600 획득!"; }
+    else if (idx === 6){ state.gems += 30; msg = "💎 보석 30 획득!"; }
+    else { var c2 = drawEpicPlus(); grantCard(c2); msg = "🎴 영웅 이상 " + cardOf(c2).name + " 획득!"; }
     $("luckyMsg").textContent = msg;
     sfx("win"); renderTop(); renderLucky(); saveGame();
   }, 4400);
