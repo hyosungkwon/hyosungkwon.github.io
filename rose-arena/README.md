@@ -12,7 +12,7 @@
 
 ## 구조
 - `index.html` — 게임 본체 (UI·로직)
-- `assets/cards.js` — 카드 일러스트 12종 (data URI)
+- `assets/cards.js` — 카드 일러스트 36종 (실사풍 AI, 남녀 캐릭터, 등급별 연출) (data URI)
 - `docs/PLAN.md` — 방향성·바이럴·출시 계획
 - `HANDOFF.md` — 협업 인수인계 (현재 상태·다음 작업)
 

@@ -83,6 +83,10 @@ body.in-battle #nav{display:none}
 .card.r-rare{border-color:var(--rare);box-shadow:0 0 12px #5db9ff55}
 .card.r-epic{border-color:var(--epic);box-shadow:0 0 14px #c77dff66}
 .card.r-legend{border-color:var(--legend);box-shadow:0 0 18px #ffb70388}
+.card.r-epic::before,.card.r-legend::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(115deg,transparent 30%,#ffffff38 48%,transparent 62%);background-size:250% 100%;animation:cardshine 3.2s ease-in-out infinite}
+.card.r-legend::before{background:linear-gradient(115deg,transparent 25%,#ffe29a66 45%,#ff8fc755 55%,transparent 72%);background-size:250% 100%;animation-duration:2.2s}
+.card.r-legend{border-width:3px;box-shadow:0 0 24px #ffb703aa,0 0 44px #ff8fc766}
+@keyframes cardshine{0%{background-position:120% 0}55%,100%{background-position:-60% 0}}
 .card.locked img{filter:grayscale(1) brightness(.35)}
 .card.locked .cname{color:#cbb}
 .card .lockq{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:900;color:#ffffffcc;text-shadow:0 2px 12px #000}
@@ -324,17 +328,41 @@ var ABILITIES = {
 var RARITY = {common:"일반", rare:"희귀", epic:"영웅", legend:"전설"};
 var CARDS = [
   {id:0, name:"로젤리아", title:"붉은 장미 여왕", rarity:"legend", power:18, ability:"strike"},
-  {id:1, name:"세라피나", title:"새벽의 수호자", rarity:"epic", power:14, ability:"shield"},
-  {id:2, name:"플로라", title:"정원의 치유사", rarity:"rare", power:11, ability:"heal"},
-  {id:3, name:"브리타", title:"화약 연금술사", rarity:"common", power:9, ability:"blast"},
-  {id:4, name:"루나리아", title:"달빛 점술가", rarity:"epic", power:15, ability:"random"},
-  {id:5, name:"카르밀라", title:"밤의 사냥꾼", rarity:"rare", power:12, ability:"drain"},
-  {id:6, name:"용린 황후", title:"흑룡의 군주", rarity:"legend", power:19, ability:"blast"},
-  {id:7, name:"아스트라", title:"별을 꿰는 창", rarity:"rare", power:12, ability:"pierce"},
-  {id:8, name:"오로라", title:"여명의 지휘관", rarity:"epic", power:14, ability:"buff"},
-  {id:9, name:"미레유", title:"백합 기사", rarity:"common", power:9, ability:"shield"},
-  {id:10,name:"틸다", title:"운명의 도박사", rarity:"rare", power:11, ability:"random"},
-  {id:11,name:"네레이아", title:"심해의 삼지창", rarity:"epic", power:15, ability:"pierce"}
+  {id:1, name:"카이로스", title:"흑룡 황제", rarity:"legend", power:19, ability:"blast"},
+  {id:2, name:"세라피나", title:"새벽의 수호자", rarity:"epic", power:14, ability:"shield"},
+  {id:3, name:"루나리아", title:"달빛 점술가", rarity:"epic", power:15, ability:"random"},
+  {id:4, name:"다미안", title:"별을 꿰는 창", rarity:"epic", power:15, ability:"pierce"},
+  {id:5, name:"오로라", title:"여명의 지휘관", rarity:"epic", power:14, ability:"buff"},
+  {id:6, name:"네레이아", title:"심해의 삼지창", rarity:"epic", power:15, ability:"pierce"},
+  {id:7, name:"레온", title:"황금 사자 기사", rarity:"epic", power:14, ability:"shield"},
+  {id:8, name:"이그니스", title:"화염 무희", rarity:"epic", power:15, ability:"blast"},
+  {id:9, name:"아스트레아", title:"별빛 여제", rarity:"legend", power:18, ability:"buff"},
+  {id:10, name:"발타자르", title:"심연의 군주", rarity:"legend", power:20, ability:"drain"},
+  {id:11, name:"플로라", title:"정원의 치유사", rarity:"rare", power:11, ability:"heal"},
+  {id:12, name:"카르밀라", title:"밤의 사냥꾼", rarity:"epic", power:14, ability:"drain"},
+  {id:13, name:"틸다", title:"운명의 도박사", rarity:"rare", power:11, ability:"random"},
+  {id:14, name:"로웬", title:"은빛 궁수", rarity:"rare", power:12, ability:"pierce"},
+  {id:15, name:"미라벨", title:"수정 마녀", rarity:"rare", power:12, ability:"blast"},
+  {id:16, name:"세드릭", title:"백합 기사단장", rarity:"rare", power:12, ability:"shield"},
+  {id:17, name:"유키나", title:"설원 무녀", rarity:"rare", power:11, ability:"heal"},
+  {id:18, name:"비비안", title:"진주 해적 여왕", rarity:"rare", power:13, ability:"drain"},
+  {id:19, name:"하르트", title:"화약 연금술사", rarity:"rare", power:11, ability:"blast"},
+  {id:20, name:"셀레네", title:"달의 사제", rarity:"rare", power:12, ability:"buff"},
+  {id:21, name:"카인", title:"그림자 결투가", rarity:"rare", power:13, ability:"pierce"},
+  {id:22, name:"로사리아", title:"벚꽃 검객", rarity:"rare", power:12, ability:"strike"},
+  {id:23, name:"브리타", title:"화약 공방장", rarity:"common", power:9, ability:"blast"},
+  {id:24, name:"미레유", title:"백합 기사", rarity:"common", power:9, ability:"shield"},
+  {id:25, name:"토비아스", title:"견습 마법사", rarity:"common", power:8, ability:"random"},
+  {id:26, name:"엘라라", title:"정원사", rarity:"common", power:8, ability:"heal"},
+  {id:27, name:"가레스", title:"철벽 수비대장", rarity:"common", power:10, ability:"shield"},
+  {id:28, name:"니나", title:"바람의 전령", rarity:"common", power:9, ability:"buff"},
+  {id:29, name:"오스카", title:"떠돌이 검사", rarity:"common", power:10, ability:"strike"},
+  {id:30, name:"루시아", title:"촛불 사제", rarity:"common", power:8, ability:"heal"},
+  {id:31, name:"펠릭스", title:"행운의 도박꾼", rarity:"common", power:9, ability:"random"},
+  {id:32, name:"아이린", title:"얼음 조각가", rarity:"common", power:9, ability:"blast"},
+  {id:33, name:"휴고", title:"대장장이", rarity:"common", power:10, ability:"strike"},
+  {id:34, name:"소피아", title:"도서관 사서", rarity:"common", power:8, ability:"buff"},
+  {id:35, name:"오리온", title:"별점술사", rarity:"common", power:9, ability:"random"}
 ];
 var STAGES = [
   {name:"장미 정원", scale:.72}, {name:"백합 회랑", scale:.85}, {name:"달빛 테라스", scale:.98},
@@ -352,7 +380,7 @@ var PACK_COST = 100, MAX_LEVEL = 5;
 var SAVE_KEY = "rose-arena-save-v1";
 var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
-  owned: {2:1,3:1,4:1,5:1,7:1,8:1,9:1,10:1},
+  owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false
 };
 //SAVE_LOGIC_START
@@ -370,7 +398,7 @@ function sanitizeSave(d){
       if (CARDS[id] && lv >= 1) out.owned[id] = Math.min(MAX_LEVEL, lv);
     });
   }
-  if (!Object.keys(out.owned).length) out.owned = {2:1,3:1,4:1,5:1,7:1,8:1,9:1,10:1};
+  if (!Object.keys(out.owned).length) out.owned = {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1};
   out.deck = [];
   if (Array.isArray(d.deck)) d.deck.forEach(function(id){
     id = Number(id);
@@ -596,8 +624,8 @@ function renderDeck(){
 /* ---------- 컬렉션 / 상세 / 강화 ---------- */
 function renderCollection(){
   var ownedCount = Object.keys(state.owned).length;
-  $("colSub").textContent = "도감 완성도 " + ownedCount + "/12종 (" + Math.round(ownedCount/12*100) + "%) · 카드를 누르면 능력 확인과 강화가 가능합니다.";
-  $("colProgress").style.width = Math.round(ownedCount/12*100) + "%";
+  $("colSub").textContent = "도감 완성도 " + ownedCount + "/" + CARDS.length + "종 (" + Math.round(ownedCount/CARDS.length*100) + "%) · 카드를 누르면 능력 확인과 강화가 가능합니다.";
+  $("colProgress").style.width = Math.round(ownedCount/CARDS.length*100) + "%";
   $("colGrid").innerHTML = CARDS.map(function(c){
     return cardHTML(c.id, { locked: !levelOf(c.id), attrs:' data-col-card="'+c.id+'"' });
   }).join("");
