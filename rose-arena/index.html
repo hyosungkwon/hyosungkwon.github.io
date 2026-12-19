@@ -301,13 +301,8 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
     <div id="champArea"></div>
     <div id="tierArea"></div>
     <div id="luckyArea"></div>
-    <div class="section">
-      <h2>챔피언십 스테이지</h2>
-      <p class="sub">스테이지를 고르고 대전 시작을 누르세요. 이기면 다음 스테이지가 열립니다.</p>
-      <div class="stagegrid" id="stageGrid"></div>
-      <div class="enemyinfo" id="enemyInfo"></div>
-    </div>
-    <button class="bigbtn" id="startBtn">⚔️ 대전 시작<small id="startSub">덱 6장 · 3대3 출전 + 대기 3장</small></button>
+    <div style="display:none"><div id="stageGrid"></div><div id="enemyInfo"></div></div>
+    <button class="bigbtn" id="startBtn">🏆 티어 대전 시작<small id="startSub">실력을 올려 랭크와 보상을 노리세요</small></button>
     <button class="bigbtn" id="shareBtn" style="margin-top:10px;background:linear-gradient(160deg,#3a5a8f,#1d2f52);box-shadow:0 10px 26px #1d2f5266">🔗 내 덱 링크 공유<small>친구가 링크를 열면 내 덱과 고스트 대전을 할 수 있어요</small></button>
     <div class="quickrow">
       <button class="quick" data-go="packView"><span class="ic">🎴</span>카드 팩<small>골드로 새 카드</small></button>
@@ -315,7 +310,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <button class="quick" data-go="colView"><span class="ic">👑</span>컬렉션<small id="colQuickSub">보유 카드</small></button>
     </div>
     <div class="guide">
-      <b>처음이신가요?</b> ① <b>대전 시작</b>을 누르세요. ② 내 카드 한 장을 고르고, 공격할 상대 카드를 누르면 공격합니다.
+      <b>처음이신가요?</b> ① <b>챔피언 스테이지</b>에서 중세 이야기를 깨거나, <b>티어 대전</b>으로 실력을 올리세요. ② 내 카드 한 장을 고르고, 공격할 상대 카드를 누르면 공격합니다.
       상대 6장을 모두 쓰러뜨리면 승리! 골드를 모아 카드 팩을 열고 덱을 강하게 만드세요.
     </div>
   </main>
@@ -1714,7 +1709,7 @@ function openVersus(){
 document.querySelectorAll("[data-go]").forEach(function(b){
   b.addEventListener("click", function(){ sfx("tap"); go(b.getAttribute("data-go")); });
 });
-$("startBtn").addEventListener("click", openVersus);
+$("startBtn").addEventListener("click", startTierBattle);
 $("deckBattleBtn").addEventListener("click", openVersus);
 $("autoDeckBtn").addEventListener("click", function(){ autoDeck(); sfx("pack"); toast("가장 강한 6장으로 자동 편성했습니다"); renderAll(); });
 $("openPackBtn").addEventListener("click", function(){ openPack(1); });
