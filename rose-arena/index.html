@@ -248,6 +248,14 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .shopitem .buy{flex:none;padding:11px 16px;border-radius:999px;background:linear-gradient(180deg,#7be495,#22b573);color:#fff;font-weight:900;font-size:14px;box-shadow:0 6px 16px #22b57355}
 .shopitem .buy:disabled{opacity:.45}
 .shopitem .tag{display:inline-block;background:#ff5d8f;color:#fff;font-size:11px;font-weight:900;border-radius:8px;padding:2px 7px;margin-left:6px;vertical-align:2px}
+.tieritem{display:flex;align-items:center;gap:10px;margin:10px 16px;padding:13px 14px;background:linear-gradient(160deg,#3a5a9e,#22386e);border-radius:20px;color:#fff;box-shadow:0 8px 20px #22386e55}
+.tieritem.locked{opacity:.55}
+.tieritem .grow{flex:1;min-width:0}
+.tieritem b{font-size:15px}
+.tieritem p{margin:2px 0 0;font-size:12px;color:#cfe2ff}
+.tieritem .rw{font-size:12.5px;font-weight:800;text-align:right;line-height:1.5}
+.tierbar{height:10px;background:#ffffff33;border-radius:99px;overflow:hidden;margin-top:7px}
+.tierbar i{display:block;height:100%;background:linear-gradient(90deg,#ffd166,#ff8fc7);border-radius:99px}
 </style>
 </head>
 <body>
@@ -271,6 +279,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       </div>
     </div>
     <div id="giftArea"></div>
+    <div id="tierArea"></div>
     <div class="section">
       <h2>챔피언십 스테이지</h2>
       <p class="sub">스테이지를 고르고 대전 시작을 누르세요. 이기면 다음 스테이지가 열립니다.</p>
@@ -297,6 +306,16 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <p class="sub">보석과 골드를 교환하고, 매일 선물을 받으세요. 현금 결제 없이 전부 게임 재화로만 살 수 있습니다.</p>
     </div>
     <div id="shopList"></div>
+  </main>
+
+  <!-- 티어 챌린지 -->
+  <main class="view" id="tierView">
+    <div class="section">
+      <h2>🏆 티어 챌린지</h2>
+      <p class="sub" id="tierSub">티어마다 5승을 모으면 보상을 받고 다음 티어로 올라갑니다. 패배해도 진행도는 줄지 않아요.</p>
+    </div>
+    <button class="bigbtn" id="tierStartBtn">티어 대전 시작<small id="tierStartSub"></small></button>
+    <div id="tierList"></div>
   </main>
 
   <!-- 덱 -->
@@ -457,7 +476,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: "", gems: 30
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -484,6 +503,8 @@ function sanitizeSave(d){
   out.welcomeDone = d.welcomeDone === true;
   out.pity = Math.min(9, Math.max(0, Math.floor(d.pity) || 0));
   out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
+  out.tier = Math.max(1, Math.floor(d.tier) || 1);
+  out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
 }
@@ -496,7 +517,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins;
     return true;
   } catch (e) { return false; }
 }
@@ -505,7 +526,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -602,7 +623,7 @@ function renderTop(){
 }
 function go(view){
   state.view = view;
-  ["homeView","deckView","packView","colView","battleView","shopView"].forEach(function(v){
+  ["homeView","deckView","packView","colView","battleView","shopView","tierView"].forEach(function(v){
     $(v).classList.toggle("on", v === view);
   });
   document.body.classList.toggle("in-battle", view === "battleView");
@@ -656,8 +677,55 @@ function buyShop(id){
   }
   sfx("tap"); renderTop(); renderShop(); renderHome(); saveGame();
 }
+/* ---------- 티어 챌린지 ---------- */
+function tierReward(tier){ return { gold: 300 + tier * 50, gems: 10 + Math.min(20, tier * 2) }; }
+function tierEnemyTeam(tier){
+  var scale = Math.min(1.45, 0.5 + tier * 0.05);
+  var lv = Math.min(MAX_LEVEL, 1 + Math.floor(tier / 3));
+  var pool = CARDS.slice();
+  var seed = tier * 104729 + 7;
+  function rnd(){ seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+  pool.sort(function(a,b){ return (b.power + rnd() * 14) - (a.power + rnd() * 14); });
+  return { scale: scale, team: pool.slice(0,6).map(function(c){
+    return { id:c.id, level:lv, power:powerOf(c.id, lv, scale) };
+  }) };
+}
+function renderTier(){
+  var rw = tierReward(state.tier);
+  $("tierArea").innerHTML =
+    '<button class="giftbtn" id="tierBtn" style="background:linear-gradient(150deg,#3a5a9e,#22386e);color:#fff;border-color:#ffd166">'
+    + '🏆 티어 챌린지 ' + state.tier + ' · ' + state.tierWins + '/5승'
+    + '<small style="color:#cfe2ff">5승 달성 보상 🪙 ' + rw.gold + ' · 💎 ' + rw.gems + ' · 카드 1장 — 눌러서 도전</small></button>';
+  $("tierBtn").addEventListener("click", function(){ go("tierView"); });
+  var info = tierEnemyTeam(state.tier);
+  var total = info.team.reduce(function(sum,t){ return sum + t.power; }, 0);
+  $("tierStartSub").textContent = "티어 " + state.tier + " · " + state.tierWins + "/5승 · 상대 전투력 " + total + " vs 내 덱 " + deckPower();
+  var html = "";
+  for (var t = state.tier; t < state.tier + 6; t++){
+    var r = tierReward(t), cur = t === state.tier;
+    html += '<div class="tieritem' + (cur ? "" : " locked") + '"><div class="grow"><b>티어 챌린지 ' + t + '</b>'
+      + '<p>' + (cur ? "매치 " + state.tierWins + "/5 · 승리 시 진행" : "이전 티어 완료 후 열림") + '</p>'
+      + (cur ? '<div class="tierbar"><i style="width:' + (state.tierWins * 20) + '%"></i></div>' : '')
+      + '</div><div class="rw">🪙 ' + r.gold + '<br>💎 ' + r.gems + '<br>🎴 카드 1장</div></div>';
+  }
+  $("tierList").innerHTML = html;
+}
+function startTierBattle(){
+  if (state.deck.length < 6){ toast("덱 6장을 먼저 편성하세요"); go("deckView"); return; }
+  var info = tierEnemyTeam(state.tier);
+  state.battle = {
+    stage: state.stage, tier: state.tier, turn: "player", sel: -1, busy: false, over: false,
+    player: { field: state.deck.slice(0,3).map(function(id){ return makeUnit(id, levelOf(id), 1); }),
+              bench: state.deck.slice(3,6).map(function(id){ return makeUnit(id, levelOf(id), 1); }) },
+    enemy:  { field: info.team.slice(0,3).map(function(t){ return makeUnit(t.id, t.level, info.scale); }),
+              bench: info.team.slice(3,6).map(function(t){ return makeUnit(t.id, t.level, info.scale); }) }
+  };
+  go("battleView");
+  setLog("🏆 티어 챌린지 " + state.tier + " — " + state.tierWins + "/5승, 상대 6장을 모두 쓰러뜨리세요!");
+  renderBattle(); sfx("tap");
+}
 function renderAll(){
-  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop();
+  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier();
   $("openPackBtn").innerHTML = "팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
 }
 
@@ -1024,7 +1092,7 @@ function unitHTML(side, u, idx){
 }
 function renderBattle(){
   var b = state.battle; if (!b) return;
-  $("battleTitle").textContent = b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
+  $("battleTitle").textContent = b.tier ? "🏆 티어 챌린지 " + b.tier : b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
   $("enemyLabel").textContent = (b.ghost ? "친구의 고스트 덱" : "상대 영웅") + " (" + sideAliveCount("enemy") + "장 남음)";
   $("enemyBench").innerHTML = benchHTML("enemy");
   $("playerBench").innerHTML = benchHTML("player");
@@ -1238,7 +1306,17 @@ function endBattle(won){
     state.gold += goldReward;
     state.gems += 2;
     state.points += pointReward;
-    if (!b.ghost && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
+    if (!b.ghost && !b.tier && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
+    if (b.tier){
+      state.tierWins += 1;
+      if (state.tierWins >= 5){
+        var trw = tierReward(state.tier);
+        state.gold += trw.gold; state.gems += trw.gems;
+        grantCard(drawCard());
+        b.tierClear = trw; b.clearedTier = state.tier;
+        state.tier += 1; state.tierWins = 0;
+      }
+    }
     sfx("win");
   } else {
     goldReward = 45;
@@ -1246,11 +1324,13 @@ function endBattle(won){
     sfx("lose");
   }
   renderTop(); renderHome();
-  var hasNext = won && !b.ghost && b.stage < STAGES.length;
+  var hasNext = won && !b.ghost && !b.tier && b.stage < STAGES.length;
   $("resultSheet").innerHTML =
     '<h3>' + (won ? "🏆 승리!" : "🌹 패배…") + '</h3>'
     + '<p class="center">' + (won
-        ? (b.ghost ? "친구의 고스트 덱을 꺾었습니다! 링크를 보내 복수전을 신청해 보세요." : "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!") + "<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
+        ? (b.tierClear ? "🏆 티어 " + b.clearedTier + " 완료! 보상 🪙 " + b.tierClear.gold + " · 💎 " + b.tierClear.gems + " · 카드 1장을 받았습니다."
+          : b.tier ? "티어 챌린지 " + state.tier + " 진행 " + state.tierWins + "/5승"
+          : b.ghost ? "친구의 고스트 덱을 꺾었습니다! 링크를 보내 복수전을 신청해 보세요." : "스테이지 " + b.stage + " " + STAGES[b.stage-1].name + "을(를) 정복했습니다!") + "<br>랭크 점수 +" + pointReward + " · 현재 " + rankOf(state.points)
         : "상대 영웅들이 아직 남아 있습니다.<br>덱을 강화하거나 카드 팩을 열어 다시 도전하세요.")
     + '<br><b style="color:var(--gold);font-size:17px">🪙 +' + goldReward + ' 골드</b></p>'
     + '<div class="rowbtns" style="flex-direction:column">'
@@ -1261,7 +1341,7 @@ function endBattle(won){
   setTimeout(function(){ $("resultOverlay").classList.add("on"); }, 450);
   $("retryBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
-    if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
+    if (b.tier) startTierBattle(); else if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
   });
   $("resultHomeBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
@@ -1341,6 +1421,7 @@ $("leaveBtn").addEventListener("click", function(){
 });
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
 $("shareBtn").addEventListener("click", shareDeck);
+$("tierStartBtn").addEventListener("click", startTierBattle);
 document.querySelector(".hero").style.backgroundImage = "url(" + CARD_IMGS[0] + ")";
 $("soundBtn").textContent = state.sound ? "🔊" : "🔇";
 $("resetBtn").addEventListener("click", function(){
