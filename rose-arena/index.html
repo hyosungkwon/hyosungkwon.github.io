@@ -263,6 +263,11 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 .bookhead{display:flex;align-items:center;gap:10px;padding:10px 16px 0}
 .bookhead .grow{flex:1;text-align:center;font-weight:900;font-size:16px;color:#27356e}
 .pagebtn{width:44px;height:44px;border-radius:50%;background:#ffffffdd;border:2px solid #e3c8f2;color:#7c4dff;font-size:17px;font-weight:900;box-shadow:0 5px 14px #b48ad433}
+.wheelwrap{position:relative;width:min(82vw,340px);aspect-ratio:1;margin:14px auto}
+.wheel{position:absolute;inset:0;border-radius:50%;border:10px solid #ffd166;box-shadow:0 16px 36px #7c4dff44;transition:transform 4.2s cubic-bezier(.12,.8,.08,1)}
+.wheelpin{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:30px;color:#ff5d8f;z-index:3;text-shadow:0 2px 6px #0003}
+.wheelcenter{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:92px;height:92px;border-radius:50%;background:linear-gradient(180deg,#ff8fc7,#ff5d8f);color:#fff;font-weight:900;font-size:19px;border:5px solid #fff;box-shadow:0 10px 24px #ff5d8f66;z-index:2}
+.wheellabel{position:absolute;top:50%;left:50%;font-weight:900;font-size:14px;color:#27356e;transform-origin:0 0;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -287,6 +292,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
     </div>
     <div id="giftArea"></div>
     <div id="tierArea"></div>
+    <div id="luckyArea"></div>
     <div class="section">
       <h2>챔피언십 스테이지</h2>
       <p class="sub">스테이지를 고르고 대전 시작을 누르세요. 이기면 다음 스테이지가 열립니다.</p>
@@ -323,6 +329,17 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
     </div>
     <button class="bigbtn" id="tierStartBtn">티어 대전 시작<small id="tierStartSub"></small></button>
     <div id="tierList"></div>
+  </main>
+
+  <!-- 행운 뽑기 -->
+  <main class="view" id="luckyView">
+    <div class="section">
+      <h2>🍀 행운 뽑기</h2>
+      <p class="sub">매일 1회 무료, 추가 뽑기는 보석 10개입니다.</p>
+    </div>
+    <div class="wheelwrap"><div class="wheelpin">▼</div><div class="wheel" id="wheel"></div><button class="wheelcenter" id="spinBtn">뽑기</button></div>
+    <p class="center" id="luckyMsg" style="font-weight:800;color:#27356e;min-height:24px"></p>
+    <button class="bigbtn" id="spinBtn2">행운 뽑기<small id="spinSub"></small></button>
   </main>
 
   <!-- 덱 -->
@@ -537,7 +554,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {11:1,13:1,23:1,24:1,25:1,26:1,27:1,29:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: []
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: [], lastLucky: ""
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -566,6 +583,7 @@ function sanitizeSave(d){
   out.gems = (isFinite(d.gems) && d.gems >= 0) ? Math.floor(d.gems) : 30;
   out.tier = Math.max(1, Math.floor(d.tier) || 1);
   out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
+  out.lastLucky = typeof d.lastLucky === "string" ? d.lastLucky : "";
   out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 100; }) : [];
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
   return out;
@@ -579,7 +597,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks; state.lastLucky = d.lastLucky;
     return true;
   } catch (e) { return false; }
 }
@@ -588,7 +606,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks, lastLucky: state.lastLucky };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -685,7 +703,7 @@ function renderTop(){
 }
 function go(view){
   state.view = view;
-  ["homeView","deckView","packView","colView","battleView","shopView","tierView"].forEach(function(v){
+  ["homeView","deckView","packView","colView","battleView","shopView","tierView","luckyView"].forEach(function(v){
     $(v).classList.toggle("on", v === view);
   });
   document.body.classList.toggle("in-battle", view === "battleView");
@@ -786,8 +804,64 @@ function startTierBattle(){
   setLog("🏆 티어 챌린지 " + state.tier + " — " + state.tierWins + "/5승, 상대 6장을 모두 쓰러뜨리세요!");
   renderBattle(); sfx("tap");
 }
+/* ---------- 행운 뽑기 ---------- */
+var LUCKY_PRIZES = [
+  { label:"🪙 300", color:"#ffe29a" }, { label:"💎 15", color:"#bde0fe" },
+  { label:"🎴 카드", color:"#ffc8dd" }, { label:"🪙 600", color:"#caffbf" },
+  { label:"💎 30", color:"#a0c4ff" }, { label:"🎴 영웅", color:"#ffadad" },
+  { label:"🪙 150", color:"#fdffb6" }, { label:"💎 5", color:"#e2c6ff" }
+];
+var wheelAngle = 0, spinning = false;
+function renderLucky(){
+  var free = state.lastLucky !== todayStr();
+  $("luckyArea").innerHTML =
+    '<button class="giftbtn" id="luckyBtn" style="background:linear-gradient(150deg,#0f9d76,#0b6e54);color:#fff;border-color:#ffd166">'
+    + '🍀 행운 뽑기' + (free ? " · 무료 1회 가능!" : "")
+    + '<small style="color:#d3f8e8">룰렛을 돌려 골드·보석·카드를 받으세요</small></button>';
+  $("luckyBtn").addEventListener("click", function(){ go("luckyView"); });
+  var seg = 360 / LUCKY_PRIZES.length;
+  var grad = LUCKY_PRIZES.map(function(pr, i){
+    return pr.color + " " + (i * seg) + "deg " + ((i + 1) * seg) + "deg";
+  }).join(",");
+  $("wheel").style.background = "conic-gradient(from " + (-seg/2) + "deg," + grad + ")";
+  $("wheel").innerHTML = LUCKY_PRIZES.map(function(pr, i){
+    var a = i * seg;
+    return '<span class="wheellabel" style="transform:rotate(' + a + 'deg) translate(58px,-50%) rotate(90deg)">' + pr.label + '</span>';
+  }).join("");
+  $("spinSub").textContent = free ? "오늘 무료 뽑기 가능" : "추가 뽑기 💎 10";
+}
+function spinLucky(){
+  if (spinning) return;
+  var free = state.lastLucky !== todayStr();
+  if (!free){
+    if (state.gems < 10){ toast("보석이 부족합니다. 내일 무료 뽑기를 이용하세요"); return; }
+    state.gems -= 10;
+  } else state.lastLucky = todayStr();
+  spinning = true; sfx("tap");
+  var idx = Math.floor(Math.random() * LUCKY_PRIZES.length);
+  var seg = 360 / LUCKY_PRIZES.length;
+  var target = 360 * 6 + (360 - idx * seg);
+  wheelAngle += target - (wheelAngle % 360);
+  $("wheel").style.transform = "rotate(" + wheelAngle + "deg)";
+  $("luckyMsg").textContent = "돌아갑니다...";
+  renderTop(); saveGame();
+  setTimeout(function(){
+    spinning = false;
+    var msg = "";
+    if (idx === 0){ state.gold += 300; msg = "🪙 골드 300 획득!"; }
+    else if (idx === 1){ state.gems += 15; msg = "💎 보석 15 획득!"; }
+    else if (idx === 2){ var c1 = drawCard(); grantCard(c1); msg = "🎴 " + cardOf(c1).name + " 카드 획득!"; }
+    else if (idx === 3){ state.gold += 600; msg = "🪙 골드 600 획득!"; }
+    else if (idx === 4){ state.gems += 30; msg = "💎 보석 30 획득!"; }
+    else if (idx === 5){ var c2 = drawEpicPlus(); grantCard(c2); msg = "🎴 영웅 이상 " + cardOf(c2).name + " 획득!"; }
+    else if (idx === 6){ state.gold += 150; msg = "🪙 골드 150 획득!"; }
+    else { state.gems += 5; msg = "💎 보석 5 획득!"; }
+    $("luckyMsg").textContent = msg;
+    sfx("win"); renderTop(); renderLucky(); saveGame();
+  }, 4400);
+}
 function renderAll(){
-  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier();
+  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier(); renderLucky();
   $("openPackBtn").innerHTML = "팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
 }
 
@@ -1523,6 +1597,8 @@ $("leaveBtn").addEventListener("click", function(){
 $("detailOverlay").addEventListener("click", function(e){ if (e.target === this) closeDetail(); });
 $("shareBtn").addEventListener("click", shareDeck);
 $("tierStartBtn").addEventListener("click", startTierBattle);
+$("spinBtn").addEventListener("click", spinLucky);
+$("spinBtn2").addEventListener("click", spinLucky);
 $("bookPrev").addEventListener("click", function(){ currentBook = (currentBook + bookCount() - 1) % bookCount(); sfx("tap"); renderCollection(); });
 $("bookNext").addEventListener("click", function(){ currentBook = (currentBook + 1) % bookCount(); sfx("tap"); renderCollection(); });
 document.querySelector(".hero").style.backgroundImage = "url(" + CARD_IMGS[0] + ")";
