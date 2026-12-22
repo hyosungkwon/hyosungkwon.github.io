@@ -218,12 +218,12 @@ check('전 성을 잃으면 본거지가 대기 위치로 남는다', () => {
   assert.equal(unitDeployment(state, data, unit.id).station, 'seoju');
 });
 
-check('캐시 v43이 index와 서비스 워커에서 맞춰져 있다', () => {
+check('캐시 v44이 index와 서비스 워커에서 맞춰져 있다', () => {
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(index.includes('styles.css?v=43'));
-  assert.ok(index.includes('src/main.js?v=43'));
-  assert.ok(sw.includes('mug-samgukji-v43'));
+  assert.ok(index.includes('styles.css?v=44'));
+  assert.ok(index.includes('src/main.js?v=44'));
+  assert.ok(sw.includes('mug-samgukji-v44'));
 });
 
 console.log(passed + ' passed');

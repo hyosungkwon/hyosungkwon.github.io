@@ -49,7 +49,7 @@ function check(name, fn) {
 check('시즌 목표: 진행·수령·중복 수령 방지', () => {
   const state = createNewState(data, NOW, 'wu');
   assert.equal(state.meta.season.number, 1);
-  for (let i = 0; i < 5; i += 1) recordMission(state, 'capture');
+  for (let i = 0; i < 5; i += 1) recordMission(state, 'capture', 1, NOW);
   assert.equal(seasonClaimableCount(state), 1);
   const goldBefore = state.gold;
   const claimed = claimSeasonGoal(state, 'captures');
@@ -115,13 +115,13 @@ check('업적: 진행도·수령·뽑기 합계', () => {
 
 check('주간 임무: 기록·수령·월요일 초기화', () => {
   const state = createNewState(data, NOW, 'wu');
-  for (let i = 0; i < 15; i += 1) recordMission(state, 'dispatch');
+  for (let i = 0; i < 15; i += 1) recordMission(state, 'dispatch', 1, NOW);
   assert.equal(state.weekly.progress.dispatch, 15);
-  assert.ok(claimableCount(state) >= 1);
+  assert.ok(claimableCount(state, NOW) >= 1);
   const goldBefore = state.gold;
-  assert.equal(claimWeeklyMission(state, 'dispatch').ok, true);
+  assert.equal(claimWeeklyMission(state, 'dispatch', NOW).ok, true);
   assert.equal(state.gold, goldBefore + 6000);
-  assert.equal(claimWeeklyMission(state, 'dispatch').ok, false);
+  assert.equal(claimWeeklyMission(state, 'dispatch', NOW).ok, false);
   const nextWeek = NOW + 8 * 24 * 60 * 60 * 1000;
   assert.notEqual(weekKey(nextWeek), weekKey(NOW));
   ensureDaily(state, nextWeek);

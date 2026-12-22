@@ -1,4 +1,6 @@
 // 일일·주간 임무: 날짜/주가 바뀌면 초기화, 행동 기록·보상 수령.
+// 시각 인자(now)는 선택이며 기본값은 Date.now()다. 테스트·오프라인 정산이
+// 실제 날짜에 끌려가지 않게 기준 시각을 주입할 수 있다(2026-12-22 v44).
 // 접속하면 지도 탭 맨 위에 할 일이 보이게 한다. 행동은 시즌·업적
 // 기록(meta.js)에도 함께 쌓인다.
 import { fameGain } from './hero.js';
@@ -185,13 +187,13 @@ export function recordMission(state, id, amount, now, opts) {
   if (!opts || !opts.skipMeta) recordMetaEvent(state, id, delta);
 }
 
-export function weeklyProgress(state, mission) {
-  ensureWeekly(state, Date.now());
+export function weeklyProgress(state, mission, now) {
+  ensureWeekly(state, now || Date.now());
   return Math.min(mission.goal, state.weekly.progress[mission.id] || 0);
 }
 
-export function isWeeklyDone(state, mission) {
-  ensureWeekly(state, Date.now());
+export function isWeeklyDone(state, mission, now) {
+  ensureWeekly(state, now || Date.now());
   return (state.weekly.progress[mission.id] || 0) >= mission.goal;
 }
 
@@ -203,8 +205,8 @@ export function isMissionDone(state, mission) {
   return (state.daily.progress[mission.id] || 0) >= mission.goal;
 }
 
-export function claimableCount(state) {
-  ensureDaily(state, Date.now());
+export function claimableCount(state, now) {
+  ensureDaily(state, now || Date.now());
   const daily = dailyMissions(state);
   const weekly = weeklyMissions(state);
   let count = daily.filter(
@@ -213,7 +215,7 @@ export function claimableCount(state) {
     count += 1;
   }
   count += weekly.filter(
-    (m) => isWeeklyDone(state, m) && !state.weekly.claimed[m.id]).length;
+    (m) => isWeeklyDone(state, m, now) && !state.weekly.claimed[m.id]).length;
   if (weekly.every((m) => state.weekly.claimed[m.id]) &&
       !state.weekly.claimed.all) {
     count += 1;
@@ -249,8 +251,8 @@ export function rewardText(reward, state) {
 }
 
 // 임무 보상 수령. id가 'all'이면 전부 완료 보너스.
-export function claimMission(state, id) {
-  ensureDaily(state, Date.now());
+export function claimMission(state, id, now) {
+  ensureDaily(state, now || Date.now());
   if (id === 'all') {
     if (!dailyMissions(state).every((m) => state.daily.claimed[m.id])) {
       return { ok: false, error: '임무를 모두 마쳐야 한다.' };
@@ -268,8 +270,8 @@ export function claimMission(state, id) {
 }
 
 // 주간 임무 보상 수령. id가 'all'이면 전부 완료 보너스.
-export function claimWeeklyMission(state, id) {
-  ensureWeekly(state, Date.now());
+export function claimWeeklyMission(state, id, now) {
+  ensureWeekly(state, now || Date.now());
   if (id === 'all') {
     if (!weeklyMissions(state).every((m) => state.weekly.claimed[m.id])) {
       return { ok: false, error: '주간 임무를 모두 마쳐야 한다.' };
@@ -280,7 +282,7 @@ export function claimWeeklyMission(state, id) {
   }
   const mission = weeklyMissions(state).find((m) => m.id === id);
   if (!mission) return { ok: false, error: '없는 주간 임무다.' };
-  if (!isWeeklyDone(state, mission)) return { ok: false, error: '아직 끝나지 않았다.' };
+  if (!isWeeklyDone(state, mission, now)) return { ok: false, error: '아직 끝나지 않았다.' };
   if (state.weekly.claimed[id]) return { ok: false, error: '이미 받았다.' };
   state.weekly.claimed[id] = true;
   return { ok: true, reward: grantReward(state, mission.reward) };

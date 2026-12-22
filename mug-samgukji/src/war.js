@@ -267,8 +267,11 @@ export function wallUpgradeCost(fortress, castle) {
   const level = wallLevelOf(castle);
   if (level >= WALL_MAX_LEVEL) return null;
   const tierBase = { small: 6000, medium: 9000, large: 14000, capital: 22000 };
+  // v44: 1.9^단계는 4~5단계가 한 판 총 약탈 수입을 넘어 사실상 도달
+  // 불가였다(작은 성 총 158,500금). 1.6^단계로 낮춰 후반 싱크는 유지하되
+  // 5단계까지 닿을 수 있게 한다(작은 성 총 94,900금).
   return Math.round((tierBase[fortress.tier] || 9000) *
-    Math.pow(1.9, level) / 100) * 100;
+    Math.pow(1.6, level) / 100) * 100;
 }
 export function upgradeCastleWall(state, data, castleId) {
   const fortress = data.fortresses.find((f) => f.id === castleId);
@@ -2737,6 +2740,12 @@ export function promoteRank(state, data) {
 
 function weakestAdjacentEnemy(state, data, faction, preferredOwner) {
   const reachable = reachableCastleIds(state, data, faction);
+  // v44: 성이 1~2개 남은 세력은 타겟 우선순위를 크게 낮춰 조기 전멸을
+  // 늦춘다. 연합 견제(preferredOwner)처럼 명시된 압박은 예외다.
+  const ownerCounts = {};
+  for (const c of Object.values(state.war.castles)) {
+    ownerCounts[c.owner] = (ownerCounts[c.owner] || 0) + 1;
+  }
   let best = null;
   let bestScore = Infinity;
   for (const id of reachable) {
@@ -2750,7 +2759,11 @@ function weakestAdjacentEnemy(state, data, faction, preferredOwner) {
     if (preferredOwner && castle.owner !== preferredOwner) continue;
     if (castle.protectedUntilTick && state.war.tickCount < castle.protectedUntilTick) continue;
     const fortress = data.fortresses.find((f) => f.id === id);
-    const score = castleTotals(castle).defense + (fortress.tier === 'capital' ? 1500 : 0);
+    const weakPenalty = preferredOwner ? 0
+      : (ownerCounts[castle.owner] || 0) <= 1 ? 6000
+      : (ownerCounts[castle.owner] || 0) <= 2 ? 2500 : 0;
+    const score = castleTotals(castle).defense +
+      (fortress.tier === 'capital' ? 1500 : 0) + weakPenalty;
     if (score < bestScore) {
       bestScore = score;
       best = id;
@@ -2984,8 +2997,13 @@ function aiTick(state, data, events, quiet, rng, tickTime) {
     const regenMultiplier = member.faction === state.playerFaction
       ? 1 + (difficultyProfile(state).aiRegenMultiplier - 1) * 0.5
       : difficultyProfile(state).aiRegenMultiplier;
+    // v44: 성이 적은 세력은 병력 회복을 높여 조기 전멸 눈덩이를 늦춘다.
+    // (3일 무개입 시뮬레이션에서 약세 세력이 0~1성까지 밀리는 경계 확인)
+    const ownedForRegen = ownedCastleIds(state, data, member.faction).length;
+    const weakRegenBonus = ownedForRegen <= 3 ? 1.6
+      : ownedForRegen <= 5 ? 1.25 : 1;
     const desired = Math.min(member.poolMax - saved.pool,
-      member.poolMax * POOL_REGEN_RATE * regenMultiplier);
+      member.poolMax * POOL_REGEN_RATE * regenMultiplier * weakRegenBonus);
     if (desired > 0) {
       let drawn = 0;
       const poolShare = desired * 0.5;
@@ -3069,7 +3087,12 @@ function aiTick(state, data, events, quiet, rng, tickTime) {
       const enemyTroops = side === 'attackers' ? totals.defense : totals.attack;
       const needsHelp = battleActive &&
         ownSideTroops < enemyTroops * 1.25;
-      if (saved.pool >= 180 && (needsHelp || castleId === target ||
+      // 지원형은 이미 우세한 전투에도 조금 보탠다(주석과 코드 일치, v44).
+      // 단 압도적 우세(1.6배 이상)에서는 예비 병력을 아낀다.
+      const supportTopUp = member.personality === 'support' && battleActive &&
+        ownSideTroops < enemyTroops * 1.6;
+      if (saved.pool >= 180 && (needsHelp || supportTopUp ||
+          castleId === target ||
           (support && support.castleId === castleId)) &&
           rng() < personality.reinforceChance) {
         const baseFraction = castle.owner === member.faction
@@ -3097,7 +3120,9 @@ function aiTick(state, data, events, quiet, rng, tickTime) {
     if (target && reachableCastleIds(state, data, member.faction).includes(target)) {
       const targetCastle = war.castles[target];
       const targetOwnerCount = ownedCastleIds(state, data, targetCastle.owner).length;
-      const weakTarget = targetOwnerCount <= 2 && ownedCount >= 8;
+      // v44: 3일 무개입 시뮬레이션에서 도겸·마등이 1~3성까지 밀려
+      // 약세 보호 기준을 2성 이하에서 3성 이하로 넓혔다.
+      const weakTarget = targetOwnerCount <= 3 && ownedCount >= 8;
       const targetChance = personality.targetChance * (weakTarget ? 0.45 : 1);
       if (!(targetCastle && targetCastle.owner === state.playerFaction &&
           isNonAggressionActive(state, member.faction)) &&

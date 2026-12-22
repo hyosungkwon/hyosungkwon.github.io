@@ -68,10 +68,10 @@ check('공격·수비·증원·철수 버튼 구조는 그대로다', () => {
   assert.ok(ui.includes('수비 보내기'));
 });
 
-check('캐시 v43이 index와 서비스 워커에서 맞춰져 있다', () => {
-  assert.ok(index.includes('styles.css?v=43'));
-  assert.ok(index.includes('src/main.js?v=43'));
-  assert.ok(sw.includes('mug-samgukji-v43'));
+check('캐시 v44이 index와 서비스 워커에서 맞춰져 있다', () => {
+  assert.ok(index.includes('styles.css?v=44'));
+  assert.ok(index.includes('src/main.js?v=44'));
+  assert.ok(sw.includes('mug-samgukji-v44'));
 });
 
 console.log('unit-card-layout: ' + passed + ' passed');
