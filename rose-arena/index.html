@@ -351,6 +351,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <h2>👑 챔피언 스테이지</h2>
       <p class="sub" id="eraIntro"></p>
     </div>
+    <div class="bookrow" id="champBookRow"></div>
     <div id="champList"></div>
   </main>
 
@@ -375,9 +376,10 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
       <h2>카드 팩</h2>
       <p class="sub">팩을 눌러 개봉하세요. 카드 3장이 나오고, 이미 가진 카드는 레벨이 오릅니다.</p>
     </div>
+    <div class="bookrow" id="packBookRow" style="justify-content:center"></div>
     <div class="packstage">
       <button class="pack" id="packBtn" aria-label="카드 팩 열기">
-        <span class="ptext">장미 팩<small>카드 3장 · 일반~전설</small></span>
+        <span class="ptext"><span id="packName">중세 팩</span><small>카드 3장 · 일반~전설</small></span>
       </button>
       <div class="packreveal" id="packReveal"></div>
       <div class="packbtns">
@@ -445,7 +447,7 @@ html,body{background:linear-gradient(160deg,#ffe3f1,#e3f6ff 55%,#e8ffe9);color:v
 </div>
 <div id="toast"></div>
 
-<script src="assets/cards1.js"></script><script src="assets/cards2.js"></script>
+<script src="assets/cards1.js"></script><script src="assets/cards2.js"></script><script src="assets/cards3.js"></script><script src="assets/cards4.js"></script>
 <script>
 "use strict";
 /* ---------- 데이터 ---------- */
@@ -568,7 +570,115 @@ var CARDS = [
   {id:104, name:"아이아", title:"떠돌이 용병단 · 약초꾼", rarity:"rare", power:13, ability:"strike", img:104},
   {id:105, name:"휴고온", title:"떠돌이 용병단 · 대장장이", rarity:"common", power:8, ability:"pierce", img:105},
   {id:106, name:"소피리아", title:"떠돌이 용병단 · 행상인", rarity:"legend", power:19, ability:"blast", img:106},
-  {id:107, name:"오리로스", title:"떠돌이 용병단 · 점술사", rarity:"epic", power:16, ability:"random", img:107}
+  {id:107, name:"오리로스", title:"떠돌이 용병단 · 점술사", rarity:"epic", power:16, ability:"random", img:107},
+  {id:108, name:"바알제룬", title:"마왕군 · 마왕", rarity:"legend", power:22, ability:"strike", img:108},
+  {id:109, name:"세르카", title:"마왕군 · 마왕의 오른팔", rarity:"epic", power:17, ability:"pierce", img:109},
+  {id:110, name:"이그니온", title:"마왕군 · 사천왕 · 화염", rarity:"epic", power:16, ability:"blast", img:110},
+  {id:111, name:"프리지아", title:"마왕군 · 사천왕 · 서리", rarity:"rare", power:15, ability:"random", img:111},
+  {id:112, name:"모르가스", title:"마왕군 · 흑기사", rarity:"rare", power:14, ability:"drain", img:112},
+  {id:113, name:"그리블", title:"마왕군 · 고블린 대장", rarity:"rare", power:13, ability:"shield", img:113},
+  {id:114, name:"오르가쉬", title:"마왕군 · 오크 전사", rarity:"common", power:12, ability:"heal", img:114},
+  {id:115, name:"실바나", title:"마왕군 · 다크엘프 궁수", rarity:"common", power:11, ability:"buff", img:115},
+  {id:116, name:"메리아", title:"마왕군 · 마왕군 전령", rarity:"common", power:10, ability:"strike", img:116},
+  {id:117, name:"네크로스", title:"언데드 군단 · 리치 왕", rarity:"legend", power:21, ability:"pierce", img:117},
+  {id:118, name:"다리우스", title:"언데드 군단 · 죽음의 기사", rarity:"epic", power:17, ability:"blast", img:118},
+  {id:119, name:"모르테나", title:"언데드 군단 · 밴시 여왕", rarity:"epic", power:16, ability:"random", img:119},
+  {id:120, name:"칼리반", title:"언데드 군단 · 네크로맨서", rarity:"rare", power:15, ability:"drain", img:120},
+  {id:121, name:"본가드", title:"언데드 군단 · 해골 장군", rarity:"rare", power:14, ability:"shield", img:121},
+  {id:122, name:"구울라", title:"언데드 군단 · 구울", rarity:"rare", power:13, ability:"heal", img:122},
+  {id:123, name:"좀바르", title:"언데드 군단 · 좀비 전사", rarity:"common", power:12, ability:"buff", img:123},
+  {id:124, name:"토마스", title:"언데드 군단 · 묘지기", rarity:"common", power:11, ability:"strike", img:124},
+  {id:125, name:"엘리제", title:"언데드 군단 · 영혼 수집가", rarity:"common", power:10, ability:"pierce", img:125},
+  {id:126, name:"벨라트릭스", title:"흑마법 결사 · 대흑마법사", rarity:"legend", power:22, ability:"blast", img:126},
+  {id:127, name:"모르가나", title:"흑마법 결사 · 저주 마녀", rarity:"epic", power:17, ability:"random", img:127},
+  {id:128, name:"아자젤", title:"흑마법 결사 · 악마 소환사", rarity:"epic", power:16, ability:"drain", img:128},
+  {id:129, name:"카르밀", title:"흑마법 결사 · 혈마법사", rarity:"rare", power:15, ability:"shield", img:129},
+  {id:130, name:"녹티스", title:"흑마법 결사 · 그림자 사제", rarity:"rare", power:14, ability:"heal", img:130},
+  {id:131, name:"파라켈", title:"흑마법 결사 · 연금술 이단자", rarity:"rare", power:13, ability:"buff", img:131},
+  {id:132, name:"세레나", title:"흑마법 결사 · 제물 무녀", rarity:"common", power:12, ability:"strike", img:132},
+  {id:133, name:"오스왈드", title:"흑마법 결사 · 금지서 사서", rarity:"common", power:11, ability:"pierce", img:133},
+  {id:134, name:"루카스", title:"흑마법 결사 · 견습 흑마법사", rarity:"common", power:10, ability:"blast", img:134},
+  {id:135, name:"로젤린", title:"저항군 · 저항군 지도자", rarity:"legend", power:21, ability:"random", img:135},
+  {id:136, name:"가브리엘", title:"저항군 · 성검 기사", rarity:"epic", power:17, ability:"drain", img:136},
+  {id:137, name:"아리엘", title:"저항군 · 게릴라 궁수", rarity:"epic", power:16, ability:"shield", img:137},
+  {id:138, name:"베라", title:"저항군 · 첩자", rarity:"rare", power:15, ability:"heal", img:138},
+  {id:139, name:"브람", title:"저항군 · 대장장이", rarity:"rare", power:14, ability:"buff", img:139},
+  {id:140, name:"리라", title:"저항군 · 약초꾼", rarity:"rare", power:13, ability:"strike", img:140},
+  {id:141, name:"테오", title:"저항군 · 음유 시인", rarity:"common", power:12, ability:"pierce", img:141},
+  {id:142, name:"마르타", title:"저항군 · 피난민 대표", rarity:"common", power:11, ability:"blast", img:142},
+  {id:143, name:"소피아린", title:"저항군 · 전령 소녀", rarity:"common", power:10, ability:"random", img:143},
+  {id:144, name:"세라피엘", title:"성광 이단심문단 · 심문단장", rarity:"legend", power:22, ability:"drain", img:144},
+  {id:145, name:"이그나스", title:"성광 이단심문단 · 화형 집행관", rarity:"epic", power:17, ability:"shield", img:145},
+  {id:146, name:"유스티나", title:"성광 이단심문단 · 이단 사냥꾼", rarity:"epic", power:16, ability:"heal", img:146},
+  {id:147, name:"베네딕트", title:"성광 이단심문단 · 고해 사제", rarity:"rare", power:15, ability:"buff", img:147},
+  {id:148, name:"롤랑", title:"성광 이단심문단 · 성수 기사", rarity:"rare", power:14, ability:"strike", img:148},
+  {id:149, name:"클라라", title:"성광 이단심문단 · 기록관", rarity:"rare", power:13, ability:"pierce", img:149},
+  {id:150, name:"바르나바", title:"성광 이단심문단 · 종지기", rarity:"common", power:12, ability:"blast", img:150},
+  {id:151, name:"마리아나", title:"성광 이단심문단 · 순례자", rarity:"common", power:11, ability:"random", img:151},
+  {id:152, name:"티모테오", title:"성광 이단심문단 · 견습 사제", rarity:"common", power:10, ability:"drain", img:152},
+  {id:153, name:"코르부스", title:"역병 의사단 · 역병 대의사", rarity:"legend", power:21, ability:"shield", img:153},
+  {id:154, name:"라벤나", title:"역병 의사단 · 까마귀 의사", rarity:"epic", power:17, ability:"heal", img:154},
+  {id:155, name:"갈레노스", title:"역병 의사단 · 약제사", rarity:"epic", power:16, ability:"buff", img:155},
+  {id:156, name:"베로니카", title:"역병 의사단 · 검역관", rarity:"rare", power:15, ability:"strike", img:156},
+  {id:157, name:"모르티스", title:"역병 의사단 · 시신 운반자", rarity:"rare", power:14, ability:"pierce", img:157},
+  {id:158, name:"플로렌스", title:"역병 의사단 · 허브 상인", rarity:"rare", power:13, ability:"blast", img:158},
+  {id:159, name:"나이팅", title:"역병 의사단 · 간호사", rarity:"common", power:12, ability:"random", img:159},
+  {id:160, name:"우물노인", title:"역병 의사단 · 우물지기", rarity:"common", power:11, ability:"drain", img:160},
+  {id:161, name:"엘레나", title:"역병 의사단 · 생존자", rarity:"common", power:10, ability:"shield", img:161},
+  {id:162, name:"아우렐리우스", title:"몰락 제국 잔당 · 마지막 황제", rarity:"legend", power:22, ability:"heal", img:162},
+  {id:163, name:"테오도라", title:"몰락 제국 잔당 · 황후", rarity:"epic", power:17, ability:"buff", img:163},
+  {id:164, name:"발레리아", title:"몰락 제국 잔당 · 근위대장", rarity:"epic", power:16, ability:"strike", img:164},
+  {id:165, name:"메를리우스", title:"몰락 제국 잔당 · 황실 마법사", rarity:"rare", power:15, ability:"pierce", img:165},
+  {id:166, name:"크레수스", title:"몰락 제국 잔당 · 재무관", rarity:"rare", power:14, ability:"blast", img:166},
+  {id:167, name:"피에로", title:"몰락 제국 잔당 · 궁정 광대", rarity:"rare", power:13, ability:"random", img:167},
+  {id:168, name:"루크레치아", title:"몰락 제국 잔당 · 시녀장", rarity:"common", power:12, ability:"drain", img:168},
+  {id:169, name:"막시무스", title:"몰락 제국 잔당 · 황실 기사", rarity:"common", power:11, ability:"shield", img:169},
+  {id:170, name:"율리우스", title:"몰락 제국 잔당 · 황태자", rarity:"common", power:10, ability:"heal", img:170},
+  {id:171, name:"샤도우", title:"도적 길드 · 도적왕", rarity:"legend", power:21, ability:"buff", img:171},
+  {id:172, name:"니콜라", title:"도적 길드 · 암살자", rarity:"epic", power:17, ability:"strike", img:172},
+  {id:173, name:"핀", title:"도적 길드 · 소매치기", rarity:"epic", power:16, ability:"pierce", img:173},
+  {id:174, name:"락픽", title:"도적 길드 · 자물쇠 장인", rarity:"rare", power:15, ability:"blast", img:174},
+  {id:175, name:"베스파", title:"도적 길드 · 정보상", rarity:"rare", power:14, ability:"random", img:175},
+  {id:176, name:"마르코", title:"도적 길드 · 밀수꾼", rarity:"rare", power:13, ability:"drain", img:176},
+  {id:177, name:"카르멘", title:"도적 길드 · 도박꾼", rarity:"common", power:12, ability:"shield", img:177},
+  {id:178, name:"살로메", title:"도적 길드 · 밤의 무희", rarity:"common", power:11, ability:"heal", img:178},
+  {id:179, name:"레미", title:"도적 길드 · 망보기", rarity:"common", power:10, ability:"buff", img:179},
+  {id:180, name:"루푸스", title:"늑대인간 부족 · 늑대왕", rarity:"legend", power:22, ability:"strike", img:180},
+  {id:181, name:"루나", title:"늑대인간 부족 · 달의 무녀", rarity:"epic", power:17, ability:"pierce", img:181},
+  {id:182, name:"펜리르", title:"늑대인간 부족 · 사냥 대장", rarity:"epic", power:16, ability:"blast", img:182},
+  {id:183, name:"아샤", title:"늑대인간 부족 · 추적자", rarity:"rare", power:15, ability:"random", img:183},
+  {id:184, name:"브루노", title:"늑대인간 부족 · 전사", rarity:"rare", power:14, ability:"drain", img:184},
+  {id:185, name:"프레야", title:"늑대인간 부족 · 전사", rarity:"rare", power:13, ability:"shield", img:185},
+  {id:186, name:"밀라", title:"늑대인간 부족 · 새끼 늑대 조련사", rarity:"common", power:12, ability:"heal", img:186},
+  {id:187, name:"울릭", title:"늑대인간 부족 · 부족 장로", rarity:"common", power:11, ability:"buff", img:187},
+  {id:188, name:"로건", title:"늑대인간 부족 · 방랑 늑대", rarity:"common", power:10, ability:"strike", img:188},
+  {id:189, name:"아카샤", title:"고대 용의 둥지 · 고대 흑룡", rarity:"legend", power:21, ability:"pierce", img:189},
+  {id:190, name:"드라카", title:"고대 용의 둥지 · 용기사", rarity:"epic", power:17, ability:"blast", img:190},
+  {id:191, name:"이그드라", title:"고대 용의 둥지 · 용의 무녀", rarity:"epic", power:16, ability:"random", img:191},
+  {id:192, name:"골드란", title:"고대 용의 둥지 · 보물 수호자", rarity:"rare", power:15, ability:"drain", img:192},
+  {id:193, name:"바하무트", title:"고대 용의 둥지 · 드래곤본 전사", rarity:"rare", power:14, ability:"shield", img:193},
+  {id:194, name:"에그리나", title:"고대 용의 둥지 · 알 지킴이", rarity:"rare", power:13, ability:"heal", img:194},
+  {id:195, name:"드라코니스", title:"고대 용의 둥지 · 용언 마법사", rarity:"common", power:12, ability:"buff", img:195},
+  {id:196, name:"도린", title:"고대 용의 둥지 · 광부", rarity:"common", power:11, ability:"strike", img:196},
+  {id:197, name:"아스트리드", title:"고대 용의 둥지 · 용 사냥꾼", rarity:"common", power:10, ability:"pierce", img:197},
+  {id:198, name:"모르웬", title:"저주받은 숲 · 숲의 마녀", rarity:"legend", power:22, ability:"blast", img:198},
+  {id:199, name:"실바", title:"저주받은 숲 · 나무 정령", rarity:"epic", power:17, ability:"random", img:199},
+  {id:200, name:"포포", title:"저주받은 숲 · 버섯 요정", rarity:"epic", power:16, ability:"drain", img:200},
+  {id:201, name:"아라크네", title:"저주받은 숲 · 거미 여왕", rarity:"rare", power:15, ability:"shield", img:201},
+  {id:202, name:"보그", title:"저주받은 숲 · 늪지 사냥꾼", rarity:"rare", power:14, ability:"heal", img:202},
+  {id:203, name:"벨라돈나", title:"저주받은 숲 · 독버섯 연금술사", rarity:"rare", power:13, ability:"buff", img:203},
+  {id:204, name:"퍼시발", title:"저주받은 숲 · 길 잃은 기사", rarity:"common", power:12, ability:"strike", img:204},
+  {id:205, name:"코르빈", title:"저주받은 숲 · 까마귀 인간형", rarity:"common", power:11, ability:"pierce", img:205},
+  {id:206, name:"실바누스", title:"저주받은 숲 · 숲지기", rarity:"common", power:10, ability:"blast", img:206},
+  {id:207, name:"네레사", title:"심연 교단 · 심연의 사도", rarity:"legend", power:21, ability:"random", img:207},
+  {id:208, name:"크툴루스", title:"심연 교단 · 촉수 사제", rarity:"epic", power:17, ability:"drain", img:208},
+  {id:209, name:"광신자", title:"심연 교단 · 광신도 대장", rarity:"epic", power:16, ability:"shield", img:209},
+  {id:210, name:"마리나", title:"심연 교단 · 심해 무녀", rarity:"rare", power:15, ability:"heal", img:210},
+  {id:211, name:"세레나스", title:"심연 교단 · 제물 검사", rarity:"rare", power:14, ability:"buff", img:211},
+  {id:212, name:"오라클", title:"심연 교단 · 어둠의 점술가", rarity:"rare", power:13, ability:"strike", img:212},
+  {id:213, name:"아비스", title:"심연 교단 · 교단 기사", rarity:"common", power:12, ability:"pierce", img:213},
+  {id:214, name:"요나", title:"심연 교단 · 신도", rarity:"common", power:11, ability:"blast", img:214},
+  {id:215, name:"제단노인", title:"심연 교단 · 제단지기", rarity:"common", power:10, ability:"random", img:215}
 ];
 var STAGES = [
   {name:"장미 정원", scale:.50}, {name:"백합 회랑", scale:.60}, {name:"달빛 테라스", scale:.70},
@@ -589,7 +699,7 @@ var state = {
   gold: 500, points: 0, stage: 1, unlocked: 1,
   owned: {2:1,3:1,5:1,6:1,7:1,8:1,12:1,15:1},
   deck: [], view: "homeView", battle: null, sound: true, packBusy: false,
-  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: [], lastLucky: "", champ: 0
+  welcomeDone: false, pity: 0, lastDaily: "", gems: 30, tier: 1, tierWins: 0, claimedBooks: [], lastLucky: "", champ: 0, champ2: 0, weekKey: "", weekBest: 0, pendingWeekly: null
 };
 //SAVE_LOGIC_START
 function sanitizeSave(d){
@@ -619,6 +729,12 @@ function sanitizeSave(d){
   out.tier = Math.max(1, Math.floor(d.tier) || 1);
   out.tierWins = Math.min(4, Math.max(0, Math.floor(d.tierWins) || 0));
   out.champ = Math.min(12, Math.max(0, Math.floor(d.champ) || 0));
+  out.champ2 = Math.min(12, Math.max(0, Math.floor(d.champ2) || 0));
+  out.weekKey = (typeof d.weekKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.weekKey)) ? d.weekKey : "";
+  out.weekBest = Math.max(0, Math.floor(d.weekBest) || 0);
+  out.pendingWeekly = (d.pendingWeekly && typeof d.pendingWeekly === "object" && d.pendingWeekly.tier >= 1)
+    ? { tier: Math.floor(d.pendingWeekly.tier), gold: Math.max(0, Math.floor(d.pendingWeekly.gold) || 0), gems: Math.max(0, Math.floor(d.pendingWeekly.gems) || 0) } : null;
+  out.v = d.v;
   out.lastLucky = typeof d.lastLucky === "string" ? d.lastLucky : "";
   out.claimedBooks = Array.isArray(d.claimedBooks) ? d.claimedBooks.filter(function(x){ return Number.isInteger(x) && x >= 0 && x < 100; }) : [];
   out.lastDaily = (typeof d.lastDaily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.lastDaily)) ? d.lastDaily : "";
@@ -633,7 +749,7 @@ function loadSave(){
     state.gold = d.gold; state.points = d.points;
     state.stage = d.stage; state.unlocked = d.unlocked;
     state.owned = d.owned; state.deck = d.deck; state.sound = d.sound;
-    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks; state.lastLucky = d.lastLucky; state.champ = d.champ;
+    state.welcomeDone = d.welcomeDone; state.pity = d.pity; state.lastDaily = d.lastDaily; state.gems = d.gems; state.tier = d.tier; state.tierWins = d.tierWins; state.claimedBooks = d.claimedBooks; state.lastLucky = d.lastLucky; state.champ = d.champ; state.champ2 = d.champ2; state.weekKey = d.weekKey; state.weekBest = d.weekBest; state.pendingWeekly = d.pendingWeekly;
     if (d.v !== SAVE_VERSION){ state.owned = {2:1,3:1,5:1,6:1,7:1,8:1,12:1,15:1}; state.deck = []; state.claimedBooks = []; state.welcomeDone = false; }
     return true;
   } catch (e) { return false; }
@@ -643,7 +759,7 @@ function saveGame(){
   try {
     var data = { gold: state.gold, points: state.points, stage: state.stage,
       unlocked: state.unlocked, owned: state.owned, deck: state.deck, sound: state.sound,
-      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks, lastLucky: state.lastLucky, champ: state.champ, v: SAVE_VERSION };
+      welcomeDone: state.welcomeDone, pity: state.pity, lastDaily: state.lastDaily, gems: state.gems, tier: state.tier, tierWins: state.tierWins, claimedBooks: state.claimedBooks, lastLucky: state.lastLucky, champ: state.champ, champ2: state.champ2, weekKey: state.weekKey, weekBest: state.weekBest, pendingWeekly: state.pendingWeekly, v: SAVE_VERSION };
     var json = JSON.stringify(data);
     if (json === lastSavedJson) return;
     localStorage.setItem(SAVE_KEY, json);
@@ -799,7 +915,7 @@ function tierReward(tier){ return { gold: 300 + tier * 50, gems: 10 + Math.min(2
 function tierEnemyTeam(tier){
   var scale = Math.min(1.45, 0.5 + tier * 0.05);
   var lv = Math.min(MAX_LEVEL, 1 + Math.floor(tier / 3));
-  var pool = CARDS.slice();
+  var pool = CARDS.slice(0, book2Unlocked() ? CARDS.length : 108);
   var seed = tier * 104729 + 7;
   function rnd(){ seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
   pool.sort(function(a,b){ return (b.power + rnd() * 14) - (a.power + rnd() * 14); });
@@ -814,6 +930,8 @@ function renderTier(){
     + '🏆 티어 챌린지 ' + state.tier + ' · ' + state.tierWins + '/5승'
     + '<small style="color:#cfe2ff">5승 달성 보상 🪙 ' + rw.gold + ' · 💎 ' + rw.gems + ' · 카드 1장 — 눌러서 도전</small></button>';
   $("tierBtn").addEventListener("click", function(){ go("tierView"); });
+  var wrw = weeklyReward(Math.max(state.weekBest, state.tier));
+  $("tierSub").textContent = "티어마다 5승을 모으면 보상을 받고 다음 티어로 올라갑니다. 패배해도 진행도는 줄지 않아요. · 📅 이번 주 최고 티어 " + Math.max(state.weekBest, state.tier) + " — 다음 월요일 주간 보상 예정 🪙 " + wrw.gold + " · 💎 " + wrw.gems;
   var info = tierEnemyTeam(state.tier);
   var total = info.team.reduce(function(sum,t){ return sum + t.power; }, 0);
   $("tierStartSub").textContent = "티어 " + state.tier + " · " + state.tierWins + "/5승 · 상대 전투력 " + total + " vs 내 덱 " + deckPower();
@@ -899,7 +1017,8 @@ function spinLucky(){
   }, 4400);
 }
 /* ---------- 챔피언 스테이지 (BOOK 1 중세 스토리) ---------- */
-var ERA_STORY = {
+var ERA_STORIES = [{
+  era: "중세",
   title: "BOOK 1 중세 — 장미 왕좌의 서막",
   intro: "암흑 시대가 끝난 지 백 년. 대륙은 열두 세력으로 갈라졌고, 장미 왕좌는 비어 있다. 소환사는 흩어진 세력의 인정을 받아 대륙을 다시 묶으라는 예언을 받고 여정을 시작한다.",
   chapters: [
@@ -916,70 +1035,118 @@ var ERA_STORY = {
     ["11장 · 피의 계약","뱀파이어 영지에는 암흑 시대부터 이어진 피의 계약이 있다. 여왕은 계약의 후계자를 시험한다.","계약이 갱신됐다. 마지막 인장은 어느 세력에도 속하지 않은 자유로운 검들에게 있다."],
     ["12장 · 열두 인장","떠돌이 용병단은 돈보다 의리를 따른다. 용병 대장은 마지막 시험으로 전력을 다해 덤빈다.","열두 인장이 모였다. 장미 왕좌가 열리고, 그 너머에서 암흑 시대의 그림자가 다시 꿈틀대기 시작한다. BOOK 2로 이어진다."]
   ]
-};
-var FACTION_STORY = ERA_STORY.chapters.map(function(c){ return [c[0].split(" · ")[1], c[1], c[2]]; });
-function champDeck(idx){
-  var cards = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; });
-  var scale = 0.55 + idx * 0.07;
+}, {
+  era: "암흑",
+  title: "BOOK 2 암흑 — 몰락의 시대",
+  intro: "장미 왕좌가 열린 밤, 소환사는 백 년 전 암흑 시대로 거슬러 올라간다. 마왕 바알제룬이 대륙을 삼키던 시절, 훗날 열두 세력이 될 사람들의 조상과 원흉이 한데 얽혀 있다. 과거를 바로잡아야 봉인이 완성된다.",
+  chapters: [
+    ["1장 · 무너진 제국","암흑 시대의 시작은 몰락 제국의 마지막 황제 아우렐리우스의 대관식이었다. 황실의 사치 속에 국고는 비었고, 백성은 굶주렸다.","제국의 몰락이 확정됐다. 그 빈자리를 노리는 그림자가 북쪽에서 꿈틀대기 시작한다."],
+    ["2장 · 역병의 거리","제국이 무너지자 역병이 번졌다. 역병 의사단은 가면 뒤에 얼굴을 숨긴 채 죽음과 싸웠고, 사람들은 그들을 두려워하면서도 의지했다.","역병은 잡혔지만, 죽은 자들이 밤마다 일어난다는 소문이 퍼지기 시작했다."],
+    ["3장 · 일어서는 죽음","언데드 군단이 묘지를 박차고 나왔다. 리치 왕 네크로스는 죽은 제국의 병사들을 일으켜 세워 마왕에게 바치려 한다.","리치 왕의 군단은 물러났으나, 그 배후에 마왕의 그림자가 있음을 확인했다."],
+    ["4장 · 금지된 계약","흑마법 결사는 마왕과 계약해 힘을 얻었다. 대흑마법사 벨라트릭스는 봉인의 약점을 쥐고 소환사를 시험한다.","계약의 대가가 무엇인지 드러났다. 숲 깊은 곳에서 또 다른 어둠이 소환사를 부른다."],
+    ["5장 · 저주받은 숲","저주받은 숲의 마녀 모르웬은 마왕에게도, 인간에게도 속하지 않는다. 그녀는 과거와 미래를 동시에 보는 눈을 가졌다.","마녀는 예언했다. 달이 붉어지는 밤, 늑대들이 편을 정할 것이라고."],
+    ["6장 · 붉은 달","늑대인간 부족은 마왕의 편에 설지, 인간의 편에 설지 갈라졌다. 늑대왕 루푸스는 강자의 편에 서겠다고 선언한다.","늑대왕이 저항군의 편에 섰다. 이제 밤의 골목을 지배하는 자들의 도움이 필요하다."],
+    ["7장 · 밤의 거래","도적 길드는 마왕군의 보급로를 끊을 수 있는 유일한 세력이다. 도적왕 샤도우는 대가로 제국의 보물 지도를 요구한다.","보급로가 끊겼다. 그러나 심연에서 올라오는 교단의 찬송이 바닷가에 울리기 시작한다."],
+    ["8장 · 심연의 찬송","심연 교단은 마왕보다 더 오래된 존재를 섬긴다. 심연의 사도 네레사는 마왕조차 심연의 장기말일 뿐이라고 말한다.","교단은 물러났지만 경고했다. 용의 둥지를 깨우면 대륙이 불탈 것이라고."],
+    ["9장 · 용의 둥지","고대 흑룡 아카샤는 마왕과 불가침 조약을 맺었다. 용을 깨우지 않고 지나가는 것이 저항군의 마지막 희망이다.","흑룡은 조약을 깼다. 마왕의 오른팔이 직접 군세를 이끌고 내려오기 시작했다."],
+    ["10장 · 이단의 불꽃","성광 이단심문단은 어둠과 싸우다 스스로 어둠을 닮아갔다. 심문단장 세라피엘은 소환사마저 이단으로 심판하려 한다.","심문단이 저항군과 손을 잡았다. 마침내 저항군의 깃발 아래 모든 세력이 모인다."],
+    ["11장 · 장미의 깃발","저항군 지도자 로젤린은 훗날 장미 왕국을 세울 시조다. 그녀는 소환사에게 묻는다. 미래에서 온 자여, 우리는 이기는가.","저항군이 총공격을 개시했다. 마왕성에서 마지막 결전이 기다린다."],
+    ["12장 · 마왕성 결전","마왕 바알제룬과의 최종 결전. 소환사와 저항군, 그리고 암흑 시대의 모든 영웅이 한자리에 모였다.","마왕은 봉인됐다. 로젤린은 장미 왕국을 세웠고, 그 후손들이 열두 세력으로 갈라졌다. 소환사는 현재로 돌아온다. 봉인은 완성됐지만, 고대 제국의 그림자가 다음 북에서 기다린다."]
+  ]
+}];
+var ERA_STORY = ERA_STORIES[0];
+function factionStory(book){ return ERA_STORIES[book].chapters.map(function(c){ return [c[0].split(" · ")[1], c[1], c[2]]; }); }
+var FACTION_STORY = factionStory(0);
+var champBook = 0;
+function champProgress(book){ return book === 1 ? state.champ2 : state.champ; }
+function champDeck(book, idx){
+  if (idx == null){ idx = book; book = 0; }
+  var base = book * 108 + idx * 9;
+  var cards = CARDS.slice(base, base+9).slice().sort(function(a,b){ return b.power - a.power; });
+  var scale = (book === 1 ? 0.80 : 0.55) + idx * (book === 1 ? 0.06 : 0.07);
   return { scale: scale, team: cards.slice(0,6).map(function(c){ return { id:c.id, level:1+Math.floor(idx/4), power:powerOf(c.id,1+Math.floor(idx/4),scale) }; }) };
 }
 function renderChamp(){
-  $("eraIntro").textContent = ERA_STORY.title + " — " + ERA_STORY.intro;
-  var cur = Math.min(state.champ, 11);
+  var unlocked2 = book2Unlocked();
+  if (champBook === 1 && !unlocked2) champBook = 0;
+  var book = champBook, story = ERA_STORIES[book], prog = champProgress(book);
+  var fs = factionStory(book);
+  $("eraIntro").textContent = story.title + " — " + story.intro;
+  $("champBookRow").innerHTML = ERA_STORIES.map(function(st, b){
+    var locked = b === 1 && !unlocked2;
+    return '<button class="bookbtn' + (b === book ? " sel" : "") + '" data-champ-book="' + b + '">'
+      + (locked ? "🔒 " : "👑 ") + "BOOK " + (b+1) + " " + st.era
+      + "<small>" + (locked ? "BOOK 1 완주 또는 티어 3에서 해금" : champProgress(b) + "/12장 진행") + "</small></button>";
+  }).join("");
+  document.querySelectorAll("[data-champ-book]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var b = Number(btn.getAttribute("data-champ-book"));
+      if (b === 1 && !book2Unlocked()){ toast("🔒 BOOK 2 암흑은 챔피언 BOOK 1 12장 완주 또는 티어 3 도달 시 열립니다"); return; }
+      champBook = b; sfx("tap"); renderChamp();
+    });
+  });
+  /* 홈 배너: 진행 중인 북 우선 표시 */
+  var homeBook = (unlocked2 && state.champ2 < 12) ? 1 : 0;
+  var hProg = champProgress(homeBook), hFs = factionStory(homeBook);
+  var cur = Math.min(hProg, 11);
   $("champArea").innerHTML =
     '<button class="giftbtn" id="champBtn" style="background:linear-gradient(150deg,#b45309,#7c2d12);color:#fff;border-color:#ffd166">'
-    + '👑 챔피언 스테이지 · ' + FACTION_STORY[cur][0] + ' (' + state.champ + '/12)'
-    + '<small style="color:#fde68a">' + (state.champ >= 12 ? "BOOK 1 중세 완주! 다음 북이 곧 열립니다" : "세력 챔피언을 꺾고 이야기를 이어가세요") + '</small></button>';
-  $("champBtn").addEventListener("click", function(){ go("champView"); });
-  $("champList").innerHTML = FACTION_STORY.map(function(f, idx){
-    var cleared = idx < state.champ, open = idx <= state.champ;
-    var champ = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
-    var info = champDeck(idx);
+    + '👑 챔피언 스테이지 BOOK ' + (homeBook+1) + ' ' + ERA_STORIES[homeBook].era + ' · ' + hFs[cur][0] + ' (' + hProg + '/12)'
+    + '<small style="color:#fde68a">' + (hProg >= 12 ? "완주! 재도전으로 보상을 노리세요" : unlocked2 && homeBook === 0 ? "BOOK 2 암흑 해금됨 — 눌러서 확인" : "세력 챔피언을 꺾고 이야기를 이어가세요") + '</small></button>';
+  $("champBtn").addEventListener("click", function(){ champBook = homeBook; go("champView"); });
+  $("champList").innerHTML = fs.map(function(f, idx){
+    var cleared = idx < prog, open = idx <= prog;
+    var base = book * 108 + idx * 9;
+    var champ = CARDS.slice(base, base+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
+    var info = champDeck(book, idx);
     var total = info.team.reduce(function(sum,t){ return sum + t.power; }, 0);
     return '<div class="champitem' + (open ? "" : " locked") + '"><img src="' + CARD_IMGS[champ.img] + '" alt="">'
-      + '<div class="grow"><b>' + (cleared ? "👑 " : "") + f[0] + '</b><p>' + f[1] + '</p>'
+      + '<div class="grow"><b>' + (cleared ? "👑 " : "") + ERA_STORIES[book].chapters[idx][0] + '</b><p>' + f[1] + '</p>'
       + '<p>챔피언 ' + champ.name + ' · 상대 전투력 ' + total + ' vs 내 덱 ' + deckPower() + '</p></div>'
       + '<button class="buy" data-champ="' + idx + '"' + (open ? "" : " disabled") + ' style="flex:none;padding:11px 14px;border-radius:999px;background:linear-gradient(180deg,#f59e0b,#b45309);color:#fff;font-weight:900;border:none">'
       + (cleared ? "재도전" : open ? "도전" : "잠김") + '</button></div>';
   }).join("");
   document.querySelectorAll("[data-champ]").forEach(function(b){
-    b.addEventListener("click", function(){ showChampStory(Number(b.getAttribute("data-champ"))); });
+    b.addEventListener("click", function(){ showChampStory(book, Number(b.getAttribute("data-champ"))); });
   });
 }
-function showChampStory(idx){
-  var f = FACTION_STORY[idx];
-  var champ = CARDS.slice(idx*9, idx*9+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
+function showChampStory(book, idx){
+  if (idx == null){ idx = book; book = 0; }
+  var f = factionStory(book)[idx];
+  var base = book * 108 + idx * 9;
+  var champ = CARDS.slice(base, base+9).slice().sort(function(a,b){ return b.power - a.power; })[0];
   $("resultSheet").innerHTML = '<h3>👑 ' + f[0] + '</h3>'
-    + '<div class="storycard"><b>' + ERA_STORY.chapters[idx][0] + '</b><br><br>' + f[1] + '</div>'
+    + '<div class="storycard"><b>' + ERA_STORIES[book].chapters[idx][0] + '</b><br><br>' + f[1] + '</div>'
     + '<div class="detailcard">' + cardHTML(champ.id) + '</div>'
     + '<div class="rowbtns"><button class="btn gold" id="champStartBtn">챔피언과 대전</button><button class="btn" id="champCloseBtn">닫기</button></div>';
   $("resultOverlay").classList.add("on");
   $("champCloseBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); });
-  $("champStartBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); startChampBattle(idx); });
+  $("champStartBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); startChampBattle(book, idx); });
 }
-function startChampBattle(idx){
+function startChampBattle(book, idx){
+  if (idx == null){ idx = book; book = 0; }
+  if (book === 1 && !book2Unlocked()){ toast("🔒 BOOK 2는 챔피언 BOOK 1 완주 또는 티어 3에서 열립니다"); return; }
   if (state.deck.length < 6){ toast("덱 6장을 먼저 편성하세요"); go("deckView"); return; }
-  var info = champDeck(idx);
+  var info = champDeck(book, idx);
   state.battle = {
-    stage: state.stage, champ: idx, turn: "player", sel: -1, busy: false, over: false,
+    stage: state.stage, champ: idx, champBook: book, turn: "player", sel: -1, busy: false, over: false,
     player: { field: state.deck.slice(0,3).map(function(id){ return makeUnit(id, levelOf(id), 1); }),
               bench: state.deck.slice(3,6).map(function(id){ return makeUnit(id, levelOf(id), 1); }) },
     enemy:  { field: info.team.slice(0,3).map(function(t){ return makeUnit(t.id, t.level, info.scale); }),
               bench: info.team.slice(3,6).map(function(t){ return makeUnit(t.id, t.level, info.scale); }) }
   };
   go("battleView");
-  setLog("👑 " + FACTION_STORY[idx][0] + " 챔피언전 — 상대 6장을 모두 쓰러뜨리세요!");
+  setLog("👑 " + factionStory(book)[idx][0] + " 챔피언전 — 상대 6장을 모두 쓰러뜨리세요!");
   renderBattle(); sfx("tap");
 }
 function renderAll(){
-  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier(); renderLucky(); renderChamp();
-  $("openPackBtn").innerHTML = "팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
+  renderTop(); renderHome(); renderDeck(); renderCollection(); renderShop(); renderTier(); renderLucky(); renderChamp(); renderPack();
 }
 
 /* ---------- 홈 ---------- */
 function enemyTeamFor(stage){
   var scale = STAGES[stage-1].scale;
-  var pool = CARDS.slice();
+  var pool = CARDS.slice(0, 108);
   // 스테이지가 높을수록 강한 카드가 섞임: 결정적 시드 섞기
   var seed = stage * 7919;
   function rnd(){ seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
@@ -993,6 +1160,39 @@ function enemyTeamFor(stage){
   });
 }
 function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function book2Unlocked(){ return state.champ >= 12 || state.tier >= 3; }
+function highestBook(){ return book2Unlocked() ? 1 : 0; }
+var BOOK_NAMES = ["중세", "암흑"];
+/* 주간 티어 보상: 월요일 시작 주 단위 */
+function weekKeyOf(date){
+  var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  var dow = (d.getDay() + 6) % 7; /* 월=0 */
+  d.setDate(d.getDate() - dow);
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function weeklyReward(tier){ return { gold: 200 + tier * 100, gems: Math.min(60, 10 + tier * 5) }; }
+function checkWeekly(){
+  var cur = weekKeyOf(new Date());
+  if (!state.weekKey){ state.weekKey = cur; state.weekBest = Math.max(state.weekBest, state.tier); return; }
+  if (state.weekKey < cur){
+    if (state.weekBest >= 1 && !state.pendingWeekly){
+      var rw = weeklyReward(state.weekBest);
+      state.pendingWeekly = { tier: state.weekBest, gold: rw.gold, gems: rw.gems };
+    }
+    state.weekKey = cur;
+    state.weekBest = state.tier;
+  } else {
+    state.weekBest = Math.max(state.weekBest, state.tier);
+  }
+}
+function claimWeekly(){
+  if (!state.pendingWeekly) return;
+  var p = state.pendingWeekly;
+  state.pendingWeekly = null;
+  state.gold += p.gold; state.gems += p.gems;
+  sfx("win"); toast("주간 티어 보상 🪙 +" + p.gold + " · 💎 +" + p.gems);
+  renderTop(); renderHome(); saveGame();
+}
 function grantCard(id){
   var lv = levelOf(id);
   if (!lv) state.owned[id] = 1;
@@ -1060,6 +1260,8 @@ function startGhostBattle(){
 }
 function renderGifts(){
   var html = "";
+  if (state.pendingWeekly)
+    html += '<button class="giftbtn" id="weeklyBtn" style="background:linear-gradient(150deg,#0f9d76,#0b6e54);color:#fff;border-color:#ffd166">📅 지난주 티어 ' + state.pendingWeekly.tier + ' 주간 보상 도착!<small style="color:#d3f8e8">🪙 ' + state.pendingWeekly.gold + ' · 💎 ' + state.pendingWeekly.gems + ' — 눌러서 받기</small></button>';
   if (ghostTeam){
     var gTotal = ghostTeam.reduce(function(sum,t){ return sum + t.power; }, 0);
     html += '<button class="giftbtn" id="ghostBtn">👻 친구의 고스트 덱이 도착했어요!<small>상대 전투력 ' + gTotal + ' · 눌러서 바로 대전하기 (승리 시 🪙 150)</small></button>';
@@ -1069,7 +1271,8 @@ function renderGifts(){
   else if (state.lastDaily !== todayStr())
     html += '<button class="giftbtn" id="dailyBtn">📅 오늘의 보상 받기<small>매일 접속하면 골드 200 + 보석 10을 드립니다</small></button>';
   $("giftArea").innerHTML = html;
-  var wb = $("welcomeBtn"), db = $("dailyBtn"), gb = $("ghostBtn");
+  var wb = $("welcomeBtn"), db = $("dailyBtn"), gb = $("ghostBtn"), wk = $("weeklyBtn");
+  if (wk) wk.addEventListener("click", claimWeekly);
   if (gb) gb.addEventListener("click", startGhostBattle);
   if (wb) wb.addEventListener("click", openWelcomePack);
   if (db) db.addEventListener("click", function(){
@@ -1080,9 +1283,9 @@ function renderGifts(){
 function openWelcomePack(){
   if (state.welcomeDone) return;
   state.welcomeDone = true;
-  var legends = CARDS.filter(function(c){ return c.rarity === "legend"; });
+  var legends = bookPool(0).filter(function(c){ return c.rarity === "legend"; });
   var legendId = legends[Math.floor(Math.random()*legends.length)].id;
-  var ids = [legendId, drawCard(), drawCard()];
+  var ids = [legendId, drawCard(0), drawCard(0)];
   ids.forEach(grantCard);
   sfx("win"); renderTop(); renderHome(); saveGame();
   $("resultSheet").innerHTML =
@@ -1182,8 +1385,9 @@ function renderCollection(){
   $("colProgress").style.width = Math.round(ownedCount/CARDS.length*100) + "%";
   var booksHtml = "";
   for (var b = 0; b < Math.ceil(CARDS.length / 108); b++){
-    booksHtml += '<button class="bookbtn' + (b === currentBook ? " sel" : "") + '" data-book="' + b + '">📖 BOOK ' + (b+1)
-      + '<small>' + bookOwned(b) + '/108 수집</small></button>';
+    var bLocked = b === 1 && !book2Unlocked();
+    booksHtml += '<button class="bookbtn' + (b === currentBook ? " sel" : "") + '" data-book="' + b + '">' + (bLocked ? "🔒" : "📖") + ' BOOK ' + (b+1) + ' ' + BOOK_NAMES[b]
+      + '<small>' + bookOwned(b) + '/108 수집' + (bLocked ? " · 해금 전" : "") + '</small></button>';
   }
   $("bookRow").innerHTML = booksHtml;
   document.querySelectorAll("[data-book]").forEach(function(btn){
@@ -1192,7 +1396,7 @@ function renderCollection(){
   var cards = pageCards(currentBook, currentPage);
   var have = cards.filter(function(c){ return levelOf(c.id); }).length;
   var faction = cards.length ? cards[0].title.split(" · ")[0] : "";
-  $("bookTitle").textContent = "BOOK " + (currentBook+1) + " 중세 · " + faction + " · " + have + "/9";
+  $("bookTitle").textContent = "BOOK " + (currentBook+1) + " " + BOOK_NAMES[currentBook] + " · " + faction + " · " + have + "/9" + (currentBook === 1 && !book2Unlocked() ? " (🔒 BOOK 1 완주 또는 티어 3에서 해금)" : "");
   $("colGrid").innerHTML = cards.map(function(c){
     return cardHTML(c.id, { locked: !levelOf(c.id), attrs:' data-col-card="'+c.id+'"' });
   }).join("");
@@ -1255,15 +1459,38 @@ function openDetail(id){
 function closeDetail(){ $("detailOverlay").classList.remove("on"); }
 
 /* ---------- 카드 팩 ---------- */
-function drawCard(){
+var packBook = 0;
+function bookPool(book){ return CARDS.slice(book * 108, book * 108 + 108); }
+function drawCard(book){
+  if (book == null) book = highestBook();
   var r = Math.random() * 100;
   var rarity = r < 45 ? "common" : r < 75 ? "rare" : r < 93 ? "epic" : "legend";
-  var pool = CARDS.filter(function(c){ return c.rarity === rarity; });
+  var pool = bookPool(book).filter(function(c){ return c.rarity === rarity; });
   return pool[Math.floor(Math.random() * pool.length)].id;
 }
-function drawEpicPlus(){
-  var pool = CARDS.filter(function(c){ return c.rarity === "epic" || c.rarity === "legend"; });
+function drawEpicPlus(book){
+  if (book == null) book = highestBook();
+  var pool = bookPool(book).filter(function(c){ return c.rarity === "epic" || c.rarity === "legend"; });
   return pool[Math.floor(Math.random() * pool.length)].id;
+}
+function renderPack(){
+  if (packBook === 1 && !book2Unlocked()) packBook = 0;
+  $("packBookRow").innerHTML = BOOK_NAMES.map(function(nm, b){
+    var locked = b === 1 && !book2Unlocked();
+    return '<button class="bookbtn' + (b === packBook ? " sel" : "") + '" data-pack-book="' + b + '">'
+      + (locked ? "🔒 " : "🎴 ") + nm + " 팩<small>" + (locked ? "BOOK 1 완주 또는 티어 3에서 해금" : "BOOK " + (b+1) + " 카드 3장") + "</small></button>";
+  }).join("");
+  document.querySelectorAll("[data-pack-book]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var b = Number(btn.getAttribute("data-pack-book"));
+      if (b === 1 && !book2Unlocked()){ toast("🔒 암흑 팩은 챔피언 BOOK 1 12장 완주 또는 티어 3 도달 시 열립니다"); return; }
+      packBook = b; sfx("tap"); renderPack();
+    });
+  });
+  $("packName").textContent = BOOK_NAMES[packBook] + " 팩";
+  $("openPackBtn").innerHTML = BOOK_NAMES[packBook] + " 팩 구매<small>🪙 " + PACK_COST + " · 카드 3장" + (state.gold < PACK_COST ? " (골드 부족)" : "") + "</small>";
+  $("openPack5Btn").innerHTML = BOOK_NAMES[packBook] + " 팩 5개 구매<small>🪙 450 · 카드 15장 (10% 할인)</small>";
+  $("openPackGemBtn").innerHTML = "보석으로 " + BOOK_NAMES[packBook] + " 팩 구매<small>💎 10 · 카드 3장</small>";
 }
 function renderPity(){
   var el = $("pityText"); if (!el) return;
@@ -1271,8 +1498,10 @@ function renderPity(){
     ? "🎯 천장 확정! 이번 팩에서 영웅 이상이 확정으로 나옵니다."
     : "🎯 천장까지 " + (9 - state.pity) + "팩 — 10팩 안에 영웅 이상 확정";
 }
-function openPack(count, payGem){
+function openPack(count, payGem, book){
   count = count || 1;
+  if (book == null) book = packBook;
+  if (book === 1 && !book2Unlocked()){ toast("🔒 암흑 팩은 챔피언 BOOK 1 완주 또는 티어 3에서 열립니다"); return; }
   var cost = count === 5 ? 450 : PACK_COST;
   if (state.packBusy) return;
   if (payGem){
@@ -1292,7 +1521,7 @@ function openPack(count, payGem){
     var results = [];
     var pityHit = state.pity >= 9;
     for (var i=0;i<3*count;i++){
-      var id = (i === 0 && pityHit) ? drawEpicPlus() : drawCard(), lv = levelOf(id), badge;
+      var id = (i === 0 && pityHit) ? drawEpicPlus(book) : drawCard(book), lv = levelOf(id), badge;
       if (!lv){ state.owned[id] = 1; badge = "NEW!"; }
       else if (lv < MAX_LEVEL){ state.owned[id] = lv + 1; badge = "Lv." + (lv+1) + " ↑"; }
       else { state.gold += 40; badge = "🪙+40"; }
@@ -1384,7 +1613,7 @@ function unitHTML(side, u, idx){
 }
 function renderBattle(){
   var b = state.battle; if (!b) return;
-  $("battleTitle").textContent = b.champ != null ? "👑 " + FACTION_STORY[b.champ][0] + " 챔피언전" : b.tier ? "🏆 티어 챌린지 " + b.tier : b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
+  $("battleTitle").textContent = b.champ != null ? "👑 BOOK " + ((b.champBook||0)+1) + " " + factionStory(b.champBook||0)[b.champ][0] + " 챔피언전" : b.tier ? "🏆 티어 챌린지 " + b.tier : b.ghost ? "👻 고스트 대전" : "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
   $("enemyLabel").textContent = (b.ghost ? "친구의 고스트 덱" : "상대 영웅") + " (" + sideAliveCount("enemy") + "장 남음)";
   $("enemyBench").innerHTML = benchHTML("enemy");
   $("playerBench").innerHTML = benchHTML("player");
@@ -1599,13 +1828,17 @@ function endBattle(won){
     state.gems += 2;
     state.points += pointReward;
     if (!b.ghost && !b.tier && b.stage >= state.unlocked && state.unlocked < STAGES.length) state.unlocked = b.stage + 1;
-    if (b.champ != null && b.champ >= state.champ){
-      state.champ = Math.min(12, b.champ + 1);
-      var factionCards = CARDS.slice(b.champ*9, b.champ*9+9);
-      var rewardCard = factionCards[Math.floor(Math.random()*9)].id;
-      grantCard(rewardCard);
-      state.gold += 200; state.gems += 10;
-      b.champClear = { faction: FACTION_STORY[b.champ][0], card: rewardCard, outro: ERA_STORY.chapters[b.champ][2] };
+    if (b.champ != null){
+      var cBook = b.champBook || 0, prog = champProgress(cBook);
+      if (b.champ >= prog){
+        if (cBook === 1) state.champ2 = Math.min(12, b.champ + 1); else state.champ = Math.min(12, b.champ + 1);
+        var factionCards = CARDS.slice(cBook*108 + b.champ*9, cBook*108 + b.champ*9 + 9);
+        var rewardCard = factionCards[Math.floor(Math.random()*9)].id;
+        grantCard(rewardCard);
+        state.gold += 200; state.gems += 10;
+        b.champClear = { faction: factionStory(cBook)[b.champ][0], card: rewardCard, outro: ERA_STORIES[cBook].chapters[b.champ][2] };
+        if (cBook === 0 && state.champ >= 12) b.champClear.outro += " 🔓 BOOK 2 암흑 시대가 열렸습니다! 암흑 팩과 챔피언 BOOK 2를 확인하세요.";
+      }
     }
     if (b.tier){
       state.tierWins += 1;
@@ -1615,6 +1848,8 @@ function endBattle(won){
         grantCard(drawCard());
         b.tierClear = trw; b.clearedTier = state.tier;
         state.tier += 1; state.tierWins = 0;
+        checkWeekly();
+        if (state.tier === 3) b.book2JustUnlocked = true;
       }
     }
     sfx("win");
@@ -1635,13 +1870,16 @@ function endBattle(won){
     + '<br><b style="color:var(--gold);font-size:17px">🪙 +' + goldReward + ' 골드</b></p>'
     + '<div class="rowbtns" style="flex-direction:column">'
     + (hasNext ? '<button class="btn gold" id="nextStageBtn">다음 스테이지 ▶</button>' : "")
+    + '<button class="btn" id="shareResultBtn" style="background:linear-gradient(180deg,#b388ff,#7c4dff)">📸 결과 이미지 공유</button>'
     + '<button class="btn" id="retryBtn">다시 하기</button>'
     + '<button class="btn" id="resultHomeBtn">홈으로</button>'
     + '</div>';
   setTimeout(function(){ $("resultOverlay").classList.add("on"); }, 450);
+  b.resultWon = won; b.resultGold = goldReward;
+  $("shareResultBtn").addEventListener("click", function(){ shareResultImage(b); });
   $("retryBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
-    if (b.champ != null) startChampBattle(b.champ); else if (b.tier) startTierBattle(); else if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
+    if (b.champ != null) startChampBattle(b.champBook || 0, b.champ); else if (b.tier) startTierBattle(); else if (b.ghost) startGhostBattle(); else { state.stage = b.stage; startBattle(); }
   });
   $("resultHomeBtn").addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
@@ -1651,6 +1889,86 @@ function endBattle(won){
   if (nb) nb.addEventListener("click", function(){
     $("resultOverlay").classList.remove("on");
     state.stage = b.stage + 1; startBattle();
+  });
+}
+
+/* ---------- 결과 이미지 공유 ---------- */
+function resultModeLabel(b){
+  if (b.champ != null) return "👑 챔피언 BOOK " + ((b.champBook||0)+1) + " " + BOOK_NAMES[b.champBook||0] + " · " + ERA_STORIES[b.champBook||0].chapters[b.champ][0];
+  if (b.tier) return "🏆 티어 챌린지 " + b.tier + (b.tierClear ? " 완료!" : " · " + state.tierWins + "/5승");
+  if (b.ghost) return "👻 고스트 대전";
+  return "스테이지 " + b.stage + " · " + STAGES[b.stage-1].name;
+}
+function shareResultImage(b){
+  var W = 900, H = 1200;
+  var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  var ctx = cv.getContext("2d");
+  var grad = ctx.createLinearGradient(0, 0, W, H);
+  if (b.resultWon){ grad.addColorStop(0, "#3a1a5e"); grad.addColorStop(.55, "#7c2d6e"); grad.addColorStop(1, "#c9184a"); }
+  else { grad.addColorStop(0, "#1d2440"); grad.addColorStop(1, "#3a3f66"); }
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 10; ctx.strokeRect(18, 18, W-36, H-36);
+  ctx.textAlign = "center"; ctx.fillStyle = "#ffe3ee";
+  ctx.font = "900 44px 'Noto Sans KR', sans-serif";
+  ctx.fillText("🌹 로즈 아레나 카드 대전", W/2, 105);
+  ctx.font = "900 110px 'Noto Sans KR', sans-serif";
+  ctx.fillStyle = b.resultWon ? "#ffd166" : "#c9d2ff";
+  ctx.fillText(b.resultWon ? "🏆 승리!" : "🌹 패배…", W/2, 245);
+  ctx.font = "700 40px 'Noto Sans KR', sans-serif"; ctx.fillStyle = "#ffffff";
+  ctx.fillText(resultModeLabel(b), W/2, 320);
+  ctx.font = "700 34px 'Noto Sans KR', sans-serif"; ctx.fillStyle = "#ffe3ee";
+  ctx.fillText("내 덱 전투력 " + deckPower() + " · 랭크 " + rankOf(state.points) + " (" + state.points + "점) · 티어 " + state.tier, W/2, 378);
+  var deck = state.deck.slice(0, 6);
+  var imgs = deck.map(function(id){
+    return new Promise(function(res){
+      var im = new Image();
+      im.onload = function(){ res(im); };
+      im.onerror = function(){ res(null); };
+      im.src = CARD_IMGS[cardOf(id).img != null ? cardOf(id).img : id];
+    });
+  });
+  Promise.all(imgs).then(function(list){
+    var cw = 250, ch = 380, gap = 24, x0 = (W - (cw*3 + gap*2)) / 2, y0 = 420;
+    list.forEach(function(im, i){
+      var x = x0 + (i % 3) * (cw + gap), y = y0 + Math.floor(i / 3) * (ch + 64);
+      var c = cardOf(deck[i]);
+      ctx.save();
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, cw, ch, 22); else ctx.rect(x, y, cw, ch);
+      ctx.clip();
+      if (im){
+        var sc = Math.max(cw / im.width, ch / im.height);
+        ctx.drawImage(im, x + (cw - im.width*sc)/2, y, im.width*sc, im.height*sc);
+      } else { ctx.fillStyle = "#2a1a4e"; ctx.fillRect(x, y, cw, ch); }
+      ctx.restore();
+      ctx.strokeStyle = c.rarity === "legend" ? "#ffb703" : c.rarity === "epic" ? "#c77dff" : c.rarity === "rare" ? "#5db9ff" : "#b8c4ce";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, cw, ch, 22); else ctx.rect(x, y, cw, ch);
+      ctx.stroke();
+      ctx.fillStyle = "#ffd166";
+      ctx.beginPath(); ctx.arc(x + cw - 34, y + 34, 30, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#4a2c00"; ctx.font = "900 34px 'Noto Sans KR', sans-serif";
+      ctx.fillText(String(powerOf(deck[i])), x + cw - 34, y + 46);
+      ctx.fillStyle = "#ffffff"; ctx.font = "900 32px 'Noto Sans KR', sans-serif";
+      ctx.fillText(c.name, x + cw/2, y + ch + 42);
+    });
+    ctx.fillStyle = "#ffe3ee"; ctx.font = "700 32px 'Noto Sans KR', sans-serif";
+    ctx.fillText("hyosungkwon.github.io/rose-arena", W/2, H - 52);
+    cv.toBlob(function(blob){
+      if (!blob){ toast("이미지를 만들지 못했습니다"); return; }
+      var file = new File([blob], "rose-arena-result.png", { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })){
+        navigator.share({ title: "로즈 아레나 대전 결과", text: (b.resultWon ? "🏆 승리!" : "🌹 패배…") + " " + resultModeLabel(b), files: [file] }).catch(function(){});
+      } else {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "rose-arena-result.png";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+        toast("결과 이미지를 저장했어요 📸");
+      }
+    }, "image/png");
   });
 }
 
@@ -1751,7 +2069,17 @@ $("soundBtn").addEventListener("click", function(){
     app.appendChild(p);
   }
 })();
+checkWeekly();
 renderAll();
+if (state.pendingWeekly){
+  var pw = state.pendingWeekly;
+  $("resultSheet").innerHTML = '<h3>📅 주간 티어 보상</h3>'
+    + '<p class="center">지난주 최고 <b>티어 ' + pw.tier + '</b> 달성 보상입니다.<br><b style="color:var(--gold);font-size:19px">🪙 ' + pw.gold + ' · 💎 ' + pw.gems + '</b></p>'
+    + '<div class="rowbtns"><button class="btn gold" id="weeklyClaimBtn">보상 받기</button><button class="btn" id="weeklyLaterBtn">나중에</button></div>';
+  $("resultOverlay").classList.add("on");
+  $("weeklyClaimBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); claimWeekly(); });
+  $("weeklyLaterBtn").addEventListener("click", function(){ $("resultOverlay").classList.remove("on"); });
+}
 
 /* ---------- 규칙 자체 검증용 훅 ---------- */
 window.RoseArena = {
@@ -1760,6 +2088,9 @@ window.RoseArena = {
   applyDamage: applyDamage,
   powerOf: powerOf, maxHpOf: maxHpOf, rankOf: rankOf,
   enemyTeamFor: enemyTeamFor, startBattle: startBattle,
+  CARDS: CARDS, drawCard: drawCard, drawEpicPlus: drawEpicPlus,
+  book2Unlocked: book2Unlocked, weekKeyOf: weekKeyOf, weeklyReward: weeklyReward,
+  champDeck: champDeck, ERA_STORIES: ERA_STORIES, sanitizeSave: sanitizeSave,
   test: function(){
     var out = [];
     function eq(name, got, want){ out.push({name:name, pass: got === want, got:got, want:want}); }
@@ -1780,6 +2111,15 @@ window.RoseArena = {
     eq("상대 팀 6장", enemyTeamFor(1).length, 6);
     eq("상위 스테이지 상대 강화", enemyTeamFor(10).reduce(function(s,t){return s+t.power;},0) > enemyTeamFor(1).reduce(function(s,t){return s+t.power;},0), true);
     eq("덱 6장", state.deck.length, 6);
+    eq("카드 총 216종", CARDS.length, 216);
+    eq("BOOK2 전설 12종", CARDS.slice(108).filter(function(c){return c.rarity==="legend";}).length, 12);
+    eq("BOOK2 팩은 BOOK2만", (function(){ for(var i=0;i<200;i++){ var id=drawCard(1); if(id<108||id>215) return false; } return true; })(), true);
+    eq("BOOK1 팩은 BOOK1만", (function(){ for(var i=0;i<200;i++){ var id=drawCard(0); if(id>107) return false; } return true; })(), true);
+    eq("천장 영웅 이상", (function(){ for(var i=0;i<200;i++){ var r=cardOf(drawEpicPlus(1)).rarity; if(r!=="epic"&&r!=="legend") return false; } return true; })(), true);
+    eq("주간 키 월요일", weekKeyOf(new Date(2026,11,24)), "2026-12-21");
+    eq("주간 보상 티어3", weeklyReward(3).gold, 500);
+    eq("챔피언 BOOK2 덱 6장", champDeck(1,11).team.length, 6);
+    eq("챔피언 BOOK2 최종장이 더 강함", champDeck(1,11).team.reduce(function(a,t){return a+t.power;},0) > champDeck(1,0).team.reduce(function(a,t){return a+t.power;},0), true);
     return out;
   }
 };
